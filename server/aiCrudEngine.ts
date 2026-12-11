@@ -1,0 +1,2524 @@
+import type {
+  AiActionPlan,
+  AiActionTargetPreview,
+  AiDisambiguationPrompt,
+  AiExtractedRecordItem,
+  AiRecordModule,
+  Donation,
+  DonationStatus,
+  EventType,
+  Expense,
+  ExpenseStatus,
+  MembershipStatus,
+  PaymentMethod,
+  RolePermissions,
+} from '../src/types/mandal.ts';
+import { getPermissionsForRole } from './auth.ts';
+import {
+  appendAuditLog,
+  generateNextMemberCode,
+  generateNextReceiptNo,
+  nextId,
+  type MandalDatabase,
+  type StoredUser,
+} from './store.ts';
+import { checkRecordDuplicate, ensureFestivalYearExists } from './yearLedger.ts';
+
+const VALID_MODULES: AiRecordModule[] = ['donation', 'expense', 'member', 'event', 'document'];
+const VALID_PAYMENT_METHODS: PaymentMethod[] = ['Cash', 'UPI', 'Bank Transfer', 'Cheque', 'Other'];
+const VALID_EVENT_TYPES: EventType[] = [
+  'Aarti',
+  'Cultural',
+  'Competition',
+  'Prasad & Annadan',
+  'Procession',
+  'Meeting',
+];
+
+function normalizePaymentMethod(raw: unknown): PaymentMethod | undefined {
+  if (typeof raw !== 'string' || !raw.trim()) return undefined;
+  const s = raw.trim().toLowerCase();
+  if (s === 'cash' || s.includes('रोख') || s.includes('नगद')) return 'Cash';
+  if (s.includes('upi') || s.includes('gpay') || s.includes('phonepe') || s.includes('paytm')) {
+    return 'UPI';
+  }
+  if (s.includes('bank') || s.includes('neft') || s.includes('rtgs') || s.includes('imps') || s.includes('online')) {
+    return 'Bank Transfer';
+  }
+  if (s.includes('cheq') || s.includes('check')) return 'Cheque';
+  if (VALID_PAYMENT_METHODS.includes(raw.trim() as PaymentMethod)) {
+    return raw.trim() as PaymentMethod;
+  }
+  return 'Other';
+}
+
+function sanitizePersonName(raw: string): string {
+  return raw.replace(/\d+/g, '').replace(/\s+/g, ' ').trim();
+}
+
+function sanitizePhone(raw: string): string {
+  const cleaned = raw.replace(/[^0-9+\-\s]/g, '').trim();
+  return cleaned.length >= 6 ? cleaned.slice(0, 24) : '';
+}
+
+function mapDocCategory(
+  raw: string,
+): 'Permission / NOC' | 'Financial Bill' | 'Registration' | 'Meeting Minutes' | 'Insurance' | 'Other' {
+  const lower = raw.toLowerCase();
+  if (lower.includes('noc') || lower.includes('perm') || lower.includes('police') || lower.includes('bmc')) {
+    return 'Permission / NOC';
+  }
+  if (lower.includes('bill') || lower.includes('audit') || lower.includes('finan') || lower.includes('report')) {
+    return 'Financial Bill';
+  }
+  if (lower.includes('reg')) return 'Registration';
+  if (lower.includes('min')) return 'Meeting Minutes';
+  if (lower.includes('insur')) return 'Insurance';
+  return 'Other';
+}
+
+function formatINRSimple(n: number): string {
+  return `₹${Math.round(n).toLocaleString('en-IN')}`;
+}
+
+export function requiredPermissionFor(
+  module: AiRecordModule | 'mixed',
+  op: 'create' | 'update' | 'delete',
+): keyof RolePermissions {
+  if (module === 'donation') {
+    if (op === 'create') return 'canRecordDonation';
+    if (op === 'update') return 'canEditDonation';
+    return 'canDeleteDonation';
+  }
+  if (module === 'expense') {
+    if (op === 'create') return 'canSubmitExpense';
+    if (op === 'update') return 'canApproveExpense';
+    return 'canDeleteExpense';
+  }
+  if (module === 'member') return 'canManageMembers';
+  if (module === 'event') return 'canManageEvents';
+  if (module === 'document') return 'canManageDocuments';
+  if (op === 'delete') return 'canDeleteDonation';
+  if (op === 'update') return 'canEditDonation';
+  return 'canRecordDonation';
+}
+
+function canExecuteForModule(
+  perms: RolePermissions,
+  module: AiRecordModule,
+  op: 'create' | 'update' | 'delete',
+): boolean {
+  if (module === 'expense' && op === 'update') {
+    return perms.canApproveExpense || perms.canSubmitExpense;
+  }
+  const key = requiredPermissionFor(module, op);
+  return Boolean(perms[key]);
+}
+
+function moduleDisplayName(mod: AiRecordModule | 'mixed'): string {
+  switch (mod) {
+    case 'donation':
+      return 'Donations';
+    case 'expense':
+      return 'Expenses';
+    case 'member':
+      return 'Members';
+    case 'event':
+      return 'Events';
+    case 'document':
+      return 'Documents';
+    default:
+      return 'Mandal Records';
+  }
+}
+
+// =========================================================================
+// MULTILINGUAL (MARATHI / HINDI / ENGLISH / MIXED) SEARCH & MATCHING ENGINE
+// =========================================================================
+
+const DEVANAGARI_VOWELS: Record<string, string> = {
+  'अ': 'a', 'आ': 'a', 'इ': 'i', 'ई': 'i', 'उ': 'u', 'ऊ': 'u', 'ऋ': 'ri',
+  'ए': 'e', 'ऐ': 'ai', 'ओ': 'o', 'औ': 'au', 'ऑ': 'o', 'ॲ': 'a', 'ऍ': 'e',
+};
+
+const DEVANAGARI_MATRAS: Record<string, string> = {
+  'ा': 'a', 'ि': 'i', 'ी': 'i', 'ु': 'u', 'ू': 'u', 'ृ': 'ri',
+  'े': 'e', 'ै': 'ai', 'ो': 'o', 'ौ': 'au', 'ॉ': 'o', 'ॅ': 'a', '्': '',
+  'ं': 'n', 'ँ': 'n', 'ः': 'h', '़': '',
+};
+
+const DEVANAGARI_CONSONANTS: Record<string, string> = {
+  'क': 'k', 'ख': 'kh', 'ग': 'g', 'घ': 'gh', 'ङ': 'n',
+  'च': 'ch', 'छ': 'chh', 'ज': 'j', 'झ': 'jh', 'ञ': 'n',
+  'ट': 't', 'ठ': 'th', 'ड': 'd', 'ढ': 'dh', 'ण': 'n',
+  'त': 't', 'थ': 'th', 'द': 'd', 'ध': 'dh', 'न': 'n',
+  'प': 'p', 'फ': 'ph', 'ब': 'b', 'bh': 'bh', 'भ': 'bh', 'म': 'm',
+  'य': 'y', 'र': 'r', 'ल': 'l', 'ळ': 'l', 'व': 'v',
+  'श': 'sh', 'ष': 'sh', 'स': 's', 'ह': 'h',
+};
+
+const DEVANAGARI_DIGITS: Record<string, string> = {
+  '०': '0', '१': '1', '२': '2', '३': '3', '४': '4',
+  '५': '5', '६': '6', '७': '7', '८': '8', '९': '9',
+};
+
+export function transliterateDevanagariToLatin(input: string): string {
+  if (!input) return '';
+  let out = '';
+  const chars = Array.from(input);
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
+    if (DEVANAGARI_DIGITS[ch] !== undefined) {
+      out += DEVANAGARI_DIGITS[ch];
+      continue;
+    }
+    if (DEVANAGARI_VOWELS[ch] !== undefined) {
+      out += DEVANAGARI_VOWELS[ch];
+      continue;
+    }
+    if (DEVANAGARI_CONSONANTS[ch] !== undefined) {
+      const base = DEVANAGARI_CONSONANTS[ch];
+      const next = chars[i + 1];
+      if (next && DEVANAGARI_MATRAS[next] !== undefined) {
+        out += base + DEVANAGARI_MATRAS[next];
+        i++;
+      } else {
+        // Add inherent schwa 'a' only when followed by another Devanagari letter (not end of word)
+        const isWordEnd = !next || /[\s,.;:!?'"()\-/]/.test(next);
+        out += isWordEnd ? base : `${base}a`;
+      }
+      continue;
+    }
+    if (DEVANAGARI_MATRAS[ch] !== undefined) {
+      out += DEVANAGARI_MATRAS[ch];
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+export function phoneticNormalizeToken(token: string): string {
+  let t = token.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!t) return '';
+  // Normalize common English <-> Hindi/Marathi phonetic equivalents
+  t = t
+    .replace(/ck/g, 'k')
+    .replace(/c(?=[eiy])/g, 's')
+    .replace(/c/g, 'k')
+    .replace(/q/g, 'k')
+    .replace(/ph/g, 'f')
+    .replace(/w/g, 'v')
+    .replace(/z/g, 'j')
+    .replace(/sh/g, 's')
+    .replace(/ee|ea|ie/g, 'i')
+    .replace(/oo|ou|yu/g, 'u')
+    .replace(/aa/g, 'a')
+    .replace(/([a-z])\1+/g, '$1'); // collapse doubled letters (classic -> klasik)
+  return t;
+}
+
+function levenshtein(a: string, b: string): number {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  if (Math.abs(a.length - b.length) > 2) return 3;
+  const dp: number[] = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = i - 1;
+    dp[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const temp = dp[j];
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + cost);
+      prev = temp;
+    }
+  }
+  return dp[b.length];
+}
+
+const SEARCH_NOISE_WORDS = new Set([
+  'the', 'a', 'an', 'of', 'for', 'from', 'by', 'to', 'in', 'on', 'at', 'my', 'this', 'that',
+  'record', 'records', 'entry', 'entries', 'please', 'plz', 'pls', 'kindly',
+  'donation', 'donations', 'vargani', 'dengi', 'chanda', 'jama', 'donor',
+  'expense', 'expenses', 'kharch', 'bill', 'bills',
+  'member', 'members', 'karyakarta', 'sadasya',
+  'event', 'events', 'program', 'document', 'documents',
+  'delete', 'remove', 'erase', 'drop', 'cancel', 'clear', 'hatav', 'hatao', 'kadha', 'kadh', 'mitao',
+  'update', 'edit', 'change', 'modify', 'badal', 'badlo',
+  'chi', 'cha', 'che', 'chya', 'madhil', 'madhle', 'madhe', 'la', 'ne',
+  'ka', 'ki', 'ke', 'ko', 'se', 'mein', 'me', 'wala', 'wali', 'wale', 'kar', 'karo', 'kara', 'kijiye', 'dijiye',
+]);
+
+export function cleanSearchQuery(raw: string): string {
+  const withoutPossessive = raw
+    .replace(/['’]s\b/gi, '')
+    .replace(/["'“”‘’()[\]{},!?]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!withoutPossessive) return '';
+
+  const latinized = /[\u0900-\u097F]/.test(withoutPossessive)
+    ? transliterateDevanagariToLatin(withoutPossessive)
+    : withoutPossessive;
+
+  const words = latinized
+    .toLowerCase()
+    .split(/\s+/)
+    .map((w) => w.replace(/^[-.:/]+|[-.:/]+$/g, ''))
+    .filter(Boolean);
+
+  const meaningful = words.filter((w) => !SEARCH_NOISE_WORDS.has(w));
+  return (meaningful.length > 0 ? meaningful : words).join(' ').trim();
+}
+
+function tokenMatchesHaystack(rawToken: string, hayWords: string[], hayPhoneticWords: string[], rawHayLower: string): boolean {
+  const tok = rawToken.toLowerCase();
+  if (!tok) return true;
+  if (rawHayLower.includes(tok)) return true;
+
+  const phonTok = phoneticNormalizeToken(tok);
+  if (!phonTok) return false;
+
+  for (let i = 0; i < hayWords.length; i++) {
+    const hw = hayWords[i];
+    const hpw = hayPhoneticWords[i];
+    if (hw === tok || hpw === phonTok) return true;
+    // Allow prefix match for roots like "classic" <-> "classical" (min 4 chars)
+    if (phonTok.length >= 4 && hpw.length >= 4) {
+      if (hpw.startsWith(phonTok) || phonTok.startsWith(hpw)) return true;
+    }
+    // Allow 1-character phonetic typo/transliteration variance (e.g. mujik vs musik) when starting letter matches
+    if (
+      phonTok.length >= 4 &&
+      hpw.length >= 4 &&
+      phonTok[0] === hpw[0] &&
+      levenshtein(phonTok, hpw) <= 1
+    ) {
+      return true;
+    }
+    // For longer tokens (>= 7 chars), allow distance <= 2 only when starting letter matches (handles Devanagari schwa variance)
+    if (
+      phonTok.length >= 7 &&
+      hpw.length >= 7 &&
+      phonTok[0] === hpw[0] &&
+      levenshtein(phonTok, hpw) <= 2
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Strict, accurate multilingual matcher:
+ * - Supports English, Marathi, Hindi, Hinglish, and Devanagari-to-Latin transliteration.
+ * - Requires ALL meaningful query tokens to match the record fields so multi-word queries
+ *   like "Classic Music" NEVER falsely match unrelated records like "Classical Percussion".
+ */
+export function matchesSearchQuery(fields: Array<string | number | undefined | null>, rawQuery: string): boolean {
+  const q = rawQuery.trim();
+  if (!q) return true;
+
+  const combinedRaw = fields
+    .filter((f) => f !== undefined && f !== null && String(f).trim() !== '')
+    .map((f) => String(f))
+    .join(' ');
+  const combinedLower = combinedRaw.toLowerCase();
+
+  // Direct fast substring hit on raw text (covers exact Devanagari, receipt numbers, IDs, etc.)
+  const qLower = q.toLowerCase();
+  if (combinedLower.includes(qLower)) return true;
+
+  // Transliterate both haystack and query if Devanagari is present
+  const hayLatin = /[\u0900-\u097F]/.test(combinedRaw)
+    ? `${combinedLower} ${transliterateDevanagariToLatin(combinedRaw).toLowerCase()}`
+    : combinedLower;
+
+  const cleaned = cleanSearchQuery(q);
+  if (!cleaned) return true;
+  if (hayLatin.includes(cleaned)) return true;
+
+  const queryTokens = cleaned.split(/\s+/).filter(Boolean);
+  if (queryTokens.length === 0) return true;
+
+  const hayWords = hayLatin
+    .split(/[^a-z0-9]+/)
+    .map((w) => w.trim())
+    .filter(Boolean);
+  const hayPhoneticWords = hayWords.map(phoneticNormalizeToken);
+
+  return queryTokens.every((tok) => tokenMatchesHaystack(tok, hayWords, hayPhoneticWords, hayLatin));
+}
+
+export function searchDonationsInDb(
+  db: MandalDatabase,
+  args: Record<string, unknown>,
+  options?: { maskPhoneFn?: (p: string) => string },
+): {
+  label: string;
+  matches: Donation[];
+  data: Record<string, unknown>;
+} {
+  const rawQuery = String(args.query || args.donorName || args.title || '').trim();
+  const year =
+    typeof args.year === 'number' && Number.isFinite(args.year) ? Math.trunc(args.year) : undefined;
+  const minAmount = typeof args.minAmount === 'number' ? args.minAmount : undefined;
+  const maxAmount = typeof args.maxAmount === 'number' ? args.maxAmount : undefined;
+  const methodQ = String(args.paymentMethod || '').trim().toLowerCase();
+  const statusQ = String(args.status || '').trim().toLowerCase();
+  const receiptQ = String(args.receiptNo || '').trim().toLowerCase();
+
+  const matches = db.donations.filter((d) => {
+    if (year && d.festivalYear !== year) return false;
+    if (minAmount !== undefined && d.amount < minAmount) return false;
+    if (maxAmount !== undefined && d.amount > maxAmount) return false;
+    if (methodQ && !d.paymentMethod.toLowerCase().includes(methodQ)) return false;
+    if (statusQ && d.status.toLowerCase() !== statusQ) return false;
+    if (receiptQ && !d.receiptNo.toLowerCase().includes(receiptQ) && d.id.toLowerCase() !== receiptQ) {
+      return false;
+    }
+    if (rawQuery) {
+      const ok = matchesSearchQuery(
+        [
+          d.id,
+          d.donorName,
+          d.receiptNo,
+          d.purpose,
+          d.category,
+          d.notes,
+          d.donorPhone,
+          d.recordedBy,
+          d.paymentMethod,
+          d.date,
+          d.festivalYear,
+        ],
+        rawQuery,
+      );
+      if (!ok) return false;
+    }
+    return true;
+  });
+
+  const completed = matches.filter((d) => d.status === 'Completed');
+  const totalCompletedINR = completed.reduce((s, d) => s + d.amount, 0);
+  const totalAllINR = matches.reduce((s, d) => s + d.amount, 0);
+
+  return {
+    label: `Donations ledger${year ? ` (${year})` : ''}`,
+    matches,
+    data: {
+      matchedCount: matches.length,
+      completedCount: completed.length,
+      verifiedCompletedTotalINR: totalCompletedINR,
+      verifiedAllMatchedTotalINR: totalAllINR,
+      records: matches.slice(0, 25).map((d) => ({
+        id: d.id,
+        receiptNo: d.receiptNo,
+        festivalYear: d.festivalYear,
+        donorName: d.donorName,
+        phone: options?.maskPhoneFn ? options.maskPhoneFn(d.donorPhone) : d.donorPhone,
+        amount: d.amount,
+        date: d.date,
+        paymentMethod: d.paymentMethod,
+        category: d.category,
+        purpose: d.purpose,
+        notes: d.notes || '',
+        status: d.status,
+      })),
+    },
+  };
+}
+
+export function searchExpensesInDb(
+  db: MandalDatabase,
+  args: Record<string, unknown>,
+): {
+  label: string;
+  matches: Expense[];
+  data: Record<string, unknown>;
+} {
+  const rawQuery = String(args.query || args.title || args.vendorName || '').trim();
+  const year =
+    typeof args.year === 'number' && Number.isFinite(args.year) ? Math.trunc(args.year) : undefined;
+  const statusQ = String(args.status || '').trim().toLowerCase();
+  const minAmount = typeof args.minAmount === 'number' ? args.minAmount : undefined;
+
+  const matches = db.expenses.filter((e) => {
+    if (year && e.festivalYear !== year) return false;
+    if (statusQ && e.status.toLowerCase() !== statusQ) return false;
+    if (minAmount !== undefined && e.amount < minAmount) return false;
+    if (rawQuery) {
+      const ok = matchesSearchQuery(
+        [
+          e.id,
+          e.title,
+          e.vendorName,
+          e.category,
+          e.description,
+          e.submittedBy,
+          e.billName,
+          e.paymentMethod,
+          e.date,
+          e.festivalYear,
+        ],
+        rawQuery,
+      );
+      if (!ok) return false;
+    }
+    return true;
+  });
+
+  const approved = matches.filter((e) => e.status === 'Approved');
+  return {
+    label: `Expenses ledger${year ? ` (${year})` : ''}`,
+    matches,
+    data: {
+      matchedCount: matches.length,
+      approvedCount: approved.length,
+      verifiedApprovedTotalINR: approved.reduce((s, e) => s + e.amount, 0),
+      verifiedAllMatchedTotalINR: matches.reduce((s, e) => s + e.amount, 0),
+      records: matches.slice(0, 25).map((e) => ({
+        id: e.id,
+        title: e.title,
+        festivalYear: e.festivalYear,
+        vendorName: e.vendorName,
+        category: e.category,
+        description: e.description,
+        amount: e.amount,
+        date: e.date,
+        paymentMethod: e.paymentMethod,
+        status: e.status,
+      })),
+    },
+  };
+}
+
+export function searchEventsTool(
+  db: MandalDatabase,
+  args: Record<string, unknown>,
+): { label: string; data: Record<string, unknown> } {
+  const q = String(args.query || '').trim();
+  const year = typeof args.year === 'number' ? Math.trunc(args.year) : undefined;
+  const statusQ = String(args.status || '').trim().toLowerCase();
+
+  const matches = db.events.filter((ev) => {
+    if (year && Number(ev.date.slice(0, 4)) !== year) return false;
+    if (statusQ && ev.status.toLowerCase() !== statusQ) return false;
+    if (q) {
+      if (!matchesSearchQuery([ev.id, ev.name, ev.type, ev.venue, ev.coordinator, ev.description], q)) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  return {
+    label: `Events schedule${year ? ` (${year})` : ''}`,
+    data: {
+      matchedCount: matches.length,
+      events: matches.slice(0, 25).map((ev) => ({
+        id: ev.id,
+        name: ev.name,
+        type: ev.type,
+        date: ev.date,
+        startTime: ev.startTime,
+        endTime: ev.endTime,
+        venue: ev.venue,
+        budget: ev.budget,
+        status: ev.status,
+        coordinator: ev.coordinator,
+      })),
+    },
+  };
+}
+
+function buildSignInRequiredResult(operationLabel: string): {
+  label: string;
+  data: Record<string, unknown>;
+} {
+  return {
+    label: 'Sign-In Required',
+    data: {
+      prepared: false,
+      requiresSignIn: true,
+      operation: operationLabel,
+      instructions:
+        'The user is NOT signed in yet. Do NOT prepare or execute any add/update/delete action. Politely tell them in their language that they need to sign in first before adding, updating, or deleting Mandal records, and give clear step-by-step Sign In instructions: (1) Click the "Sign In Now" button right below this message (or click "Sign In" in the top-right header), (2) Enter their committee email and password (or create the Super Admin account if setting up for the first time), and (3) Once signed in, send the request again.',
+    },
+  };
+}
+
+export function prepareCreateActionPlan(
+  db: MandalDatabase,
+  perms: RolePermissions,
+  isAuthenticated: boolean,
+  args: Record<string, unknown>,
+  todayYmd: string,
+): {
+  label: string;
+  plan?: AiActionPlan;
+  data: Record<string, unknown>;
+} {
+  if (!isAuthenticated) {
+    return buildSignInRequiredResult('add/create');
+  }
+
+  const mod: AiRecordModule = VALID_MODULES.includes(args.module as AiRecordModule)
+    ? (args.module as AiRecordModule)
+    : 'donation';
+  const currentYear = Number(todayYmd.slice(0, 4)) || new Date().getFullYear();
+
+  const dateStr =
+    typeof args.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(args.date.trim())
+      ? args.date.trim()
+      : todayYmd;
+  const year =
+    typeof args.festivalYear === 'number' && args.festivalYear >= 1980 && args.festivalYear <= 2100
+      ? Math.trunc(args.festivalYear)
+      : Number(dateStr.slice(0, 4)) || currentYear;
+  const method: PaymentMethod = normalizePaymentMethod(args.paymentMethod) || 'Cash';
+  const rawAmt = typeof args.amount === 'number' ? args.amount : Number(args.amount);
+  const amount = Number.isFinite(rawAmt) && rawAmt > 0 ? Math.round(rawAmt * 100) / 100 : 0;
+  const personOrVendor = String(args.personOrVendor || '').trim();
+  const rawTitle = String(args.title || '').trim();
+  const title = rawTitle || personOrVendor;
+
+  const missingFields: string[] = [];
+  if (mod === 'donation') {
+    if (!personOrVendor) missingFields.push('donorName');
+    if (amount <= 0) missingFields.push('amount');
+  } else if (mod === 'expense') {
+    if (!rawTitle && !personOrVendor) missingFields.push('expenseTitle');
+    if (amount <= 0) missingFields.push('amount');
+  } else if (mod === 'member') {
+    if (!personOrVendor && !rawTitle) missingFields.push('memberName');
+  } else if (mod === 'event') {
+    if (!rawTitle) missingFields.push('eventName');
+  } else if (mod === 'document') {
+    if (!rawTitle) missingFields.push('documentTitle');
+  }
+
+  if (missingFields.length > 0) {
+    return {
+      label: `More details needed for ${mod}`,
+      data: {
+        prepared: false,
+        needsFollowUp: true,
+        missingFields,
+        instruction:
+          'Required details are missing. Ask ONE short, friendly question in the user language to collect only the missing field(s). Do NOT guess missing values.',
+      },
+    };
+  }
+
+  const dup = checkRecordDuplicate(db, {
+    module: mod,
+    festivalYear: year,
+    title: title || 'New Record',
+    personOrVendor: personOrVendor || title,
+    amount,
+    date: dateStr,
+    referenceNo: String(args.referenceNo || '').trim(),
+  });
+
+  const item: AiExtractedRecordItem = {
+    id: nextId('actrec'),
+    module: mod,
+    festivalYear: year,
+    title: title || 'New Record',
+    personOrVendor: personOrVendor || title,
+    phone: sanitizePhone(String(args.phone || '')),
+    amount,
+    date: dateStr,
+    paymentMethod: method,
+    category: String(args.category || (mod === 'donation' ? 'Vargani' : 'General')).trim(),
+    purposeOrDescription: String(args.purposeOrDescription || 'Ganeshotsav Seva').trim(),
+    referenceNo: String(args.referenceNo || '').trim(),
+    roleOrDesignation: args.roleOrDesignation ? String(args.roleOrDesignation).trim() : undefined,
+    venue: args.venue ? String(args.venue).trim() : undefined,
+    startTime: typeof args.startTime === 'string' ? args.startTime : undefined,
+    endTime: typeof args.endTime === 'string' ? args.endTime : undefined,
+    isDuplicate: dup.isDuplicate,
+    duplicateReason: dup.duplicateReason,
+    uncertainFields: [],
+    missingFields: [],
+    approved: true,
+    intendedOperation: 'add',
+  };
+
+  const permKey = requiredPermissionFor(mod, 'create');
+  const hasPermission = isAuthenticated && canExecuteForModule(perms, mod, 'create');
+
+  const proposedValues: Record<string, string | number> =
+    mod === 'donation'
+      ? {
+          Donor: item.personOrVendor,
+          Amount: formatINRSimple(item.amount),
+          Payment: item.paymentMethod,
+          Year: item.festivalYear,
+          Date: item.date,
+        }
+      : mod === 'expense'
+        ? {
+            Expense: item.title,
+            Amount: formatINRSimple(item.amount),
+            Payment: item.paymentMethod,
+            Year: item.festivalYear,
+            Date: item.date,
+            ...(item.personOrVendor && item.personOrVendor !== item.title
+              ? { 'Paid To': item.personOrVendor }
+              : {}),
+          }
+        : mod === 'member'
+          ? {
+              Member: item.personOrVendor,
+              Role: item.roleOrDesignation || 'Committee Member',
+              ...(item.phone ? { Mobile: item.phone } : {}),
+            }
+          : mod === 'event'
+            ? {
+                Event: item.title,
+                Date: item.date,
+                Venue: item.venue || db.settings.address || 'Main Mandap',
+                ...(item.amount > 0 ? { Budget: formatINRSimple(item.amount) } : {}),
+              }
+            : {
+                Document: item.title,
+                Year: item.festivalYear,
+                Date: item.date,
+              };
+
+  const label =
+    mod === 'donation'
+      ? `${item.personOrVendor} · ${formatINRSimple(item.amount)}`
+      : mod === 'expense'
+        ? `${item.title} · ${formatINRSimple(item.amount)}`
+        : item.title;
+
+  const plan: AiActionPlan = {
+    id: nextId('plan'),
+    operation: 'create',
+    module: mod,
+    isDestructive: false,
+    isBulk: false,
+    title: `Add ${mod.charAt(0).toUpperCase() + mod.slice(1)}`,
+    warningMessage: dup.isDuplicate
+      ? `A similar ${mod} record already exists (${dup.duplicateReason}). Please review before confirming.`
+      : `Ready to save this new ${mod} entry to the Mandal database.`,
+    criteriaSummary: `${moduleDisplayName(mod)} · Year ${year}`,
+    affectedCount: 1,
+    targets: [
+      {
+        module: mod,
+        label,
+        sublabel: `${item.date} · ${item.paymentMethod}`,
+        festivalYear: year,
+        amount: item.amount,
+        proposedValues,
+        conflictNote: dup.isDuplicate ? dup.duplicateReason : undefined,
+      },
+    ],
+    targetIds: [],
+    createPayload: [item],
+    permissionRequired: permKey,
+    hasPermission,
+    permissionReason: !isAuthenticated
+      ? 'Sign in with your committee account to confirm and save.'
+      : !hasPermission
+        ? `Your role does not have permission to add ${moduleDisplayName(mod)}.`
+        : undefined,
+    status: 'pending',
+  };
+
+  return {
+    label: `Prepared ${mod} creation for confirmation`,
+    plan,
+    data: {
+      prepared: true,
+      actionPlanId: plan.id,
+      awaitingUserConfirmation: true,
+      isDuplicate: dup.isDuplicate,
+      duplicateReason: dup.duplicateReason,
+      hasPermission,
+      recordPreview: proposedValues,
+    },
+  };
+}
+
+export function prepareUpdateActionPlan(
+  db: MandalDatabase,
+  perms: RolePermissions,
+  isAuthenticated: boolean,
+  args: Record<string, unknown>,
+  todayYmd: string,
+): {
+  label: string;
+  plan?: AiActionPlan;
+  selectionPrompt?: AiDisambiguationPrompt;
+  data: Record<string, unknown>;
+} {
+  if (!isAuthenticated) {
+    return buildSignInRequiredResult('update/edit');
+  }
+
+  const mod: AiRecordModule = VALID_MODULES.includes(args.module as AiRecordModule)
+    ? (args.module as AiRecordModule)
+    : 'donation';
+  const currentYear = Number(todayYmd.slice(0, 4)) || new Date().getFullYear();
+
+  const recordIds = Array.isArray(args.recordIds)
+    ? args.recordIds.map((x) => String(x).trim()).filter(Boolean)
+    : [];
+  const rawQuery = String(args.query || args.donorName || args.title || '').trim();
+  const query = rawQuery.toLowerCase();
+  const receiptNo = String(args.receiptNo || '').trim().toLowerCase();
+  const year = typeof args.year === 'number' && Number.isFinite(args.year) ? Math.trunc(args.year) : undefined;
+  const onlyPastYears = Boolean(args.onlyPastYears);
+  const allRecords = Boolean(args.allRecords);
+  const statusFilter = String(args.statusFilter || '').trim().toLowerCase();
+  const paymentFilter = normalizePaymentMethod(args.paymentFilter);
+
+  // Extract requested patch fields
+  const rawUpdates = (args.updates && typeof args.updates === 'object'
+    ? (args.updates as Record<string, unknown>)
+    : args) as Record<string, unknown>;
+
+  const patch: Record<string, string | number> = {};
+  if (rawUpdates.newAmount !== undefined || rawUpdates.amount !== undefined) {
+    const val = Number(rawUpdates.newAmount ?? rawUpdates.amount);
+    if (Number.isFinite(val) && val > 0) patch.amount = Math.round(val * 100) / 100;
+  }
+  const newPayment = normalizePaymentMethod(rawUpdates.newPaymentMethod ?? rawUpdates.paymentMethod);
+  if (newPayment) patch.paymentMethod = newPayment;
+  if (typeof (rawUpdates.newStatus ?? rawUpdates.status) === 'string') {
+    const s = String(rawUpdates.newStatus ?? rawUpdates.status).trim();
+    if (s) patch.status = s;
+  }
+  if (typeof (rawUpdates.newDate ?? rawUpdates.date) === 'string') {
+    const d = String(rawUpdates.newDate ?? rawUpdates.date).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(d)) patch.date = d;
+  }
+  if (rawUpdates.newFestivalYear !== undefined || rawUpdates.festivalYear !== undefined) {
+    const y = Number(rawUpdates.newFestivalYear ?? rawUpdates.festivalYear);
+    if (Number.isInteger(y) && y >= 1980 && y <= 2100) patch.festivalYear = y;
+  }
+  if (typeof rawUpdates.newName === 'string' && rawUpdates.newName.trim()) {
+    patch.name = rawUpdates.newName.trim();
+  }
+  if (typeof rawUpdates.newTitle === 'string' && rawUpdates.newTitle.trim()) {
+    patch.title = rawUpdates.newTitle.trim();
+  }
+  if (typeof rawUpdates.newPhone === 'string' && rawUpdates.newPhone.trim()) {
+    patch.phone = sanitizePhone(rawUpdates.newPhone);
+  }
+  if (typeof rawUpdates.newVendor === 'string' && rawUpdates.newVendor.trim()) {
+    patch.vendorName = rawUpdates.newVendor.trim();
+  }
+  if (typeof rawUpdates.newRole === 'string' && rawUpdates.newRole.trim()) {
+    patch.role = rawUpdates.newRole.trim();
+  }
+  if (typeof rawUpdates.newDesignation === 'string' && rawUpdates.newDesignation.trim()) {
+    patch.designation = rawUpdates.newDesignation.trim();
+  }
+  if (typeof rawUpdates.newNotes === 'string' && rawUpdates.newNotes.trim()) {
+    patch.notes = rawUpdates.newNotes.trim();
+  }
+
+  const targets: AiActionTargetPreview[] = [];
+  const targetIds: string[] = [];
+
+  if (mod === 'donation') {
+    const matched = db.donations.filter((d) => {
+      if (recordIds.length > 0 && !recordIds.includes(d.id)) return false;
+      if (year && d.festivalYear !== year) return false;
+      if (onlyPastYears && d.festivalYear >= currentYear) return false;
+      if (statusFilter && d.status.toLowerCase() !== statusFilter) return false;
+      if (paymentFilter && d.paymentMethod !== paymentFilter) return false;
+      if (receiptNo && !d.receiptNo.toLowerCase().includes(receiptNo)) return false;
+      if (rawQuery) {
+        if (
+          !matchesSearchQuery(
+            [
+              d.id,
+              d.donorName,
+              d.receiptNo,
+              d.donorPhone,
+              d.purpose,
+              d.category,
+              d.notes,
+              d.recordedBy,
+              d.paymentMethod,
+            ],
+            rawQuery,
+          )
+        ) {
+          return false;
+        }
+      }
+      return true;
+    });
+
+    for (const d of matched) {
+      targetIds.push(d.id);
+      if (targets.length < 30) {
+        const currentValues: Record<string, string | number> = {};
+        const proposedValues: Record<string, string | number> = {};
+        if (patch.amount !== undefined) {
+          currentValues.Amount = formatINRSimple(d.amount);
+          proposedValues.Amount = formatINRSimple(Number(patch.amount));
+        }
+        if (patch.paymentMethod) {
+          currentValues.Payment = d.paymentMethod;
+          proposedValues.Payment = String(patch.paymentMethod);
+        }
+        if (patch.status) {
+          currentValues.Status = d.status;
+          proposedValues.Status = String(patch.status);
+        }
+        if (patch.festivalYear) {
+          currentValues.Year = d.festivalYear;
+          proposedValues.Year = Number(patch.festivalYear);
+        }
+        if (patch.date) {
+          currentValues.Date = d.date;
+          proposedValues.Date = String(patch.date);
+        }
+        if (patch.name) {
+          currentValues.Donor = d.donorName;
+          proposedValues.Donor = String(patch.name);
+        }
+        if (patch.phone) {
+          currentValues.Mobile = d.donorPhone || '—';
+          proposedValues.Mobile = String(patch.phone);
+        }
+        targets.push({
+          id: d.id,
+          module: 'donation',
+          label: `${d.donorName} · ${formatINRSimple(d.amount)}`,
+          sublabel: `Receipt ${d.receiptNo} · ${d.date} · ${d.paymentMethod} · ${d.festivalYear}`,
+          festivalYear: d.festivalYear,
+          amount: d.amount,
+          currentValues,
+          proposedValues,
+        });
+      }
+    }
+  } else if (mod === 'expense') {
+    const matched = db.expenses.filter((e) => {
+      if (recordIds.length > 0 && !recordIds.includes(e.id)) return false;
+      if (year && e.festivalYear !== year) return false;
+      if (onlyPastYears && e.festivalYear >= currentYear) return false;
+      if (statusFilter && e.status.toLowerCase() !== statusFilter) return false;
+      if (paymentFilter && e.paymentMethod !== paymentFilter) return false;
+      if (rawQuery) {
+        if (
+          !matchesSearchQuery(
+            [e.id, e.title, e.vendorName, e.category, e.description, e.submittedBy, e.billName],
+            rawQuery,
+          )
+        ) {
+          return false;
+        }
+      }
+      return true;
+    });
+
+    for (const e of matched) {
+      targetIds.push(e.id);
+      if (targets.length < 30) {
+        const currentValues: Record<string, string | number> = {};
+        const proposedValues: Record<string, string | number> = {};
+        if (patch.amount !== undefined) {
+          currentValues.Amount = formatINRSimple(e.amount);
+          proposedValues.Amount = formatINRSimple(Number(patch.amount));
+        }
+        if (patch.paymentMethod) {
+          currentValues.Payment = e.paymentMethod;
+          proposedValues.Payment = String(patch.paymentMethod);
+        }
+        if (patch.status) {
+          currentValues.Status = e.status;
+          proposedValues.Status = String(patch.status);
+        }
+        if (patch.festivalYear) {
+          currentValues.Year = e.festivalYear;
+          proposedValues.Year = Number(patch.festivalYear);
+        }
+        if (patch.date) {
+          currentValues.Date = e.date;
+          proposedValues.Date = String(patch.date);
+        }
+        if (patch.title) {
+          currentValues.Title = e.title;
+          proposedValues.Title = String(patch.title);
+        }
+        if (patch.vendorName) {
+          currentValues['Paid To'] = e.vendorName || '—';
+          proposedValues['Paid To'] = String(patch.vendorName);
+        }
+        targets.push({
+          id: e.id,
+          module: 'expense',
+          label: `${e.title} · ${formatINRSimple(e.amount)}`,
+          sublabel: `${e.date} · ${e.paymentMethod} · ${e.status} · ${e.festivalYear}`,
+          festivalYear: e.festivalYear,
+          amount: e.amount,
+          currentValues,
+          proposedValues,
+        });
+      }
+    }
+  } else if (mod === 'member') {
+    const matched = db.members.filter((m) => {
+      if (recordIds.length > 0 && !recordIds.includes(m.id)) return false;
+      if (statusFilter && m.status.toLowerCase() !== statusFilter) return false;
+      if (query) {
+        const hay = `${m.name} ${m.memberCode} ${m.role} ${m.designation} ${m.phone}`.toLowerCase();
+        if (!hay.includes(query)) return false;
+      }
+      return true;
+    });
+    for (const m of matched) {
+      targetIds.push(m.id);
+      if (targets.length < 30) {
+        const currentValues: Record<string, string | number> = {};
+        const proposedValues: Record<string, string | number> = {};
+        if (patch.name) {
+          currentValues.Name = m.name;
+          proposedValues.Name = String(patch.name);
+        }
+        if (patch.phone) {
+          currentValues.Mobile = m.phone || '—';
+          proposedValues.Mobile = String(patch.phone);
+        }
+        if (patch.role) {
+          currentValues.Role = m.role;
+          proposedValues.Role = String(patch.role);
+        }
+        if (patch.designation) {
+          currentValues.Responsibility = m.designation;
+          proposedValues.Responsibility = String(patch.designation);
+        }
+        if (patch.status) {
+          currentValues.Status = m.status;
+          proposedValues.Status = String(patch.status);
+        }
+        targets.push({
+          id: m.id,
+          module: 'member',
+          label: `${m.name} (${m.memberCode})`,
+          sublabel: `${m.role} · ${m.status}`,
+          currentValues,
+          proposedValues,
+        });
+      }
+    }
+  } else if (mod === 'event') {
+    const matched = db.events.filter((ev) => {
+      if (recordIds.length > 0 && !recordIds.includes(ev.id)) return false;
+      if (year && Number(ev.date.slice(0, 4)) !== year) return false;
+      if (statusFilter && ev.status.toLowerCase() !== statusFilter) return false;
+      if (query) {
+        const hay = `${ev.name} ${ev.venue} ${ev.type}`.toLowerCase();
+        if (!hay.includes(query)) return false;
+      }
+      return true;
+    });
+    for (const ev of matched) {
+      targetIds.push(ev.id);
+      if (targets.length < 30) {
+        const currentValues: Record<string, string | number> = {};
+        const proposedValues: Record<string, string | number> = {};
+        if (patch.title) {
+          currentValues.Name = ev.name;
+          proposedValues.Name = String(patch.title);
+        }
+        if (patch.date) {
+          currentValues.Date = ev.date;
+          proposedValues.Date = String(patch.date);
+        }
+        if (patch.amount !== undefined) {
+          currentValues.Budget = formatINRSimple(ev.budget);
+          proposedValues.Budget = formatINRSimple(Number(patch.amount));
+        }
+        if (patch.status) {
+          currentValues.Status = ev.status;
+          proposedValues.Status = String(patch.status);
+        }
+        targets.push({
+          id: ev.id,
+          module: 'event',
+          label: ev.name,
+          sublabel: `${ev.date} · ${ev.venue} · ${ev.status}`,
+          currentValues,
+          proposedValues,
+        });
+      }
+    }
+  } else if (mod === 'document') {
+    const matched = db.documents.filter((doc) => {
+      if (recordIds.length > 0 && !recordIds.includes(doc.id)) return false;
+      if (year && doc.year !== year) return false;
+      if (onlyPastYears && doc.year >= currentYear) return false;
+      if (query) {
+        const hay = `${doc.title} ${doc.documentNo} ${doc.issuedBy}`.toLowerCase();
+        if (!hay.includes(query)) return false;
+      }
+      return true;
+    });
+    for (const doc of matched) {
+      targetIds.push(doc.id);
+      if (targets.length < 30) {
+        const currentValues: Record<string, string | number> = {};
+        const proposedValues: Record<string, string | number> = {};
+        if (patch.title) {
+          currentValues.Title = doc.title;
+          proposedValues.Title = String(patch.title);
+        }
+        if (patch.festivalYear) {
+          currentValues.Year = doc.year;
+          proposedValues.Year = Number(patch.festivalYear);
+        }
+        targets.push({
+          id: doc.id,
+          module: 'document',
+          label: doc.title,
+          sublabel: `${doc.documentNo} · ${doc.year}`,
+          festivalYear: doc.year,
+          currentValues,
+          proposedValues,
+        });
+      }
+    }
+  }
+
+  if (targetIds.length === 0) {
+    return {
+      label: `No matching ${mod} records found to update`,
+      data: {
+        prepared: false,
+        matchedCount: 0,
+        message: `No matching ${mod} records were found in the database for the given criteria.`,
+      },
+    };
+  }
+
+  // If the user didn't specify WHAT to update (e.g. "सभी पुराने खर्च अपडेट करो")
+  if (Object.keys(patch).length === 0) {
+    return {
+      label: `Clarification needed for ${targetIds.length} ${mod} record(s)`,
+      data: {
+        prepared: false,
+        needsFollowUp: true,
+        reason: 'missing_update_fields',
+        matchedCount: targetIds.length,
+        sampleRecords: targets.slice(0, 8).map((t) => ({ id: t.id, label: t.label, sublabel: t.sublabel })),
+        instruction:
+          'We found matching records, but the user has not specified WHICH field to update (e.g., new amount, payment method, status like Approved/Completed, or year). Tell the user the exact matched count and ask one short clarifying question.',
+      },
+    };
+  }
+
+  const isExplicitBulk = allRecords || onlyPastYears || Boolean(year && !query && !receiptNo) || recordIds.length > 1;
+  if (targetIds.length > 1 && !isExplicitBulk) {
+    const selectionPrompt: AiDisambiguationPrompt = {
+      operation: 'update',
+      module: mod,
+      query: rawQuery || receiptNo || mod,
+      totalMatched: targetIds.length,
+      options: targets.slice(0, 10).map((t) => ({
+        id: t.id || '',
+        module: mod,
+        label: t.label,
+        sublabel: t.sublabel || '',
+        amount: t.amount,
+        festivalYear: t.festivalYear,
+        selectPrompt: `Update ${mod} record ${t.id} (${t.label})`,
+      })),
+    };
+    return {
+      label: `Multiple matching ${mod} records found`,
+      selectionPrompt,
+      data: {
+        prepared: false,
+        ambiguous: true,
+        matchedCount: targetIds.length,
+        candidates: targets.slice(0, 10).map((t) => ({ id: t.id, label: t.label, sublabel: t.sublabel })),
+        instruction:
+          'Multiple records matched this query. List the matching records concisely (with dates/amounts/receipts) and ask the user which specific one to update (they can click a record below or reply with receipt/year).',
+      },
+    };
+  }
+
+  const isBulk = targetIds.length > 1 || isExplicitBulk;
+  const permKey = requiredPermissionFor(mod, 'update');
+  const hasPermission = isAuthenticated && canExecuteForModule(perms, mod, 'update');
+
+  const criteriaParts: string[] = [moduleDisplayName(mod)];
+  if (year) criteriaParts.push(`Year ${year}`);
+  if (onlyPastYears) criteriaParts.push(`Past years (< ${currentYear})`);
+  if (paymentFilter) criteriaParts.push(paymentFilter);
+  if (statusFilter) criteriaParts.push(`Status: ${statusFilter}`);
+  if (query) criteriaParts.push(`Match: "${query}"`);
+  criteriaParts.push(`${targetIds.length} record${targetIds.length === 1 ? '' : 's'}`);
+
+  const plan: AiActionPlan = {
+    id: nextId('plan'),
+    operation: isBulk ? 'bulk_update' : 'update',
+    module: mod,
+    isDestructive: false,
+    isBulk,
+    title: isBulk
+      ? `Update ${targetIds.length} ${moduleDisplayName(mod)}`
+      : `Update ${mod.charAt(0).toUpperCase() + mod.slice(1)}`,
+    warningMessage: isBulk
+      ? `Review carefully: ${targetIds.length} ${moduleDisplayName(mod).toLowerCase()} record(s) will be updated in the database.`
+      : `Review the updated field values below before confirming.`,
+    criteriaSummary: criteriaParts.join(' · '),
+    affectedCount: targetIds.length,
+    targets,
+    targetIds,
+    updatePatch: patch,
+    permissionRequired: permKey,
+    hasPermission,
+    permissionReason: !isAuthenticated
+      ? 'Sign in with your committee account to confirm and update.'
+      : !hasPermission
+        ? `Your role does not have permission to update ${moduleDisplayName(mod)}.`
+        : undefined,
+    status: 'pending',
+  };
+
+  return {
+    label: `Prepared ${isBulk ? 'bulk ' : ''}update for ${targetIds.length} ${mod} record(s)`,
+    plan,
+    data: {
+      prepared: true,
+      actionPlanId: plan.id,
+      awaitingUserConfirmation: true,
+      affectedCount: targetIds.length,
+      isBulk,
+      criteriaSummary: plan.criteriaSummary,
+      patch,
+      hasPermission,
+      preview: targets.slice(0, 8),
+    },
+  };
+}
+
+export function prepareDeleteActionPlan(
+  db: MandalDatabase,
+  perms: RolePermissions,
+  isAuthenticated: boolean,
+  args: Record<string, unknown>,
+  todayYmd: string,
+): {
+  label: string;
+  plan?: AiActionPlan;
+  selectionPrompt?: AiDisambiguationPrompt;
+  data: Record<string, unknown>;
+} {
+  if (!isAuthenticated) {
+    return buildSignInRequiredResult('delete/remove');
+  }
+
+  const mod: AiRecordModule = VALID_MODULES.includes(args.module as AiRecordModule)
+    ? (args.module as AiRecordModule)
+    : 'donation';
+  const currentYear = Number(todayYmd.slice(0, 4)) || new Date().getFullYear();
+
+  const recordIds = Array.isArray(args.recordIds)
+    ? args.recordIds.map((x) => String(x).trim()).filter(Boolean)
+    : [];
+  const rawQuery = String(args.query || args.donorName || args.title || '').trim();
+  const query = rawQuery.toLowerCase();
+  const receiptNo = String(args.receiptNo || '').trim().toLowerCase();
+  const year = typeof args.year === 'number' && Number.isFinite(args.year) ? Math.trunc(args.year) : undefined;
+  const onlyPastYears = Boolean(args.onlyPastYears);
+  const onlyDuplicates = Boolean(args.onlyDuplicates);
+  const deleteAll = Boolean(args.deleteAll);
+  const statusFilter = String(args.statusFilter || '').trim().toLowerCase();
+  const paymentFilter = normalizePaymentMethod(args.paymentFilter);
+
+  const targets: AiActionTargetPreview[] = [];
+  const targetIds: string[] = [];
+
+  if (mod === 'donation') {
+    let matched = db.donations.filter((d) => {
+      if (recordIds.length > 0 && !recordIds.includes(d.id)) return false;
+      if (year && d.festivalYear !== year) return false;
+      if (onlyPastYears && d.festivalYear >= currentYear) return false;
+      if (statusFilter && d.status.toLowerCase() !== statusFilter) return false;
+      if (paymentFilter && d.paymentMethod !== paymentFilter) return false;
+      if (receiptNo && !d.receiptNo.toLowerCase().includes(receiptNo) && d.id.toLowerCase() !== receiptNo) {
+        return false;
+      }
+      if (rawQuery) {
+        if (
+          !matchesSearchQuery(
+            [
+              d.id,
+              d.donorName,
+              d.receiptNo,
+              d.donorPhone,
+              d.purpose,
+              d.category,
+              d.notes,
+              d.recordedBy,
+              d.paymentMethod,
+            ],
+            rawQuery,
+          )
+        ) {
+          return false;
+        }
+      }
+      return true;
+    });
+
+    if (onlyDuplicates) {
+      const seen = new Set<string>();
+      const dups: typeof matched = [];
+      const chronological = [...matched].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      for (const d of chronological) {
+        const key = `${d.festivalYear}|${d.donorName.trim().toLowerCase()}|${d.amount}|${d.date}`;
+        if (seen.has(key)) {
+          dups.push(d);
+        } else {
+          seen.add(key);
+        }
+      }
+      matched = dups;
+    }
+
+    for (const d of matched) {
+      targetIds.push(d.id);
+      if (targets.length < 30) {
+        targets.push({
+          id: d.id,
+          module: 'donation',
+          label: `${d.donorName} · ${formatINRSimple(d.amount)}`,
+          sublabel: `Receipt ${d.receiptNo} · ${d.date} · ${d.paymentMethod} · ${d.festivalYear}`,
+          festivalYear: d.festivalYear,
+          amount: d.amount,
+        });
+      }
+    }
+  } else if (mod === 'expense') {
+    let matched = db.expenses.filter((e) => {
+      if (recordIds.length > 0 && !recordIds.includes(e.id)) return false;
+      if (year && e.festivalYear !== year) return false;
+      if (onlyPastYears && e.festivalYear >= currentYear) return false;
+      if (statusFilter && e.status.toLowerCase() !== statusFilter) return false;
+      if (paymentFilter && e.paymentMethod !== paymentFilter) return false;
+      if (rawQuery) {
+        if (
+          !matchesSearchQuery(
+            [e.id, e.title, e.vendorName, e.category, e.description, e.submittedBy, e.billName],
+            rawQuery,
+          )
+        ) {
+          return false;
+        }
+      }
+      return true;
+    });
+
+    if (onlyDuplicates) {
+      const seen = new Set<string>();
+      const dups: typeof matched = [];
+      const chronological = [...matched].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      for (const e of chronological) {
+        const key = `${e.festivalYear}|${e.title.trim().toLowerCase()}|${e.amount}|${e.date}`;
+        if (seen.has(key)) dups.push(e);
+        else seen.add(key);
+      }
+      matched = dups;
+    }
+
+    for (const e of matched) {
+      targetIds.push(e.id);
+      if (targets.length < 30) {
+        targets.push({
+          id: e.id,
+          module: 'expense',
+          label: `${e.title} · ${formatINRSimple(e.amount)}`,
+          sublabel: `${e.vendorName ? `${e.vendorName} · ` : ''}${e.date} · ${e.paymentMethod} · ${e.festivalYear}`,
+          festivalYear: e.festivalYear,
+          amount: e.amount,
+        });
+      }
+    }
+  } else if (mod === 'member') {
+    const matched = db.members.filter((m) => {
+      if (recordIds.length > 0 && !recordIds.includes(m.id)) return false;
+      if (statusFilter && m.status.toLowerCase() !== statusFilter) return false;
+      if (rawQuery) {
+        if (
+          !matchesSearchQuery(
+            [m.id, m.name, m.memberCode, m.role, m.designation, m.phone, m.email, m.notes],
+            rawQuery,
+          )
+        ) {
+          return false;
+        }
+      }
+      return true;
+    });
+    for (const m of matched) {
+      targetIds.push(m.id);
+      if (targets.length < 30) {
+        targets.push({
+          id: m.id,
+          module: 'member',
+          label: `${m.name} (${m.memberCode})`,
+          sublabel: `${m.role} · ${m.phone || 'No phone'}`,
+        });
+      }
+    }
+  } else if (mod === 'event') {
+    const matched = db.events.filter((ev) => {
+      if (recordIds.length > 0 && !recordIds.includes(ev.id)) return false;
+      if (year && Number(ev.date.slice(0, 4)) !== year) return false;
+      if (statusFilter && ev.status.toLowerCase() !== statusFilter) return false;
+      if (rawQuery) {
+        if (!matchesSearchQuery([ev.id, ev.name, ev.venue, ev.type, ev.coordinator, ev.description], rawQuery)) {
+          return false;
+        }
+      }
+      return true;
+    });
+    for (const ev of matched) {
+      targetIds.push(ev.id);
+      if (targets.length < 30) {
+        targets.push({
+          id: ev.id,
+          module: 'event',
+          label: ev.name,
+          sublabel: `${ev.date} · ${ev.venue}`,
+        });
+      }
+    }
+  } else if (mod === 'document') {
+    const matched = db.documents.filter((doc) => {
+      if (recordIds.length > 0 && !recordIds.includes(doc.id)) return false;
+      if (year && doc.year !== year) return false;
+      if (onlyPastYears && doc.year >= currentYear) return false;
+      if (rawQuery) {
+        if (
+          !matchesSearchQuery(
+            [doc.id, doc.title, doc.documentNo, doc.issuedBy, doc.fileName, doc.notes],
+            rawQuery,
+          )
+        ) {
+          return false;
+        }
+      }
+      return true;
+    });
+    for (const doc of matched) {
+      targetIds.push(doc.id);
+      if (targets.length < 30) {
+        targets.push({
+          id: doc.id,
+          module: 'document',
+          label: doc.title,
+          sublabel: `${doc.documentNo} · ${doc.year}`,
+          festivalYear: doc.year,
+        });
+      }
+    }
+  }
+
+  if (targetIds.length === 0) {
+    const notFoundHindi =
+      mod === 'donation'
+        ? 'मुझे इस नाम से कोई donation record नहीं मिला। कृपया नाम या receipt number check करें।'
+        : mod === 'expense'
+          ? 'मुझे इस नाम से कोई expense record नहीं मिला। कृपया खर्च का नाम या vendor name check करें।'
+          : `मुझे इस नाम से कोई ${mod} record नहीं मिला। कृपया नाम या विवरण check करें।`;
+    return {
+      label: `No matching ${mod} records found to delete`,
+      data: {
+        prepared: false,
+        notFound: true,
+        module: mod,
+        searchedQuery: rawQuery || receiptNo || '',
+        matchedCount: 0,
+        message: onlyDuplicates
+          ? `No duplicate ${moduleDisplayName(mod).toLowerCase()} were found in the database.`
+          : notFoundHindi,
+        instruction:
+          mod === 'donation'
+            ? 'No matching donation record was found in the database. Do NOT call open_section and do NOT guess or force-match another donor. Clearly inform the user — in Hindi/Hinglish use the exact message: "मुझे इस नाम से कोई donation record नहीं मिला। कृपया नाम या receipt number check करें।" (or the exact equivalent in Marathi/English matching their language).'
+            : `No matching ${mod} record was found in the database. Do NOT call open_section and do NOT guess or delete an unrelated record. Clearly tell the user in their language that no matching ${mod} record was found and ask them to verify the name or reference.`,
+      },
+    };
+  }
+
+  const isExplicitBulk =
+    deleteAll ||
+    onlyDuplicates ||
+    onlyPastYears ||
+    Boolean(year && !query && !receiptNo && recordIds.length === 0) ||
+    recordIds.length > 1;
+
+  // When multiple records match (e.g., "Remove Rahul Patil's donation"), display them and ask user to select the exact one
+  if (targetIds.length > 1 && !isExplicitBulk) {
+    const selectionPrompt: AiDisambiguationPrompt = {
+      operation: 'delete',
+      module: mod,
+      query: rawQuery || receiptNo || mod,
+      totalMatched: targetIds.length,
+      options: targets.slice(0, 10).map((t) => ({
+        id: t.id || '',
+        module: mod,
+        label: t.label,
+        sublabel: t.sublabel || '',
+        amount: t.amount,
+        festivalYear: t.festivalYear,
+        selectPrompt: `Delete ${mod} record ${t.id} (${t.label})`,
+      })),
+    };
+    return {
+      label: `Multiple matching ${mod} records found (${targetIds.length})`,
+      selectionPrompt,
+      data: {
+        prepared: false,
+        ambiguous: true,
+        module: mod,
+        matchedCount: targetIds.length,
+        candidates: targets.slice(0, 10).map((t) => ({
+          id: t.id,
+          label: t.label,
+          sublabel: t.sublabel,
+          festivalYear: t.festivalYear,
+          amount: t.amount,
+        })),
+        instruction:
+          'Multiple matching records were found in the database. List EVERY matched record clearly (with Donor/Title, Amount, Date, Receipt No, Festival Year) and ask the user to select the exact record to delete (they can click one of the options shown below or reply with the year/receipt number). Do NOT call open_section.',
+      },
+    };
+  }
+
+  const isBulk = targetIds.length > 1 || deleteAll || onlyDuplicates || onlyPastYears;
+  const permKey = requiredPermissionFor(mod, 'delete');
+  const hasPermission = isAuthenticated && canExecuteForModule(perms, mod, 'delete');
+
+  const criteriaParts: string[] = [moduleDisplayName(mod)];
+  if (deleteAll && !year && !query) criteriaParts.push('ALL Records');
+  if (year) criteriaParts.push(`Year ${year}`);
+  if (onlyPastYears) criteriaParts.push(`Past years (< ${currentYear})`);
+  if (onlyDuplicates) criteriaParts.push('Duplicates only');
+  if (paymentFilter) criteriaParts.push(paymentFilter);
+  if (statusFilter) criteriaParts.push(`Status: ${statusFilter}`);
+  if (rawQuery) criteriaParts.push(`Match: "${rawQuery}"`);
+  criteriaParts.push(`Total ${targetIds.length} record${targetIds.length === 1 ? '' : 's'}`);
+
+  const totalAmountAffected = targets.reduce((s, t) => s + (t.amount || 0), 0);
+  const modLabel = moduleDisplayName(mod);
+
+  const warningMessage = isBulk
+    ? `⚠️ Permanently delete ${targetIds.length} ${modLabel} record(s)?${year ? ` (Year ${year})` : deleteAll ? ' This will permanently remove ALL matching records from the database.' : ''} This action cannot be undone.`
+    : `⚠️ Permanently delete this ${mod} record (${targets[0]?.label})? This action cannot be undone.`;
+
+  const plan: AiActionPlan = {
+    id: nextId('plan'),
+    operation: isBulk ? 'bulk_delete' : 'delete',
+    module: mod,
+    isDestructive: true,
+    isBulk,
+    title: isBulk ? `Delete ${targetIds.length} ${modLabel}` : `Delete ${mod.charAt(0).toUpperCase() + mod.slice(1)}`,
+    warningMessage,
+    criteriaSummary: criteriaParts.join(' · '),
+    affectedCount: targetIds.length,
+    targets,
+    targetIds,
+    permissionRequired: permKey,
+    hasPermission,
+    permissionReason: !isAuthenticated
+      ? 'Sign in with your committee account to confirm deletion.'
+      : !hasPermission
+        ? `Your role does not have permission to delete ${modLabel}.`
+        : undefined,
+    status: 'pending',
+  };
+
+  return {
+    label: `Prepared ${isBulk ? 'bulk ' : ''}deletion of ${targetIds.length} ${mod} record(s)`,
+    plan,
+    data: {
+      prepared: true,
+      actionPlanId: plan.id,
+      awaitingUserConfirmation: true,
+      isDestructive: true,
+      isBulk,
+      affectedCount: targetIds.length,
+      totalAmountPreviewINR: totalAmountAffected,
+      criteriaSummary: plan.criteriaSummary,
+      hasPermission,
+      preview: targets.slice(0, 8),
+      instruction:
+        'An exact match was found and the Delete Confirmation Card is ready below. Show the exact record details clearly (Name/Title, Amount, Date, Payment Method, Receipt No, Festival Year) and ask the user to click Confirm Delete below to permanently remove it. Do NOT say it is already deleted, and do NOT call open_section.',
+    },
+  };
+}
+
+export function prepareFileActionPlan(
+  db: MandalDatabase,
+  perms: RolePermissions,
+  isAuthenticated: boolean,
+  sourceRecords: AiExtractedRecordItem[],
+  args: Record<string, unknown>,
+  sourceFiles?: Array<{ fileName: string; year?: number; kind?: string }>,
+): {
+  label: string;
+  plan?: AiActionPlan;
+  data: Record<string, unknown>;
+} {
+  if (!isAuthenticated) {
+    return buildSignInRequiredResult('file add/update/delete');
+  }
+
+  if (!sourceRecords || sourceRecords.length === 0) {
+    return {
+      label: 'No uploaded file records available',
+      data: {
+        prepared: false,
+        error: 'No uploaded file records are available in this conversation. Ask the user to attach the PDF, Excel, Word, CSV, or image file first.',
+      },
+    };
+  }
+
+  const rawOp = String(args.operation || 'add').toLowerCase();
+  const op: 'add' | 'update' | 'delete_matching' | 'delete_duplicates' =
+    rawOp === 'update'
+      ? 'update'
+      : rawOp === 'delete_matching' || rawOp === 'delete'
+        ? 'delete_matching'
+        : rawOp === 'delete_duplicates'
+          ? 'delete_duplicates'
+          : 'add';
+
+  const moduleFilter = VALID_MODULES.includes(args.moduleFilter as AiRecordModule)
+    ? (args.moduleFilter as AiRecordModule)
+    : undefined;
+  const overrideYear =
+    typeof args.overrideYear === 'number' && args.overrideYear >= 1980 && args.overrideYear <= 2100
+      ? Math.trunc(args.overrideYear)
+      : undefined;
+
+  const scoped = sourceRecords
+    .filter((r) => (!moduleFilter ? true : r.module === moduleFilter))
+    .map((r) => (overrideYear ? { ...r, festivalYear: overrideYear } : r));
+
+  if (scoped.length === 0) {
+    return {
+      label: 'No matching records in uploaded file',
+      data: {
+        prepared: false,
+        matchedCount: 0,
+        message: `The uploaded file did not contain any ${moduleFilter || ''} records.`,
+      },
+    };
+  }
+
+  // Helper to match an extracted file row to an existing DB record
+  const findExistingMatch = (
+    item: AiExtractedRecordItem,
+  ): { id: string; label: string; sublabel: string; matchedBy: string; existingRecord: Record<string, unknown> } | null => {
+    const cleanName = (item.personOrVendor || item.title || '').trim().toLowerCase();
+    const cleanTitle = (item.title || '').trim().toLowerCase();
+    const cleanRef = (item.referenceNo || '').trim().toLowerCase();
+
+    if (item.module === 'donation') {
+      const byRef = cleanRef
+        ? db.donations.find(
+            (d) => d.receiptNo.trim().toLowerCase() === cleanRef && d.festivalYear === item.festivalYear,
+          )
+        : undefined;
+      if (byRef) {
+        return {
+          id: byRef.id,
+          label: `${byRef.donorName} · ${formatINRSimple(byRef.amount)}`,
+          sublabel: `Receipt ${byRef.receiptNo} · ${byRef.date} · ${byRef.festivalYear}`,
+          matchedBy: `Receipt ${byRef.receiptNo}`,
+          existingRecord: byRef as unknown as Record<string, unknown>,
+        };
+      }
+      const byNameAndYear = db.donations.find(
+        (d) =>
+          d.festivalYear === item.festivalYear &&
+          d.donorName.trim().toLowerCase() === cleanName &&
+          (d.date === item.date || d.amount === item.amount || !item.date),
+      );
+      if (byNameAndYear) {
+        return {
+          id: byNameAndYear.id,
+          label: `${byNameAndYear.donorName} · ${formatINRSimple(byNameAndYear.amount)}`,
+          sublabel: `Receipt ${byNameAndYear.receiptNo} · ${byNameAndYear.date} · ${byNameAndYear.festivalYear}`,
+          matchedBy: `Donor & ${byNameAndYear.festivalYear}`,
+          existingRecord: byNameAndYear as unknown as Record<string, unknown>,
+        };
+      }
+      return null;
+    }
+
+    if (item.module === 'expense') {
+      const byMatch = db.expenses.find(
+        (e) =>
+          e.festivalYear === item.festivalYear &&
+          e.title.trim().toLowerCase() === cleanTitle &&
+          (e.date === item.date || e.amount === item.amount || e.vendorName.trim().toLowerCase() === cleanName),
+      );
+      if (byMatch) {
+        return {
+          id: byMatch.id,
+          label: `${byMatch.title} · ${formatINRSimple(byMatch.amount)}`,
+          sublabel: `${byMatch.date} · ${byMatch.paymentMethod} · ${byMatch.festivalYear}`,
+          matchedBy: `Expense & ${byMatch.festivalYear}`,
+          existingRecord: byMatch as unknown as Record<string, unknown>,
+        };
+      }
+      return null;
+    }
+
+    if (item.module === 'member') {
+      const byMember = db.members.find((m) => m.name.trim().toLowerCase() === cleanName);
+      if (byMember) {
+        return {
+          id: byMember.id,
+          label: `${byMember.name} (${byMember.memberCode})`,
+          sublabel: `${byMember.role} · ${byMember.phone || 'No phone'}`,
+          matchedBy: 'Member Name',
+          existingRecord: byMember as unknown as Record<string, unknown>,
+        };
+      }
+      return null;
+    }
+
+    if (item.module === 'event') {
+      const byEvent = db.events.find(
+        (ev) => ev.name.trim().toLowerCase() === cleanTitle && ev.date === item.date,
+      );
+      if (byEvent) {
+        return {
+          id: byEvent.id,
+          label: byEvent.name,
+          sublabel: `${byEvent.date} · ${byEvent.venue}`,
+          matchedBy: 'Event Name & Date',
+          existingRecord: byEvent as unknown as Record<string, unknown>,
+        };
+      }
+      return null;
+    }
+
+    const byDoc = db.documents.find(
+      (doc) =>
+        doc.year === item.festivalYear &&
+        ((cleanRef && doc.documentNo.trim().toLowerCase() === cleanRef) ||
+          doc.title.trim().toLowerCase() === cleanTitle),
+    );
+    if (byDoc) {
+      return {
+        id: byDoc.id,
+        label: byDoc.title,
+        sublabel: `${byDoc.documentNo} · ${byDoc.year}`,
+        matchedBy: 'Document Title/Ref',
+        existingRecord: byDoc as unknown as Record<string, unknown>,
+      };
+    }
+    return null;
+  };
+
+  const modulesSet = new Set(scoped.map((r) => r.module));
+  const planModule: AiRecordModule | 'mixed' = modulesSet.size === 1 ? scoped[0].module : 'mixed';
+
+  if (op === 'add') {
+    const validToAdd: AiExtractedRecordItem[] = [];
+    let skippedDuplicates = 0;
+    let skippedInvalid = 0;
+    const targets: AiActionTargetPreview[] = [];
+
+    const seenInBatch = new Set<string>();
+    for (const item of scoped) {
+      const isFinancial = item.module === 'donation' || item.module === 'expense';
+      if (isFinancial && item.amount <= 0) {
+        skippedInvalid++;
+        continue;
+      }
+      const dup = checkRecordDuplicate(
+        db,
+        {
+          module: item.module,
+          festivalYear: item.festivalYear,
+          title: item.title,
+          personOrVendor: item.personOrVendor,
+          amount: item.amount,
+          date: item.date,
+          referenceNo: item.referenceNo,
+        },
+        seenInBatch,
+      );
+      if (dup.isDuplicate) {
+        skippedDuplicates++;
+        continue;
+      }
+      validToAdd.push({ ...item, approved: true, intendedOperation: 'add' });
+      if (targets.length < 30) {
+        targets.push({
+          module: item.module,
+          label:
+            item.module === 'donation'
+              ? `${item.personOrVendor || item.title} · ${formatINRSimple(item.amount)}`
+              : item.module === 'expense'
+                ? `${item.title} · ${formatINRSimple(item.amount)}`
+                : item.title || item.personOrVendor,
+          sublabel: `${item.module.toUpperCase()} · ${item.date} · ${item.paymentMethod} · ${item.festivalYear}`,
+          festivalYear: item.festivalYear,
+          amount: item.amount,
+          conflictNote:
+            item.missingFields.length > 0
+              ? `Missing: ${item.missingFields.join(', ')}`
+              : item.uncertainFields.length > 0
+                ? `Verify: ${item.uncertainFields.join(', ')}`
+                : undefined,
+        });
+      }
+    }
+
+    if (validToAdd.length === 0) {
+      return {
+        label: 'No new valid records to add from file',
+        data: {
+          prepared: false,
+          affectedCount: 0,
+          skippedDuplicates,
+          skippedInvalid,
+          message: `All ${scoped.length} record(s) from the uploaded file were either duplicates (${skippedDuplicates}) or missing required values (${skippedInvalid}).`,
+        },
+      };
+    }
+
+    const permKey = requiredPermissionFor(planModule, 'create');
+    const hasPermission =
+      isAuthenticated &&
+      Array.from(modulesSet).every((m) => canExecuteForModule(perms, m, 'create'));
+
+    const plan: AiActionPlan = {
+      id: nextId('plan'),
+      operation: 'create',
+      module: planModule,
+      isDestructive: false,
+      isBulk: validToAdd.length > 1,
+      title: `Import ${validToAdd.length} Record(s) from File`,
+      warningMessage: `Ready to add ${validToAdd.length} verified record(s) from the uploaded file${overrideYear ? ` into ${overrideYear}` : ''}.${skippedDuplicates ? ` ${skippedDuplicates} duplicate(s) automatically excluded.` : ''}${skippedInvalid ? ` ${skippedInvalid} incomplete row(s) excluded.` : ''}`,
+      criteriaSummary: [
+        moduleDisplayName(planModule),
+        overrideYear ? `Target Year ${overrideYear}` : null,
+        `${validToAdd.length} to add`,
+        skippedDuplicates ? `${skippedDuplicates} duplicate skipped` : null,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      affectedCount: validToAdd.length,
+      targets,
+      targetIds: [],
+      createPayload: validToAdd,
+      sourceFiles,
+      permissionRequired: permKey,
+      hasPermission,
+      permissionReason: !isAuthenticated
+        ? 'Sign in with your committee account to confirm and import.'
+        : !hasPermission
+          ? 'Your role does not have write permission for all modules in this file.'
+          : undefined,
+      status: 'pending',
+    };
+
+    return {
+      label: `Prepared file import of ${validToAdd.length} record(s)`,
+      plan,
+      data: {
+        prepared: true,
+        actionPlanId: plan.id,
+        awaitingUserConfirmation: true,
+        affectedCount: validToAdd.length,
+        skippedDuplicates,
+        skippedInvalid,
+        criteriaSummary: plan.criteriaSummary,
+        hasPermission,
+      },
+    };
+  }
+
+  if (op === 'update') {
+    const perRecordUpdates: Array<{
+      id: string;
+      module: AiRecordModule;
+      patch: Record<string, string | number>;
+    }> = [];
+    const targets: AiActionTargetPreview[] = [];
+    const targetIds: string[] = [];
+    let unmatchedCount = 0;
+
+    for (const item of scoped) {
+      const found = findExistingMatch(item);
+      if (!found) {
+        unmatchedCount++;
+        continue;
+      }
+      if (targetIds.includes(found.id)) continue;
+
+      const patch: Record<string, string | number> = {};
+      const currentValues: Record<string, string | number> = {};
+      const proposedValues: Record<string, string | number> = {};
+
+      if (item.module === 'donation' || item.module === 'expense') {
+        const curAmt = Number(found.existingRecord.amount || 0);
+        if (item.amount > 0 && item.amount !== curAmt) {
+          patch.amount = item.amount;
+          currentValues.Amount = formatINRSimple(curAmt);
+          proposedValues.Amount = formatINRSimple(item.amount);
+        }
+        const curPay = String(found.existingRecord.paymentMethod || '');
+        if (item.paymentMethod && item.paymentMethod !== curPay) {
+          patch.paymentMethod = item.paymentMethod;
+          currentValues.Payment = curPay;
+          proposedValues.Payment = item.paymentMethod;
+        }
+        const curYear = Number(found.existingRecord.festivalYear || 0);
+        if (overrideYear && overrideYear !== curYear) {
+          patch.festivalYear = overrideYear;
+          currentValues.Year = curYear;
+          proposedValues.Year = overrideYear;
+        }
+        if (item.phone && item.module === 'donation' && item.phone !== String(found.existingRecord.donorPhone || '')) {
+          patch.phone = item.phone;
+          currentValues.Mobile = String(found.existingRecord.donorPhone || '—');
+          proposedValues.Mobile = item.phone;
+        }
+      } else if (item.module === 'member') {
+        if (item.phone && item.phone !== String(found.existingRecord.phone || '')) {
+          patch.phone = item.phone;
+          currentValues.Mobile = String(found.existingRecord.phone || '—');
+          proposedValues.Mobile = item.phone;
+        }
+        if (item.roleOrDesignation && item.roleOrDesignation !== String(found.existingRecord.role || '')) {
+          patch.role = item.roleOrDesignation;
+          currentValues.Role = String(found.existingRecord.role || '—');
+          proposedValues.Role = item.roleOrDesignation;
+        }
+      }
+
+      if (Object.keys(patch).length === 0) continue;
+
+      targetIds.push(found.id);
+      perRecordUpdates.push({ id: found.id, module: item.module, patch });
+      if (targets.length < 30) {
+        targets.push({
+          id: found.id,
+          module: item.module,
+          label: found.label,
+          sublabel: found.sublabel,
+          festivalYear: item.festivalYear,
+          currentValues,
+          proposedValues,
+          matchedBy: found.matchedBy,
+        });
+      }
+    }
+
+    if (perRecordUpdates.length === 0) {
+      return {
+        label: 'No existing records needed updating from uploaded file',
+        data: {
+          prepared: false,
+          affectedCount: 0,
+          unmatchedCount,
+          message:
+            unmatchedCount > 0
+              ? `Could not match ${unmatchedCount} row(s) to existing database records, or all matched rows already had identical values.`
+              : 'All matched records in the database already match the uploaded file values.',
+        },
+      };
+    }
+
+    const permKey = requiredPermissionFor(planModule, 'update');
+    const hasPermission =
+      isAuthenticated &&
+      Array.from(modulesSet).every((m) => canExecuteForModule(perms, m, 'update'));
+
+    const plan: AiActionPlan = {
+      id: nextId('plan'),
+      operation: perRecordUpdates.length > 1 ? 'bulk_update' : 'update',
+      module: planModule,
+      isDestructive: false,
+      isBulk: perRecordUpdates.length > 1,
+      title: `Update ${perRecordUpdates.length} Record(s) from File`,
+      warningMessage: `Review changes: ${perRecordUpdates.length} existing record(s) matched the uploaded file and will be updated.${unmatchedCount ? ` (${unmatchedCount} unmatched row(s) will not be overwritten.)` : ''}`,
+      criteriaSummary: `${moduleDisplayName(planModule)} · ${perRecordUpdates.length} matched for update`,
+      affectedCount: perRecordUpdates.length,
+      targets,
+      targetIds,
+      perRecordUpdates,
+      sourceFiles,
+      permissionRequired: permKey,
+      hasPermission,
+      permissionReason: !isAuthenticated
+        ? 'Sign in with your committee account to confirm updates.'
+        : !hasPermission
+          ? 'Your role does not have permission to update these records.'
+          : undefined,
+      status: 'pending',
+    };
+
+    return {
+      label: `Prepared file-based update for ${perRecordUpdates.length} record(s)`,
+      plan,
+      data: {
+        prepared: true,
+        actionPlanId: plan.id,
+        awaitingUserConfirmation: true,
+        affectedCount: perRecordUpdates.length,
+        unmatchedCount,
+        hasPermission,
+      },
+    };
+  }
+
+  // op === 'delete_matching' or 'delete_duplicates'
+  const targets: AiActionTargetPreview[] = [];
+  const targetIds: string[] = [];
+
+  for (const item of scoped) {
+    const found = findExistingMatch(item);
+    if (!found) continue;
+    if (targetIds.includes(found.id)) continue;
+    targetIds.push(found.id);
+    if (targets.length < 30) {
+      targets.push({
+        id: found.id,
+        module: item.module,
+        label: found.label,
+        sublabel: found.sublabel,
+        festivalYear: item.festivalYear,
+        matchedBy: found.matchedBy,
+      });
+    }
+  }
+
+  if (targetIds.length === 0) {
+    return {
+      label: 'No matching existing records found to delete from file',
+      data: {
+        prepared: false,
+        affectedCount: 0,
+        message: 'None of the rows in the uploaded file matched existing database records.',
+      },
+    };
+  }
+
+  const permKey = requiredPermissionFor(planModule, 'delete');
+  const hasPermission =
+    isAuthenticated &&
+    Array.from(modulesSet).every((m) => canExecuteForModule(perms, m, 'delete'));
+
+  const plan: AiActionPlan = {
+    id: nextId('plan'),
+    operation: targetIds.length > 1 ? 'bulk_delete' : 'delete',
+    module: planModule,
+    isDestructive: true,
+    isBulk: targetIds.length > 1,
+    title:
+      op === 'delete_duplicates'
+        ? `Delete ${targetIds.length} Duplicate Record(s)`
+        : `Delete ${targetIds.length} Matched Record(s) from File`,
+    warningMessage: `⚠️ Permanently delete ${targetIds.length} existing database record(s) that matched the uploaded file? This action cannot be undone.`,
+    criteriaSummary: `${moduleDisplayName(planModule)} · ${targetIds.length} matched existing record(s)`,
+    affectedCount: targetIds.length,
+    targets,
+    targetIds,
+    sourceFiles,
+    permissionRequired: permKey,
+    hasPermission,
+    permissionReason: !isAuthenticated
+      ? 'Sign in with your committee account to confirm deletion.'
+      : !hasPermission
+        ? 'Your role does not have permission to delete these records.'
+        : undefined,
+    status: 'pending',
+  };
+
+  return {
+    label: `Prepared file-based deletion of ${targetIds.length} record(s)`,
+    plan,
+    data: {
+      prepared: true,
+      actionPlanId: plan.id,
+      awaitingUserConfirmation: true,
+      isDestructive: true,
+      affectedCount: targetIds.length,
+      hasPermission,
+    },
+  };
+}
+
+export interface ExecuteActionResult {
+  ok: boolean;
+  statusCode: number;
+  summary: string;
+  affectedCount: number;
+  skippedDuplicates: number;
+  skippedUnauthorized: number;
+}
+
+export function executeAiActionPlan(
+  db: MandalDatabase,
+  authUser: StoredUser,
+  plan: AiActionPlan,
+): ExecuteActionResult {
+  if (plan.status === 'executed') {
+    return {
+      ok: false,
+      statusCode: 409,
+      summary: 'This action has already been executed.',
+      affectedCount: 0,
+      skippedDuplicates: 0,
+      skippedUnauthorized: 0,
+    };
+  }
+  if (plan.status === 'cancelled') {
+    return {
+      ok: false,
+      statusCode: 409,
+      summary: 'This action was cancelled.',
+      affectedCount: 0,
+      skippedDuplicates: 0,
+      skippedUnauthorized: 0,
+    };
+  }
+
+  const perms = getPermissionsForRole(authUser.role);
+  const currentYear = new Date().getFullYear();
+
+  // ---- 1. CREATE ----
+  if (plan.operation === 'create') {
+    const items = (plan.createPayload || []).filter((r) => r.approved !== false);
+    if (items.length === 0) {
+      plan.status = 'failed';
+      plan.executionSummary = 'No valid records to create.';
+      return { ok: false, statusCode: 400, summary: plan.executionSummary, affectedCount: 0, skippedDuplicates: 0, skippedUnauthorized: 0 };
+    }
+
+    const counts = { donation: 0, expense: 0, member: 0, event: 0, document: 0 };
+    let skippedDuplicates = 0;
+    let skippedUnauthorized = 0;
+
+    for (const item of items) {
+      if (!canExecuteForModule(perms, item.module, 'create')) {
+        skippedUnauthorized++;
+        continue;
+      }
+      const dup = checkRecordDuplicate(db, {
+        module: item.module,
+        festivalYear: item.festivalYear,
+        title: item.title,
+        personOrVendor: item.personOrVendor,
+        amount: item.amount,
+        date: item.date,
+        referenceNo: item.referenceNo,
+      });
+      if (dup.isDuplicate && items.length > 1) {
+        skippedDuplicates++;
+        continue;
+      }
+
+      if (item.module === 'donation') {
+        if (item.amount <= 0) continue;
+        ensureFestivalYearExists(db, item.festivalYear);
+        const receiptNo = item.referenceNo.trim() || generateNextReceiptNo(db.donations, item.festivalYear);
+        db.donations.unshift({
+          id: nextId('don'),
+          receiptNo,
+          festivalYear: item.festivalYear,
+          donorName: sanitizePersonName(item.personOrVendor || item.title) || 'Devotee',
+          donorPhone: sanitizePhone(item.phone),
+          amount: Math.round(item.amount * 100) / 100,
+          date: item.date,
+          paymentMethod: item.paymentMethod,
+          category: item.category || 'Vargani',
+          purpose: item.purposeOrDescription || 'Ganeshotsav Seva',
+          status: 'Completed',
+          notes: item.sourceFileName
+            ? `Added via Bappa's Assistant (${item.sourceFileName})`
+            : "Added via Bappa's Assistant",
+          recordedBy: authUser.name,
+          createdAt: new Date().toISOString(),
+        });
+        counts.donation++;
+      } else if (item.module === 'expense') {
+        if (item.amount <= 0) continue;
+        ensureFestivalYearExists(db, item.festivalYear);
+        const autoApprove = perms.canApproveExpense || item.festivalYear < currentYear;
+        db.expenses.unshift({
+          id: nextId('exp'),
+          title: item.title || 'Mandal Expense',
+          festivalYear: item.festivalYear,
+          amount: Math.round(item.amount * 100) / 100,
+          date: item.date,
+          category: item.category || 'General',
+          description: item.purposeOrDescription || (item.sourceFileName ? `Imported from ${item.sourceFileName}` : ''),
+          vendorName: sanitizePersonName(item.personOrVendor || '') || 'Vendor',
+          vendorPhone: sanitizePhone(item.phone) || undefined,
+          paymentMethod: item.paymentMethod,
+          status: autoApprove ? 'Approved' : 'Pending',
+          submittedBy: authUser.name,
+          approvedBy: autoApprove ? authUser.name : undefined,
+          approvedAt: autoApprove ? new Date().toISOString() : undefined,
+          createdAt: new Date().toISOString(),
+        });
+        counts.expense++;
+      } else if (item.module === 'member') {
+        db.members.unshift({
+          id: nextId('mem'),
+          memberCode: generateNextMemberCode(db.members),
+          name: sanitizePersonName(item.personOrVendor || item.title) || 'Member',
+          phone: sanitizePhone(item.phone),
+          email: '',
+          address: '',
+          role: sanitizePersonName(item.roleOrDesignation || 'Committee Member') || 'Committee Member',
+          designation: item.purposeOrDescription || item.roleOrDesignation || 'Karyakarta',
+          joiningDate: item.date,
+          status: 'Active',
+          notes: "Added via Bappa's Assistant",
+          createdAt: new Date().toISOString(),
+        });
+        counts.member++;
+      } else if (item.module === 'event') {
+        const evType: EventType = VALID_EVENT_TYPES.includes(item.category as EventType)
+          ? (item.category as EventType)
+          : 'Cultural';
+        db.events.unshift({
+          id: nextId('evt'),
+          name: item.title || 'Mandal Event',
+          type: evType,
+          date: item.date,
+          startTime: item.startTime || '19:00',
+          endTime: item.endTime || '21:00',
+          venue: item.venue || db.settings.address || 'Main Mandap',
+          description: item.purposeOrDescription || 'Ganeshotsav event',
+          budget: Math.round(item.amount),
+          actualSpend: 0,
+          expectedAttendance: 200,
+          actualAttendance: 0,
+          coordinator: authUser.name,
+          status: 'Upcoming',
+          createdAt: new Date().toISOString(),
+        });
+        counts.event++;
+      } else if (item.module === 'document') {
+        db.documents.unshift({
+          id: nextId('doc'),
+          title: item.title || item.sourceFileName || 'Mandal Document',
+          category: mapDocCategory(item.category),
+          year: item.festivalYear,
+          documentNo: item.referenceNo || `DOC-${item.festivalYear}-${db.documents.length + 1}`,
+          issuedBy: item.personOrVendor || 'Mandal Office',
+          issueDate: item.date,
+          fileName: item.sourceFileName,
+          notes: item.purposeOrDescription || "Archived via Bappa's Assistant",
+          uploadedBy: authUser.name,
+          createdAt: new Date().toISOString(),
+        });
+        counts.document++;
+      }
+    }
+
+    // Archive original file reference if provided
+    if (plan.sourceFiles && plan.sourceFiles.length > 0 && perms.canManageDocuments) {
+      for (const sf of plan.sourceFiles) {
+        const yr = sf.year || currentYear;
+        const refTitle = `Import Source: ${sf.fileName}`;
+        if (!db.documents.some((d) => d.title === refTitle && d.year === yr)) {
+          db.documents.unshift({
+            id: nextId('doc'),
+            title: refTitle,
+            category: 'Financial Bill',
+            year: yr,
+            documentNo: `AI-IMP-${yr}-${db.documents.length + 1}`,
+            issuedBy: "Bappa's Assistant Import",
+            issueDate: new Date().toISOString().slice(0, 10),
+            fileName: sf.fileName,
+            notes: `Original uploaded file processed by ${authUser.name}`,
+            uploadedBy: authUser.name,
+            createdAt: new Date().toISOString(),
+          });
+        }
+      }
+    }
+
+    const total = counts.donation + counts.expense + counts.member + counts.event + counts.document;
+    if (total === 0) {
+      const msg =
+        skippedUnauthorized > 0
+          ? `Permission denied: your role (${authUser.role}) cannot add these records.`
+          : 'No new records were added (all records were already present).';
+      plan.status = 'failed';
+      plan.executionSummary = msg;
+      return {
+        ok: false,
+        statusCode: skippedUnauthorized > 0 ? 403 : 200,
+        summary: msg,
+        affectedCount: 0,
+        skippedDuplicates,
+        skippedUnauthorized,
+      };
+    }
+
+    const parts: string[] = [];
+    if (counts.donation) parts.push(`${counts.donation} donation(s)`);
+    if (counts.expense) parts.push(`${counts.expense} expense(s)`);
+    if (counts.member) parts.push(`${counts.member} member(s)`);
+    if (counts.event) parts.push(`${counts.event} event(s)`);
+    if (counts.document) parts.push(`${counts.document} document(s)`);
+    const summary = `Successfully saved ${parts.join(', ')}${skippedDuplicates ? ` (${skippedDuplicates} duplicate(s) skipped)` : ''}.`;
+
+    appendAuditLog(db, {
+      actorName: authUser.name,
+      actorRole: authUser.role,
+      action: 'CREATE',
+      module: "Bappa's Assistant",
+      summary,
+    });
+
+    plan.status = 'executed';
+    plan.executionSummary = summary;
+    plan.executedAt = new Date().toISOString();
+    return { ok: true, statusCode: 201, summary, affectedCount: total, skippedDuplicates, skippedUnauthorized };
+  }
+
+  // ---- 2. UPDATE / BULK_UPDATE ----
+  if (plan.operation === 'update' || plan.operation === 'bulk_update') {
+    const entries: Array<{ id: string; module: AiRecordModule; patch: Record<string, string | number> }> =
+      plan.perRecordUpdates && plan.perRecordUpdates.length > 0
+        ? plan.perRecordUpdates
+        : plan.targetIds.map((id) => ({
+            id,
+            module: plan.module === 'mixed' ? 'donation' : plan.module,
+            patch: plan.updatePatch || {},
+          }));
+
+    let updatedCount = 0;
+    let skippedUnauthorized = 0;
+
+    for (const entry of entries) {
+      if (!canExecuteForModule(perms, entry.module, 'update')) {
+        skippedUnauthorized++;
+        continue;
+      }
+      const p = entry.patch;
+
+      if (entry.module === 'donation') {
+        const rec = db.donations.find((d) => d.id === entry.id);
+        if (!rec) continue;
+        if (typeof p.amount === 'number' && p.amount > 0) rec.amount = Math.round(p.amount * 100) / 100;
+        if (typeof p.paymentMethod === 'string') {
+          const pm = normalizePaymentMethod(p.paymentMethod);
+          if (pm) rec.paymentMethod = pm;
+        }
+        if (p.status === 'Completed' || p.status === 'Pending') {
+          rec.status = p.status as DonationStatus;
+        }
+        if (typeof p.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.date)) rec.date = p.date;
+        if (typeof p.festivalYear === 'number' && p.festivalYear >= 1980 && p.festivalYear <= 2100) {
+          rec.festivalYear = p.festivalYear;
+          ensureFestivalYearExists(db, p.festivalYear);
+        }
+        if (typeof p.name === 'string' && p.name.trim()) rec.donorName = sanitizePersonName(p.name) || rec.donorName;
+        if (typeof p.phone === 'string') rec.donorPhone = sanitizePhone(p.phone);
+        if (typeof p.notes === 'string') rec.notes = p.notes;
+        updatedCount++;
+      } else if (entry.module === 'expense') {
+        const rec = db.expenses.find((e) => e.id === entry.id);
+        if (!rec) continue;
+        if (typeof p.amount === 'number' && p.amount > 0) rec.amount = Math.round(p.amount * 100) / 100;
+        if (typeof p.paymentMethod === 'string') {
+          const pm = normalizePaymentMethod(p.paymentMethod);
+          if (pm) rec.paymentMethod = pm;
+        }
+        if (p.status === 'Approved' || p.status === 'Pending' || p.status === 'Rejected') {
+          if (p.status === 'Approved' || p.status === 'Rejected') {
+            if (perms.canApproveExpense) {
+              rec.status = p.status as ExpenseStatus;
+              rec.approvedBy = authUser.name;
+              rec.approvedAt = new Date().toISOString();
+            }
+          } else {
+            rec.status = 'Pending';
+          }
+        }
+        if (typeof p.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.date)) rec.date = p.date;
+        if (typeof p.festivalYear === 'number' && p.festivalYear >= 1980 && p.festivalYear <= 2100) {
+          rec.festivalYear = p.festivalYear;
+          ensureFestivalYearExists(db, p.festivalYear);
+        }
+        if (typeof p.title === 'string' && p.title.trim()) rec.title = p.title.trim();
+        if (typeof p.vendorName === 'string' && p.vendorName.trim()) rec.vendorName = sanitizePersonName(p.vendorName) || rec.vendorName;
+        if (typeof p.notes === 'string') rec.description = p.notes;
+        updatedCount++;
+      } else if (entry.module === 'member') {
+        const rec = db.members.find((m) => m.id === entry.id);
+        if (!rec) continue;
+        if (typeof p.name === 'string' && p.name.trim()) rec.name = sanitizePersonName(p.name) || rec.name;
+        if (typeof p.phone === 'string') rec.phone = sanitizePhone(p.phone);
+        if (typeof p.role === 'string' && p.role.trim()) rec.role = p.role.trim();
+        if (typeof p.designation === 'string' && p.designation.trim()) rec.designation = p.designation.trim();
+        if (p.status === 'Active' || p.status === 'Inactive' || p.status === 'Honorary') {
+          rec.status = p.status as MembershipStatus;
+        }
+        updatedCount++;
+      } else if (entry.module === 'event') {
+        const rec = db.events.find((ev) => ev.id === entry.id);
+        if (!rec) continue;
+        if (typeof p.title === 'string' && p.title.trim()) rec.name = p.title.trim();
+        if (typeof p.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.date)) rec.date = p.date;
+        if (typeof p.amount === 'number' && p.amount >= 0) rec.budget = Math.round(p.amount);
+        if (p.status === 'Upcoming' || p.status === 'Ongoing' || p.status === 'Completed' || p.status === 'Cancelled') {
+          rec.status = p.status;
+        }
+        updatedCount++;
+      } else if (entry.module === 'document') {
+        const rec = db.documents.find((doc) => doc.id === entry.id);
+        if (!rec) continue;
+        if (typeof p.title === 'string' && p.title.trim()) rec.title = p.title.trim();
+        if (typeof p.festivalYear === 'number' && p.festivalYear >= 1980 && p.festivalYear <= 2100) {
+          rec.year = p.festivalYear;
+        }
+        updatedCount++;
+      }
+    }
+
+    if (updatedCount === 0) {
+      const msg =
+        skippedUnauthorized > 0
+          ? `Permission denied: your role (${authUser.role}) cannot update these records.`
+          : 'No matching records remained in the database to update.';
+      plan.status = 'failed';
+      plan.executionSummary = msg;
+      return {
+        ok: false,
+        statusCode: skippedUnauthorized > 0 ? 403 : 404,
+        summary: msg,
+        affectedCount: 0,
+        skippedDuplicates: 0,
+        skippedUnauthorized,
+      };
+    }
+
+    const summary = `Successfully updated ${updatedCount} ${moduleDisplayName(plan.module).toLowerCase()} record(s).`;
+    appendAuditLog(db, {
+      actorName: authUser.name,
+      actorRole: authUser.role,
+      action: 'UPDATE',
+      module: "Bappa's Assistant",
+      summary: `${summary}${plan.criteriaSummary ? ` (${plan.criteriaSummary})` : ''}`,
+    });
+
+    plan.status = 'executed';
+    plan.executionSummary = summary;
+    plan.executedAt = new Date().toISOString();
+    return { ok: true, statusCode: 200, summary, affectedCount: updatedCount, skippedDuplicates: 0, skippedUnauthorized };
+  }
+
+  // ---- 3. DELETE / BULK_DELETE ----
+  const idSet = new Set(plan.targetIds);
+  const modulesToCheck: AiRecordModule[] =
+    plan.module === 'mixed'
+      ? ['donation', 'expense', 'member', 'event', 'document']
+      : [plan.module];
+
+  let deletedCount = 0;
+  let skippedUnauthorized = 0;
+
+  for (const mod of modulesToCheck) {
+    if (mod === 'donation') {
+      const matching = db.donations.filter((d) => idSet.has(d.id)).length;
+      if (matching === 0) continue;
+      if (!canExecuteForModule(perms, mod, 'delete')) {
+        skippedUnauthorized += matching;
+        continue;
+      }
+      db.donations = db.donations.filter((d) => !idSet.has(d.id));
+      deletedCount += matching;
+    } else if (mod === 'expense') {
+      const matching = db.expenses.filter((e) => idSet.has(e.id)).length;
+      if (matching === 0) continue;
+      if (!canExecuteForModule(perms, mod, 'delete')) {
+        skippedUnauthorized += matching;
+        continue;
+      }
+      db.expenses = db.expenses.filter((e) => !idSet.has(e.id));
+      deletedCount += matching;
+    } else if (mod === 'member') {
+      const matching = db.members.filter((m) => idSet.has(m.id)).length;
+      if (matching === 0) continue;
+      if (!canExecuteForModule(perms, mod, 'delete')) {
+        skippedUnauthorized += matching;
+        continue;
+      }
+      db.members = db.members.filter((m) => !idSet.has(m.id));
+      deletedCount += matching;
+    } else if (mod === 'event') {
+      const matching = db.events.filter((ev) => idSet.has(ev.id)).length;
+      if (matching === 0) continue;
+      if (!canExecuteForModule(perms, mod, 'delete')) {
+        skippedUnauthorized += matching;
+        continue;
+      }
+      db.events = db.events.filter((ev) => !idSet.has(ev.id));
+      deletedCount += matching;
+    } else if (mod === 'document') {
+      const matching = db.documents.filter((doc) => idSet.has(doc.id)).length;
+      if (matching === 0) continue;
+      if (!canExecuteForModule(perms, mod, 'delete')) {
+        skippedUnauthorized += matching;
+        continue;
+      }
+      db.documents = db.documents.filter((doc) => !idSet.has(doc.id));
+      deletedCount += matching;
+    }
+  }
+
+  if (deletedCount === 0) {
+    const msg =
+      skippedUnauthorized > 0
+        ? `Permission denied: your role (${authUser.role}) cannot delete ${moduleDisplayName(plan.module)}.`
+        : 'No matching records remained in the database to delete.';
+    plan.status = 'failed';
+    plan.executionSummary = msg;
+    return {
+      ok: false,
+      statusCode: skippedUnauthorized > 0 ? 403 : 404,
+      summary: msg,
+      affectedCount: 0,
+      skippedDuplicates: 0,
+      skippedUnauthorized,
+    };
+  }
+
+  const summary = `Permanently deleted ${deletedCount} ${moduleDisplayName(plan.module).toLowerCase()} record(s) from the database.`;
+  appendAuditLog(db, {
+    actorName: authUser.name,
+    actorRole: authUser.role,
+    action: 'DELETE',
+    module: "Bappa's Assistant",
+    summary: `${summary}${plan.criteriaSummary ? ` (${plan.criteriaSummary})` : ''}`,
+  });
+
+  plan.status = 'executed';
+  plan.executionSummary = summary;
+  plan.executedAt = new Date().toISOString();
+  return { ok: true, statusCode: 200, summary, affectedCount: deletedCount, skippedDuplicates: 0, skippedUnauthorized };
+}

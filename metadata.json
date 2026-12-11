@@ -1,0 +1,6 @@
+{
+  "name": "UtsavMandala — Ganpati Mandal Management",
+  "description": "Centralized Ganpati Mandal management platform for members, donations, expenses, festival events, inventory, tasks, devotees, gallery, reports, and role-based administration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

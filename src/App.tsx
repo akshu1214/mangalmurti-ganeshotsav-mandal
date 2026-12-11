@@ -1,0 +1,874 @@
+import {
+  BarChart3,
+  Bell,
+  CalendarRange,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Image as ImageIcon,
+  IndianRupee,
+  Languages,
+  LayoutDashboard,
+  Lock,
+  LogOut,
+  Menu,
+  Moon,
+  Receipt,
+  RefreshCw,
+  Shield,
+  Sun,
+  KeyRound,
+  Users,
+  X,
+} from 'lucide-react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Toaster, toast } from 'sonner';
+import { AuthModal, type AuthModalMode } from './components/AuthModal';
+import { BappaAssistant } from './components/BappaAssistant';
+import { AdminView } from './components/modules/AdminView';
+import { DashboardView } from './components/modules/DashboardView';
+import { DonationsView } from './components/modules/DonationsView';
+import { ExpensesView } from './components/modules/ExpensesView';
+import { GalleryView } from './components/modules/GalleryView';
+import { MembersView } from './components/modules/MembersView';
+import { ReportsView } from './components/modules/ReportsView';
+import { YearWiseView } from './components/modules/YearWiseView';
+import { Button, SafeImage } from './components/ui/primitives';
+import { api, setAuthToken, type AuthStatusResponse } from './lib/api';
+import { useI18n, type TranslationKey } from './lib/i18n';
+import { ASSETS, cn, formatINR } from './lib/utils';
+import type { AuthUser, MandalSnapshot, NavSection } from './types/mandal';
+
+interface NavItem {
+  id: NavSection;
+  labelKey: TranslationKey;
+  icon: React.ComponentType<{ className?: string }>;
+  groupKey: TranslationKey;
+}
+
+const NAV_ITEMS: NavItem[] = [
+  { id: 'dashboard', labelKey: 'navDashboard', icon: LayoutDashboard, groupKey: 'groupOverview' },
+  { id: 'members', labelKey: 'navMembers', icon: Users, groupKey: 'groupPeopleFinance' },
+  { id: 'donations', labelKey: 'navDonations', icon: IndianRupee, groupKey: 'groupPeopleFinance' },
+  { id: 'expenses', labelKey: 'navExpenses', icon: Receipt, groupKey: 'groupPeopleFinance' },
+  { id: 'yearly', labelKey: 'navYearly', icon: CalendarRange, groupKey: 'groupPeopleFinance' },
+  { id: 'gallery', labelKey: 'navGallery', icon: ImageIcon, groupKey: 'groupArchiveGov' },
+  { id: 'reports', labelKey: 'navReports', icon: BarChart3, groupKey: 'groupArchiveGov' },
+  { id: 'admin', labelKey: 'navAdmin', icon: Shield, groupKey: 'groupArchiveGov' },
+];
+
+const NAV_GROUPS: TranslationKey[] = [
+  'groupOverview',
+  'groupPeopleFinance',
+  'groupArchiveGov',
+];
+
+const MOBILE_BOTTOM_TABS: {
+  id: NavSection;
+  labelKey: TranslationKey;
+  icon: React.ComponentType<{ className?: string }>;
+}[] = [
+  { id: 'dashboard', labelKey: 'navDashboard', icon: LayoutDashboard },
+  { id: 'members', labelKey: 'navMembers', icon: Users },
+  { id: 'donations', labelKey: 'navDonations', icon: IndianRupee },
+  { id: 'expenses', labelKey: 'navExpenses', icon: Receipt },
+];
+
+export default function App() {
+  const { lang, setLang, t, tRole } = useI18n();
+  const [section, setSection] = useState<NavSection>('dashboard');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const notifRef = useRef<HTMLDivElement | null>(null);
+
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.localStorage.getItem('utsavmandala-theme') === 'dark';
+  });
+
+  const [authStatus, setAuthStatus] = useState<AuthStatusResponse | null>(null);
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<AuthModalMode>('login');
+
+  const [snapshot, setSnapshot] = useState<MandalSnapshot | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [createSignals, setCreateSignals] = useState({
+    donation: 0,
+    expense: 0,
+    member: 0,
+  });
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (darkMode) {
+      root.classList.add('dark');
+      window.localStorage.setItem('utsavmandala-theme', 'dark');
+    } else {
+      root.classList.remove('dark');
+      window.localStorage.setItem('utsavmandala-theme', 'light');
+    }
+  }, [darkMode]);
+
+  // Close notifications dropdown on outside click
+  useEffect(() => {
+    if (!notificationsOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
+        setNotificationsOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', handleOutside);
+    return () => window.removeEventListener('mousedown', handleOutside);
+  }, [notificationsOpen]);
+
+  // Global keyboard navigation (Escape closes overlays, Alt+1..5 switches primary sections)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setNotificationsOpen(false);
+        setMobileMenuOpen(false);
+        return;
+      }
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        const shortcuts: Record<string, NavSection> = {
+          '1': 'dashboard',
+          '2': 'members',
+          '3': 'donations',
+          '4': 'expenses',
+          '5': 'yearly',
+          '6': 'reports',
+        };
+        if (shortcuts[e.key]) {
+          e.preventDefault();
+          setSection(shortcuts[e.key]);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const loadAll = useCallback(async () => {
+    setError(null);
+    try {
+      const [statusRes, snapRes] = await Promise.all([api.getAuthStatus(), api.getSnapshot()]);
+      setAuthStatus(statusRes);
+      setCurrentUser(statusRes.user);
+      setSnapshot(snapRes);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to reach Mandal server.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
+
+  // Live Actionable Notifications derived from real Ganpati Mandal records
+  const liveNotifications = useMemo(() => {
+    if (!snapshot) return [];
+    const items: {
+      id: string;
+      title: string;
+      detail: string;
+      section: NavSection;
+      tone: 'warning' | 'info';
+    }[] = [];
+
+    const pendingExpenses = snapshot.expenses.filter((e) => e.status === 'Pending');
+    pendingExpenses.slice(0, 4).forEach((exp) => {
+      items.push({
+        id: `exp-${exp.id}`,
+        title: exp.title,
+        detail: `${formatINR(exp.amount)} · ${t('kpiPendingApproval')}`,
+        section: 'expenses',
+        tone: 'warning',
+      });
+    });
+
+    const pendingDonations = snapshot.donations.filter((d) => d.status === 'Pending');
+    pendingDonations.slice(0, 4).forEach((don) => {
+      items.push({
+        id: `don-${don.id}`,
+        title: don.donorName,
+        detail: `${formatINR(don.amount)} · ${t('kpiPendingClearance')}`,
+        section: 'donations',
+        tone: 'info',
+      });
+    });
+
+    return items;
+  }, [snapshot, t]);
+
+  const handleLogout = async () => {
+    try {
+      await api.logout();
+    } catch {
+      // ignore network error on logout
+    }
+    setAuthToken(null);
+    setCurrentUser(null);
+    toast.success(t('signedOutToast'));
+    await loadAll();
+  };
+
+  const handleRequireAuth = useCallback((mode: AuthModalMode = 'login') => {
+    setAuthModalMode(mode);
+    setAuthModalOpen(true);
+  }, []);
+
+  const consumeMemberSignal = useCallback(() => {
+    setCreateSignals((prev) => (prev.member === 0 ? prev : { ...prev, member: 0 }));
+  }, []);
+
+  const consumeDonationSignal = useCallback(() => {
+    setCreateSignals((prev) => (prev.donation === 0 ? prev : { ...prev, donation: 0 }));
+  }, []);
+
+  const consumeExpenseSignal = useCallback(() => {
+    setCreateSignals((prev) => (prev.expense === 0 ? prev : { ...prev, expense: 0 }));
+  }, []);
+
+  const handleQuickAction = useCallback((action: 'donation' | 'expense' | 'member') => {
+    const targetMap: Record<typeof action, NavSection> = {
+      donation: 'donations',
+      expense: 'expenses',
+      member: 'members',
+    };
+    setSection(targetMap[action]);
+    setCreateSignals((prev) => ({ ...prev, [action]: Date.now() }));
+  }, []);
+
+  const activeNavKey = NAV_ITEMS.find((n) => n.id === section)?.labelKey || 'navDashboard';
+  const activeNavLabel = t(activeNavKey);
+
+  const renderSidebarContent = (collapsed: boolean, isMobile = false) => (
+    <div className="flex flex-col h-full bg-[#FFF2E0] dark:bg-[#19120D] border-r border-[#EBBD89] dark:border-amber-900/40 transition-colors duration-200">
+      <div
+        className={cn(
+          'py-4 flex items-center bg-gradient-to-r from-[#EA580C] via-[#F97316] to-[#F59E0B] text-white shadow-xs shrink-0',
+          collapsed ? 'px-3 justify-center' : 'px-4 justify-between gap-2',
+        )}
+      >
+        <button
+          type="button"
+          onClick={() => {
+            setSection('dashboard');
+            setMobileMenuOpen(false);
+          }}
+          className="flex items-center gap-3 text-left cursor-pointer min-w-0"
+          title={t('appName')}
+        >
+          <SafeImage
+            src={ASSETS.emblem}
+            alt="Mangalmurti Ganeshotsav Mandal"
+            className="w-9 h-9 rounded-lg object-cover object-center ring-2 ring-white/75 shrink-0"
+          />
+          {!collapsed && (
+            <div className="min-w-0">
+              <div className="font-display font-bold text-base tracking-tight text-white truncate">
+                {t('appName')}
+              </div>
+              <div className="text-[11px] text-orange-50/95 truncate">
+                {t('appSubtitle')}
+              </div>
+            </div>
+          )}
+        </button>
+
+        {isMobile ? (
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(false)}
+            className="p-1.5 rounded-lg text-white/90 hover:bg-white/20 cursor-pointer"
+            aria-label="Close navigation"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        ) : (
+          !collapsed && (
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed(true)}
+              className="p-1.5 rounded-lg text-white/85 hover:text-white hover:bg-white/20 transition-colors cursor-pointer shrink-0"
+              aria-label={t('collapseSidebar')}
+              title={t('collapseSidebar')}
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+          )
+        )}
+      </div>
+
+      {!isMobile && collapsed && (
+        <div className="px-2 pt-2 flex justify-center shrink-0">
+          <button
+            type="button"
+            onClick={() => setSidebarCollapsed(false)}
+            className="p-1.5 rounded-lg text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors cursor-pointer"
+            aria-label={t('expandSidebar')}
+            title={t('expandSidebar')}
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      <nav className="flex-1 overflow-y-auto px-2.5 py-4 space-y-5" aria-label="Main navigation">
+        {NAV_GROUPS.map((groupKey) => (
+          <div key={groupKey}>
+            {!collapsed && (
+              <div className="px-3 mb-1.5 text-[11px] font-semibold text-[#9A4A1C] dark:text-amber-400/70">
+                {t(groupKey)}
+              </div>
+            )}
+            <div className="space-y-0.5">
+              {NAV_ITEMS.filter((item) => item.groupKey === groupKey).map((item) => {
+                const Icon = item.icon;
+                const active = section === item.id;
+                const label = t(item.labelKey);
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    title={collapsed ? label : undefined}
+                    onClick={() => {
+                      setSection(item.id);
+                      setMobileMenuOpen(false);
+                    }}
+                    className={cn(
+                      'relative w-full flex items-center rounded-lg text-sm font-medium transition-colors whitespace-nowrap cursor-pointer',
+                      collapsed ? 'justify-center px-2 py-2.5' : 'gap-3 px-3 py-2.5',
+                      active
+                        ? 'text-white dark:text-white'
+                        : 'text-[#6B3716] dark:text-stone-400 hover:bg-[#F7D7B2]/75 dark:hover:bg-stone-800/70 hover:text-[#3A1A06] dark:hover:text-stone-100',
+                    )}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId={isMobile ? 'mobile-nav-active' : 'desktop-nav-active'}
+                        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                        className="absolute inset-0 rounded-lg bg-gradient-to-r from-[#EA580C] via-[#F97316] to-[#F59E0B] shadow-sm shadow-orange-600/25"
+                      />
+                    )}
+                    <Icon
+                      className={cn(
+                        'relative z-10 w-4 h-4 shrink-0',
+                        active
+                          ? 'text-white'
+                          : 'text-[#B45309] dark:text-stone-500',
+                      )}
+                    />
+                    {!collapsed && <span className="relative z-10 truncate">{label}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </nav>
+
+      {/* Sidebar Account Footer */}
+      <div className="p-3 border-t border-[#EBBF8B]/80 dark:border-[#3A281D] shrink-0 space-y-2.5">
+        {currentUser ? (
+          collapsed ? (
+            <div className="flex justify-center">
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={handleLogout}
+                title={`${currentUser.name} · ${t('signOut')}`}
+                aria-label={t('signOut')}
+              >
+                <LogOut className="w-4 h-4" />
+              </Button>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-stone-900 dark:text-stone-100 truncate">
+                  {currentUser.name}
+                </p>
+                <p className="text-[11px] text-saffron-700 dark:text-amber-400 truncate">
+                  {tRole(currentUser.role)}
+                </p>
+              </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={handleLogout}
+                title={t('signOut')}
+                aria-label={t('signOut')}
+              >
+                <LogOut className="w-4 h-4" />
+              </Button>
+            </div>
+          )
+        ) : (
+          <div className={collapsed ? 'flex flex-col items-center gap-1.5' : 'space-y-1.5'}>
+            <Button
+              variant="primary"
+              size={collapsed ? 'icon' : 'sm'}
+              className={collapsed ? 'mx-auto' : 'w-full'}
+              onClick={() => handleRequireAuth('login')}
+              title={t('committeeSignIn')}
+            >
+              <Lock className="w-3.5 h-3.5" />
+              {!collapsed &&
+                (authStatus && !authStatus.hasAdmin && !authStatus.envAdminConfigured
+                  ? t('setupSuperAdmin')
+                  : t('committeeSignIn'))}
+            </Button>
+            {!(authStatus && !authStatus.hasAdmin && !authStatus.envAdminConfigured) && (
+              <Button
+                variant="outline"
+                size={collapsed ? 'icon' : 'sm'}
+                className={collapsed ? 'mx-auto' : 'w-full'}
+                onClick={() => handleRequireAuth('reset')}
+                title={t('resetPasswordOtp')}
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                {!collapsed && t('resetPasswordOtp')}
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className="min-h-screen bg-[var(--background)] text-[var(--foreground)] flex">
+        <Toaster position="top-right" richColors />
+
+        {/* Desktop Collapsible Sidebar */}
+        <motion.aside
+          initial={false}
+          animate={{ width: sidebarCollapsed ? 72 : 256 }}
+          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+          className="hidden lg:block shrink-0 sticky top-0 h-screen overflow-hidden"
+        >
+          {renderSidebarContent(sidebarCollapsed, false)}
+        </motion.aside>
+
+        {/* Mobile Slide-In Drawer Sidebar with Swipe-Left Gesture */}
+        <AnimatePresence>
+          {mobileMenuOpen && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18 }}
+              className="fixed inset-0 z-50 lg:hidden flex bg-stone-950/60 backdrop-blur-[1px]"
+              onMouseDown={(e) => {
+                if (e.target === e.currentTarget) setMobileMenuOpen(false);
+              }}
+            >
+              <motion.div
+                initial={{ x: -288 }}
+                animate={{ x: 0 }}
+                exit={{ x: -288 }}
+                transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                drag="x"
+                dragConstraints={{ left: -288, right: 0 }}
+                dragElastic={0.08}
+                onDragEnd={(_e, info) => {
+                  if (info.offset.x < -70 || info.velocity.x < -300) {
+                    setMobileMenuOpen(false);
+                  }
+                }}
+                className="w-72 max-w-[85vw] h-full shadow-2xl"
+              >
+                {renderSidebarContent(false, true)}
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Main Content Shell */}
+        <div className="flex-1 min-w-0 flex flex-col">
+          {/* Clean Contextual Top Bar */}
+          <header className="sticky top-0 z-30 h-14 sm:h-15 bg-[#FFF3E3]/95 dark:bg-[#19120D]/95 backdrop-blur-xs border-b border-[#EBBF8B] dark:border-amber-900/40 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-3 transition-colors duration-200">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                className="lg:hidden h-10 w-10 -ml-1.5 flex items-center justify-center rounded-lg text-[#7C2D12] dark:text-amber-200 hover:bg-[#F7DCBC] dark:hover:bg-amber-900/30 active:scale-95 transition-transform cursor-pointer shrink-0"
+                aria-label="Open menu"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+              <div className="flex items-center gap-2 text-sm min-w-0">
+                <span className="font-display font-semibold text-[#B45309] dark:text-amber-400 hidden md:inline whitespace-nowrap">
+                  {t('appName')}
+                </span>
+                <span className="text-[#E0A76B] dark:text-amber-800 hidden md:inline">/</span>
+                <span className="font-semibold text-[#431E0C] dark:text-amber-50 truncate text-sm sm:text-base">
+                  {activeNavLabel}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+              {/* Bilingual Marathi / English Segmented Switch */}
+              <div
+                className="inline-flex items-center p-0.5 rounded-lg border border-stone-200 dark:border-stone-800 bg-stone-100 dark:bg-stone-900"
+                role="group"
+                aria-label="Language switcher"
+              >
+                <button
+                  type="button"
+                  onClick={() => setLang('en')}
+                  className={cn(
+                    'px-2 sm:px-2.5 py-1.5 rounded-md text-[11px] sm:text-xs font-medium transition-all whitespace-nowrap cursor-pointer',
+                    lang === 'en'
+                      ? 'bg-white dark:bg-[#1B1714] text-stone-900 dark:text-stone-50 shadow-xs'
+                      : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200',
+                  )}
+                >
+                  EN
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLang('mr')}
+                  className={cn(
+                    'px-2 sm:px-2.5 py-1.5 rounded-md text-[11px] sm:text-xs font-medium transition-all whitespace-nowrap cursor-pointer inline-flex items-center gap-1',
+                    lang === 'mr'
+                      ? 'bg-saffron-600 text-white shadow-xs'
+                      : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200',
+                  )}
+                >
+                  <Languages className="w-3 h-3 hidden sm:inline" />
+                  मराठी
+                </button>
+              </div>
+
+              {/* Sliding Live Notifications Panel */}
+              <div className="relative" ref={notifRef}>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => setNotificationsOpen((prev) => !prev)}
+                  aria-label={t('notificationsTitle')}
+                  aria-expanded={notificationsOpen}
+                  title={t('notificationsTitle')}
+                  className="relative h-9 w-9 sm:h-10 sm:w-10"
+                >
+                  <Bell className="w-4 h-4" />
+                  {liveNotifications.length > 0 && (
+                    <span className="absolute top-1 right-1 min-w-4 h-4 px-1 rounded-full bg-vermilion-600 text-white font-mono text-[10px] font-bold flex items-center justify-center leading-none">
+                      {liveNotifications.length > 9 ? '9+' : liveNotifications.length}
+                    </span>
+                  )}
+                </Button>
+
+                <AnimatePresence>
+                  {notificationsOpen && (
+                    <motion.div
+                      initial={{ opacity: 0, y: -8, scale: 0.97 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: -6, scale: 0.97 }}
+                      transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                      className="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-15 sm:top-auto sm:mt-2 sm:w-80 rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1B1714] shadow-xl overflow-hidden z-40"
+                    >
+                      <div className="px-4 py-3 border-b border-stone-200/80 dark:border-stone-800 flex items-center justify-between">
+                        <span className="text-xs font-semibold text-stone-900 dark:text-stone-100">
+                          {t('notificationsTitle')}
+                        </span>
+                        <span className="font-mono text-[11px] text-stone-500">
+                          {liveNotifications.length}
+                        </span>
+                      </div>
+                      <div className="max-h-80 overflow-y-auto divide-y divide-stone-100 dark:divide-stone-800/80">
+                        {liveNotifications.length === 0 ? (
+                          <p className="px-4 py-6 text-center text-xs text-stone-500 dark:text-stone-400">
+                            {t('noNotifications')}
+                          </p>
+                        ) : (
+                          liveNotifications.map((item) => (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => {
+                                setSection(item.section);
+                                setNotificationsOpen(false);
+                              }}
+                              className="w-full text-left px-4 py-3 hover:bg-stone-50 dark:hover:bg-stone-900/60 transition-colors flex items-start gap-2.5 cursor-pointer"
+                            >
+                              <div
+                                className={cn(
+                                  'w-7 h-7 rounded-lg flex items-center justify-center shrink-0 mt-0.5',
+                                  item.tone === 'warning'
+                                    ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400'
+                                    : 'bg-orange-50 dark:bg-orange-500/15 text-saffron-600 dark:text-amber-300',
+                                )}
+                              >
+                                <Clock className="w-3.5 h-3.5" />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-xs font-medium text-stone-900 dark:text-stone-100 truncate">
+                                  {item.title}
+                                </p>
+                                <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5 truncate">
+                                  {item.detail}
+                                </p>
+                              </div>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => setDarkMode((d) => !d)}
+                aria-label={darkMode ? t('lightMode') : t('darkMode')}
+                title={darkMode ? t('lightMode') : t('darkMode')}
+                className="h-9 w-9 sm:h-10 sm:w-10"
+              >
+                {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              </Button>
+
+              {currentUser ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setSection('admin')}
+                  className="h-9 px-2.5 sm:px-3"
+                >
+                  <Shield className="w-3.5 h-3.5 text-saffron-600 dark:text-amber-400" />
+                  <span className="hidden sm:inline max-w-[120px] truncate">{currentUser.name}</span>
+                  <span className="text-stone-400 hidden md:inline">· {tRole(currentUser.role)}</span>
+                </Button>
+              ) : (
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    size="sm"
+                    onClick={() => handleRequireAuth('login')}
+                    className="h-9 px-2.5 sm:px-3"
+                  >
+                    <Lock className="w-3.5 h-3.5" />
+                    <span className="hidden min-[380px]:inline">
+                      {authStatus && !authStatus.hasAdmin && !authStatus.envAdminConfigured
+                        ? t('setupAdmin')
+                        : t('signIn')}
+                    </span>
+                  </Button>
+                </div>
+              )}
+            </div>
+          </header>
+
+          {/* Read-Only Preview Banner (Unauthenticated Users Only) */}
+          {!loading && !error && !currentUser && (
+            <div className="px-3 sm:px-6 pt-3 sm:pt-4">
+              <div className="max-w-[1400px] mx-auto rounded-lg border border-amber-200 dark:border-amber-900/50 bg-amber-50/80 dark:bg-amber-950/25 px-3.5 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-stone-700 dark:text-stone-300 leading-relaxed">
+                  <strong>{t('readOnlyTitle')}</strong> —{' '}
+                  {authStatus && !authStatus.hasAdmin && !authStatus.envAdminConfigured
+                    ? t('readOnlyDescBootstrap')
+                    : t('readOnlyDescLogin')}
+                </span>
+                <div className="flex items-center gap-3 whitespace-nowrap">
+                  {!(authStatus && !authStatus.hasAdmin && !authStatus.envAdminConfigured) && (
+                    <button
+                      type="button"
+                      onClick={() => handleRequireAuth('reset')}
+                      className="font-semibold text-stone-700 dark:text-stone-200 hover:text-saffron-700 dark:hover:text-amber-300 hover:underline cursor-pointer"
+                    >
+                      {t('resetPasswordOtp')}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleRequireAuth('login')}
+                    className="font-semibold text-saffron-700 dark:text-amber-400 hover:underline cursor-pointer"
+                  >
+                    {authStatus && !authStatus.hasAdmin && !authStatus.envAdminConfigured
+                      ? t('claimSuperAdminArrow')
+                      : t('signInArrow')}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Main Viewport with Smooth Page Transitions */}
+          <main className="flex-1 p-3 sm:p-5 lg:p-6 pb-24 lg:pb-8">
+            <div className="max-w-[1400px] mx-auto w-full min-w-0">
+              {loading ? (
+                <div className="space-y-6">
+                  <div className="h-52 rounded-xl bg-stone-200/80 dark:bg-stone-800/80 skeleton-shimmer" />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                    {[1, 2, 3, 4].map((i) => (
+                      <div
+                        key={i}
+                        className="h-28 rounded-xl bg-stone-200/80 dark:bg-stone-800/80 skeleton-shimmer"
+                      />
+                    ))}
+                  </div>
+                  <div className="h-80 rounded-xl bg-stone-200/80 dark:bg-stone-800/80 skeleton-shimmer" />
+                </div>
+              ) : error || !snapshot ? (
+                <div className="rounded-xl border border-red-200 dark:border-red-900/60 bg-white dark:bg-[#1B1714] p-8 text-center space-y-3">
+                  <p className="text-base font-semibold text-red-700 dark:text-red-400">
+                    Unable to load Mandal records
+                  </p>
+                  <p className="text-sm text-stone-600 dark:text-stone-400">
+                    {error || 'Please check the server connection and try again.'}
+                  </p>
+                  <Button onClick={loadAll}>
+                    <RefreshCw className="w-4 h-4" />
+                    {t('retry')}
+                  </Button>
+                </div>
+              ) : (
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={section}
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                  >
+                    {section === 'dashboard' && (
+                      <DashboardView
+                        snapshot={snapshot}
+                        onNavigate={setSection}
+                        onQuickAction={handleQuickAction}
+                      />
+                    )}
+                    {section === 'members' && (
+                      <MembersView
+                        snapshot={snapshot}
+                        onRefresh={loadAll}
+                        onRequireAuth={handleRequireAuth}
+                        openCreateSignal={createSignals.member}
+                        onConsumeCreateSignal={consumeMemberSignal}
+                      />
+                    )}
+                    {section === 'donations' && (
+                      <DonationsView
+                        snapshot={snapshot}
+                        onRefresh={loadAll}
+                        onRequireAuth={handleRequireAuth}
+                        openCreateSignal={createSignals.donation}
+                        onConsumeCreateSignal={consumeDonationSignal}
+                      />
+                    )}
+                    {section === 'expenses' && (
+                      <ExpensesView
+                        snapshot={snapshot}
+                        onRefresh={loadAll}
+                        onRequireAuth={handleRequireAuth}
+                        openCreateSignal={createSignals.expense}
+                        onConsumeCreateSignal={consumeExpenseSignal}
+                      />
+                    )}
+                    {section === 'yearly' && (
+                      <YearWiseView
+                        snapshot={snapshot}
+                        onRefresh={loadAll}
+                        onRequireAuth={handleRequireAuth}
+                      />
+                    )}
+                    {section === 'gallery' && (
+                      <GalleryView
+                        snapshot={snapshot}
+                        onRefresh={loadAll}
+                        onRequireAuth={handleRequireAuth}
+                      />
+                    )}
+                    {section === 'reports' && <ReportsView snapshot={snapshot} />}
+                    {section === 'admin' && (
+                      <AdminView
+                        snapshot={snapshot}
+                        currentUser={currentUser}
+                        onRefresh={loadAll}
+                        onRequireAuth={() => handleRequireAuth('login')}
+                      />
+                    )}
+                  </motion.div>
+                </AnimatePresence>
+              )}
+            </div>
+          </main>
+        </div>
+
+        {/* Compact Mobile Bottom Navigation Bar */}
+        <nav
+          aria-label="Mobile quick navigation"
+          className="lg:hidden fixed bottom-0 inset-x-0 z-30 min-h-14 pb-safe bg-[#FFF3E3]/95 dark:bg-[#19120D]/95 backdrop-blur-md border-t border-[#EBBF8B] dark:border-[#3A281D] grid grid-cols-5 items-center px-1"
+        >
+          {MOBILE_BOTTOM_TABS.map((tab) => {
+            const Icon = tab.icon;
+            const active = section === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setSection(tab.id)}
+                className={cn(
+                  'relative flex flex-col items-center justify-center min-h-[52px] py-1.5 gap-0.5 text-[10px] font-semibold transition-colors active:scale-95 cursor-pointer min-w-0',
+                  active
+                    ? 'text-[#C2410C] dark:text-amber-400'
+                    : 'text-[#7C4724] dark:text-stone-400',
+                )}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="mobile-bottom-indicator"
+                    className="absolute top-0 left-2 right-2 h-0.5 rounded-full bg-gradient-to-r from-[#EA580C] to-[#F59E0B] dark:bg-amber-400"
+                  />
+                )}
+                <Icon className="w-4 h-4 shrink-0" />
+                <span className="truncate max-w-full px-0.5">{t(tab.labelKey)}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            className="flex flex-col items-center justify-center min-h-[52px] py-1.5 gap-0.5 text-[10px] font-semibold text-[#7C4724] dark:text-stone-400 active:scale-95 cursor-pointer min-w-0"
+          >
+            <Menu className="w-4 h-4 shrink-0" />
+            <span className="truncate max-w-full px-0.5">{t('mobileMenuLabel')}</span>
+          </button>
+        </nav>
+
+        {/* Bappa's Assistant Floating AI Chatbot (Fixed on Every Page) */}
+        <BappaAssistant
+          snapshot={snapshot}
+          currentUser={currentUser}
+          onRefresh={loadAll}
+          onRequireAuth={handleRequireAuth}
+          onNavigate={setSection}
+        />
+
+        {/* Sign In / Create Account / First-Run Super Admin Modal */}
+        <AuthModal
+          open={authModalOpen}
+          onClose={() => setAuthModalOpen(false)}
+          authStatus={authStatus}
+          initialMode={authModalMode}
+          onAuthenticated={async (user) => {
+            setCurrentUser(user);
+            await loadAll();
+          }}
+        />
+      </div>
+    </MotionConfig>
+  );
+}

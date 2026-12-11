@@ -1,0 +1,542 @@
+import { cva, type VariantProps } from 'class-variance-authority';
+import { AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Clock, X, XCircle } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { useI18n } from '../../lib/i18n';
+import { cn } from '../../lib/utils';
+
+// --- Animated Counter (GPU-friendly ease-out number tweening) ---
+export function AnimatedCounter({
+  value,
+  format = (n: number) => Math.round(n).toLocaleString('en-IN'),
+  duration = 520,
+  className,
+}: {
+  value: number;
+  format?: (n: number) => string;
+  duration?: number;
+  className?: string;
+}) {
+  const reducedMotion = useReducedMotion();
+  const [display, setDisplay] = useState(value);
+  const prevRef = useRef(value);
+
+  useEffect(() => {
+    if (reducedMotion || duration <= 0) {
+      prevRef.current = value;
+      setDisplay(value);
+      return;
+    }
+
+    const from = prevRef.current;
+    const to = value;
+    if (from === to) return;
+
+    let rafId = 0;
+    const startTime = performance.now();
+
+    const step = (now: number) => {
+      const elapsed = now - startTime;
+      const progress = Math.min(1, elapsed / duration);
+      // Natural ease-out cubic
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const next = from + (to - from) * eased;
+      setDisplay(progress >= 1 ? to : next);
+      if (progress < 1) {
+        rafId = requestAnimationFrame(step);
+      } else {
+        prevRef.current = to;
+      }
+    };
+
+    rafId = requestAnimationFrame(step);
+    return () => {
+      cancelAnimationFrame(rafId);
+      prevRef.current = to;
+    };
+  }, [value, duration, reducedMotion]);
+
+  return <span className={cn('tabular-nums', className)}>{format(display)}</span>;
+}
+
+// --- Button (Shadcn-style CVA with tactile press feedback) ---
+const buttonVariants = cva(
+  'inline-flex items-center justify-center gap-2 rounded-lg text-sm font-medium transition-all duration-200 sm:hover:-translate-y-[1px] sm:hover:shadow-md active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-saffron-600',
+  {
+    variants: {
+      variant: {
+        primary:
+          'bg-saffron-600 text-white hover:bg-saffron-700 dark:bg-saffron-500 dark:hover:bg-saffron-600 shadow-xs',
+        secondary:
+          'bg-stone-100 text-stone-900 hover:bg-stone-200 dark:bg-stone-800 dark:text-stone-100 dark:hover:bg-stone-700',
+        outline:
+          'border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-800 dark:text-stone-100 hover:bg-stone-50 dark:hover:bg-stone-800',
+        ghost:
+          'text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 sm:hover:shadow-none sm:hover:translate-y-0',
+        destructive:
+          'bg-vermilion-600 text-white hover:bg-vermilion-700 dark:bg-red-600 dark:hover:bg-red-700',
+        gold:
+          'bg-marigold-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-stone-950 dark:hover:bg-amber-400',
+      },
+      size: {
+        sm: 'h-10 sm:h-9 px-3 text-xs',
+        md: 'h-11 sm:h-10 px-4 text-sm',
+        lg: 'h-12 sm:h-11 px-5 text-sm',
+        icon: 'h-11 w-11 sm:h-10 sm:w-10 p-0',
+      },
+    },
+    defaultVariants: {
+      variant: 'primary',
+      size: 'md',
+    },
+  },
+);
+
+export interface ButtonProps
+  extends React.ButtonHTMLAttributes<HTMLButtonElement>,
+    VariantProps<typeof buttonVariants> {}
+
+export function Button({ className, variant, size, type = 'button', ...props }: ButtonProps) {
+  return (
+    <button
+      type={type}
+      className={cn(buttonVariants({ variant, size }), className)}
+      {...props}
+    />
+  );
+}
+
+// --- Card (Crisp warm cream container with smooth hover lift & elevation) ---
+export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
+  interactive?: boolean;
+}
+
+export function Card({ className, interactive = false, ...props }: CardProps) {
+  return (
+    <div
+      className={cn(
+        'rounded-xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#1B1714] text-stone-900 dark:text-stone-100 shadow-xs transition-all duration-200 sm:hover:shadow-md sm:hover:-translate-y-0.5 min-w-0',
+        interactive &&
+          'active:scale-[0.99] sm:hover:scale-[1.01] sm:hover:shadow-lg hover:border-saffron-400/90 dark:hover:border-amber-500/40',
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+export function CardHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div
+      className={cn(
+        'flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-stone-200/80 dark:border-stone-800',
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+export function CardTitle({ className, ...props }: React.HTMLAttributes<HTMLHeadingElement>) {
+  return (
+    <h3
+      className={cn('text-base font-semibold tracking-tight text-stone-900 dark:text-stone-50', className)}
+      {...props}
+    />
+  );
+}
+
+export function CardContent({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
+  return <div className={cn('p-5', className)} {...props} />;
+}
+
+// --- Form Controls ---
+export function Label({ className, ...props }: React.LabelHTMLAttributes<HTMLLabelElement>) {
+  return (
+    <label
+      className={cn('block text-xs font-medium text-stone-700 dark:text-stone-300 mb-1.5', className)}
+      {...props}
+    />
+  );
+}
+
+export function Input({ className, ...props }: React.InputHTMLAttributes<HTMLInputElement>) {
+  return (
+    <input
+      className={cn(
+        'w-full h-11 sm:h-10 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#120F0D] px-3 text-base sm:text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:border-saffron-600 dark:focus:border-saffron-500 focus:ring-2 focus:ring-saffron-500/20 dark:focus:ring-amber-400/20 focus:outline-none transition-all duration-150',
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+export function Select({ className, ...props }: React.SelectHTMLAttributes<HTMLSelectElement>) {
+  return (
+    <select
+      className={cn(
+        'w-full h-11 sm:h-10 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#120F0D] px-3 text-base sm:text-sm text-stone-900 dark:text-stone-100 focus:border-saffron-600 dark:focus:border-saffron-500 focus:ring-2 focus:ring-saffron-500/20 dark:focus:ring-amber-400/20 focus:outline-none transition-all duration-150',
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+export function Textarea({
+  className,
+  ...props
+}: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return (
+    <textarea
+      className={cn(
+        'w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#120F0D] px-3 py-2.5 text-base sm:text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:border-saffron-600 dark:focus:border-saffron-500 focus:ring-2 focus:ring-saffron-500/20 dark:focus:ring-amber-400/20 focus:outline-none transition-all duration-150',
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+// --- Modal Dialog ---
+interface ModalProps {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  subtitle?: string;
+  maxWidth?: 'sm' | 'md' | 'lg' | 'xl';
+  children: React.ReactNode;
+}
+
+export function Modal({
+  open,
+  onClose,
+  title,
+  subtitle,
+  maxWidth = 'lg',
+  children,
+}: ModalProps) {
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
+  const widthClass = {
+    sm: 'max-w-md',
+    md: 'max-w-lg',
+    lg: 'max-w-2xl',
+    xl: 'max-w-4xl',
+  }[maxWidth];
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.16, ease: 'easeOut' }}
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-stone-950/60 backdrop-blur-[2px]"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) onClose();
+          }}
+          role="dialog"
+          aria-modal="true"
+          aria-label={title}
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.98, y: 18 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.98, y: 14 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            className={cn(
+              'w-full rounded-t-2xl sm:rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1B1714] text-stone-900 dark:text-stone-100 shadow-2xl max-h-[92dvh] sm:max-h-[90vh] flex flex-col overflow-hidden',
+              widthClass,
+            )}
+          >
+            <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0" aria-hidden="true">
+              <span className="w-10 h-1 rounded-full bg-stone-300 dark:bg-stone-700" />
+            </div>
+            <div className="flex items-start justify-between gap-3 px-4 sm:px-5 py-3.5 sm:py-4 border-b border-stone-200 dark:border-stone-800 shrink-0">
+              <div className="min-w-0">
+                <h2 className="text-base sm:text-lg font-semibold text-stone-900 dark:text-stone-50 truncate">
+                  {title}
+                </h2>
+                {subtitle && (
+                  <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 line-clamp-2">
+                    {subtitle}
+                  </p>
+                )}
+              </div>
+              <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close dialog">
+                <X className="w-4 h-4" />
+              </Button>
+            </div>
+            <div className="p-4 sm:p-5 overflow-y-auto flex-1 pb-safe">{children}</div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+// --- Confirm Delete Dialog ---
+interface ConfirmDialogProps {
+  open: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+  title: string;
+  description: string;
+  confirmLabel?: string;
+  loading?: boolean;
+}
+
+export function ConfirmDialog({
+  open,
+  onClose,
+  onConfirm,
+  title,
+  description,
+  confirmLabel,
+  loading = false,
+}: ConfirmDialogProps) {
+  const { t } = useI18n();
+  return (
+    <Modal open={open} onClose={onClose} title={title} maxWidth="sm">
+      <p className="text-sm text-stone-600 dark:text-stone-300 leading-relaxed">{description}</p>
+      <div className="flex items-center justify-end gap-3 mt-6">
+        <Button variant="outline" onClick={onClose} disabled={loading}>
+          {t('cancel')}
+        </Button>
+        <Button variant="destructive" onClick={onConfirm} disabled={loading}>
+          {loading ? t('deleting') : confirmLabel || t('deleteRecord')}
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
+// --- Semantic Status Text (Zero-pill discipline: icon + plain readable text) ---
+export function StatusLabel({
+  status,
+}: {
+  status: string;
+}) {
+  const { tStatus } = useI18n();
+  const label = tStatus(status);
+  const normalized = status.toLowerCase();
+  if (
+    ['active', 'completed', 'approved', 'excellent', 'on duty', 'good'].includes(normalized)
+  ) {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+        <span>{label}</span>
+      </span>
+    );
+  }
+  if (
+    ['pending', 'in progress', 'upcoming', 'ongoing', 'needs repair', 'honorary', 'high', 'medium'].includes(
+      normalized,
+    )
+  ) {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-700 dark:text-amber-400 whitespace-nowrap">
+        <Clock className="w-3.5 h-3.5 shrink-0" />
+        <span>{label}</span>
+      </span>
+    );
+  }
+  if (['rejected', 'cancelled', 'damaged', 'urgent', 'inactive'].includes(normalized)) {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-red-700 dark:text-red-400 whitespace-nowrap">
+        {normalized === 'urgent' ? (
+          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+        ) : (
+          <XCircle className="w-3.5 h-3.5 shrink-0" />
+        )}
+        <span>{label}</span>
+      </span>
+    );
+  }
+  return (
+    <span className="text-xs font-medium text-stone-600 dark:text-stone-400 whitespace-nowrap">
+      {label}
+    </span>
+  );
+}
+
+// --- Empty State ---
+export function EmptyState({
+  icon,
+  title,
+  description,
+  action,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  description: string;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-col items-center justify-center text-center py-12 px-6">
+      <div className="w-12 h-12 rounded-xl bg-saffron-50 dark:bg-saffron-600/15 text-saffron-600 dark:text-saffron-400 flex items-center justify-center mb-3">
+        {icon}
+      </div>
+      <h4 className="text-base font-semibold text-stone-900 dark:text-stone-100">{title}</h4>
+      <p className="text-sm text-stone-500 dark:text-stone-400 mt-1 max-w-md">{description}</p>
+      {action && <div className="mt-4">{action}</div>}
+    </div>
+  );
+}
+
+// --- Safe Image with Zero-Broken-Image Fallback ---
+export function SafeImage({
+  src,
+  alt,
+  className,
+  fallbackTitle,
+}: {
+  src?: string;
+  alt: string;
+  className?: string;
+  fallbackTitle?: string;
+}) {
+  const [failed, setFailed] = useState(false);
+
+  if (!src || failed) {
+    return (
+      <div
+        className={cn(
+          'flex flex-col items-center justify-center bg-gradient-to-br from-orange-100 via-amber-50 to-red-50 dark:from-stone-800 dark:via-stone-900 dark:to-orange-950/40 text-saffron-700 dark:text-amber-400 p-4 text-center',
+          className,
+        )}
+      >
+        <svg viewBox="0 0 36 36" className="w-8 h-8 mb-1.5 opacity-80" fill="none">
+          <circle cx="18" cy="18" r="16" stroke="currentColor" strokeWidth="1.5" />
+          <path
+            d="M18 8c3.5 0 6 2.5 6 6 0 2.5-1.4 4.2-3 5.2 1.2 1.2 1.8 2.8 1.4 4.5-.5 2.2-2.6 3.5-4.7 3.3-1.8-.2-3.2-1.4-3.7-3"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+        </svg>
+        <span className="text-xs font-medium line-clamp-2">{fallbackTitle || alt}</span>
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={alt}
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+      className={className}
+    />
+  );
+}
+
+// --- Pagination Bar ---
+export function PaginationBar({
+  page,
+  totalPages,
+  totalItems,
+  pageSize,
+  onPageChange,
+}: {
+  page: number;
+  totalPages: number;
+  totalItems: number;
+  pageSize: number;
+  onPageChange: (next: number) => void;
+}) {
+  const { t } = useI18n();
+  if (totalItems === 0) return null;
+  const start = (page - 1) * pageSize + 1;
+  const end = Math.min(page * pageSize, totalItems);
+  return (
+    <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 sm:px-5 py-3 border-t border-stone-200/80 dark:border-stone-800 text-xs text-stone-600 dark:text-stone-400">
+      <span className="tabular-nums text-center sm:text-left">
+        {t('showingRecords')} {start}–{end} {t('ofRecords')} {totalItems} {t('recordsLabel')}
+      </span>
+      <div className="flex items-center gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={page <= 1}
+          onClick={() => onPageChange(page - 1)}
+        >
+          <ChevronLeft className="w-3.5 h-3.5" />
+          {t('previous')}
+        </Button>
+        <span className="font-mono tabular-nums px-2">
+          {page} / {Math.max(1, totalPages)}
+        </span>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={page >= totalPages}
+          onClick={() => onPageChange(page + 1)}
+        >
+          {t('next')}
+          <ChevronRight className="w-3.5 h-3.5" />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+// --- Segmented Filter Bar with Animated Sliding Indicator ---
+export function SegmentedTabs<T extends string>({
+  options,
+  value,
+  onChange,
+}: {
+  options: { value: T; label: string; count?: number }[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  const groupId = useId();
+  return (
+    <div className="inline-flex max-w-full overflow-x-auto no-scrollbar items-center gap-1 p-1 rounded-lg bg-stone-100 dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800">
+      {options.map((opt) => {
+        const active = opt.value === value;
+        return (
+          <button
+            key={opt.value}
+            type="button"
+            onClick={() => onChange(opt.value)}
+            className={cn(
+              'relative px-3 py-2 sm:py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer',
+              active
+                ? 'text-stone-900 dark:text-stone-50'
+                : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200',
+            )}
+          >
+            {active && (
+              <motion.span
+                layoutId={`segmented-active-${groupId}`}
+                transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                className="absolute inset-0 rounded-md bg-white dark:bg-[#1B1714] shadow-xs"
+              />
+            )}
+            <span className="relative z-10 inline-flex items-center">
+              {opt.label}
+              {typeof opt.count === 'number' && (
+                <span className="ml-1.5 font-mono tabular-nums text-[11px] opacity-70">
+                  {opt.count}
+                </span>
+              )}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}

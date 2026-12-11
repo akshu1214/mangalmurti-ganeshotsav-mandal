@@ -1,0 +1,831 @@
+import { CheckCircle2, Clock, Download, HeartHandshake, Pencil, Plus, Printer, Search, Trash2 } from 'lucide-react';
+import { motion } from 'motion/react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
+import { api } from '../../lib/api';
+import { downloadDonationReceiptPDF } from '../../lib/exports';
+import { useI18n } from '../../lib/i18n';
+import {
+  formatDate,
+  formatINR,
+  getAllPastAndCurrentYears,
+  todayYmd,
+  useAutoCurrentYear,
+} from '../../lib/utils';
+import {
+  sanitizeNameInput,
+  sanitizeNumberInput,
+  sanitizePhoneInput,
+  validateAmount,
+  validateDate,
+  validateName,
+  validatePhone,
+  validateReceiptNo,
+} from '../../lib/validation';
+import type { Donation, DonationStatus, MandalSnapshot, PaymentMethod } from '../../types/mandal';
+import { ExportReportModal } from '../ExportReportModal';
+import {
+  Button,
+  ConfirmDialog,
+  EmptyState,
+  Input,
+  Label,
+  Modal,
+  Select,
+  Textarea,
+} from '../ui/primitives';
+
+interface DonationsViewProps {
+  snapshot: MandalSnapshot;
+  onRefresh: () => Promise<void>;
+  onRequireAuth: () => void;
+  openCreateSignal?: number;
+  onConsumeCreateSignal?: () => void;
+}
+
+const PAYMENT_METHODS: PaymentMethod[] = ['Cash', 'UPI', 'Bank Transfer', 'Cheque', 'Other'];
+
+interface DonationFormState {
+  donorName: string;
+  donorPhone: string;
+  amount: string;
+  paymentMethod: PaymentMethod;
+  date: string;
+  festivalYear: string;
+  receiptNo: string;
+  notes: string;
+  status: DonationStatus;
+}
+
+const EMPTY_FORM: DonationFormState = {
+  donorName: '',
+  donorPhone: '',
+  amount: '',
+  paymentMethod: 'Cash',
+  date: todayYmd(),
+  festivalYear: todayYmd().slice(0, 4),
+  receiptNo: '',
+  notes: '',
+  status: 'Completed',
+};
+
+export function DonationsView({
+  snapshot,
+  onRefresh,
+  onRequireAuth,
+  openCreateSignal,
+  onConsumeCreateSignal,
+}: DonationsViewProps) {
+  const { lang } = useI18n();
+  const { donations, settings, permissions, festivalYears = [] } = snapshot;
+
+  const currentYear = useAutoCurrentYear();
+  const [search, setSearch] = useState('');
+  const [yearFilter, setYearFilter] = useState<string>('All');
+  const [paymentFilter, setPaymentFilter] = useState<'All' | PaymentMethod>('All');
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<Donation | null>(null);
+  const [form, setForm] = useState<DonationFormState>(EMPTY_FORM);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [receiptDonation, setReceiptDonation] = useState<Donation | null>(null);
+  const [deleting, setDeleting] = useState<Donation | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+
+  const availableYears = useMemo(
+    () =>
+      getAllPastAndCurrentYears(
+        [
+          ...festivalYears.map((y) => y.year),
+          ...donations.map((d) => d.festivalYear || Number(d.date.slice(0, 4))),
+        ],
+        currentYear,
+      ),
+    [festivalYears, donations, currentYear],
+  );
+
+  const liveValidation = useMemo(() => {
+    const fy = Number(form.festivalYear) || Number(form.date.slice(0, 4)) || new Date().getFullYear();
+    const existingReceipts = donations
+      .filter((d) => d.festivalYear === fy && d.id !== editing?.id)
+      .map((d) => d.receiptNo);
+    const errs: Record<string, string> = {};
+    const nameErr = validateName(form.donorName, 'Donor name', { required: true, allowAmpersand: true, lang });
+    if (nameErr) errs.donorName = nameErr;
+    if (form.donorPhone.trim()) {
+      const pErr = validatePhone(form.donorPhone, false, lang);
+      if (pErr) errs.donorPhone = pErr;
+    }
+    const amtErr = validateAmount(form.amount, 'Amount', lang);
+    if (amtErr) errs.amount = amtErr;
+    const dErr = validateDate(form.date, true, { allowFuture: true, lang });
+    if (dErr) errs.date = dErr;
+    if (form.receiptNo.trim()) {
+      const rErr = validateReceiptNo(form.receiptNo, existingReceipts, { required: false, lang });
+      if (rErr) errs.receiptNo = rErr;
+    }
+    return { errs, isValid: Object.keys(errs).length === 0 };
+  }, [form, donations, editing, lang]);
+
+  const handledSignalRef = useRef(0);
+  const latestRef = useRef({
+    canRecordDonation: permissions.canRecordDonation,
+    onRequireAuth,
+    onConsumeCreateSignal,
+  });
+  latestRef.current = {
+    canRecordDonation: permissions.canRecordDonation,
+    onRequireAuth,
+    onConsumeCreateSignal,
+  };
+
+  useEffect(() => {
+    if (!openCreateSignal || openCreateSignal <= 0 || openCreateSignal === handledSignalRef.current) {
+      return;
+    }
+    handledSignalRef.current = openCreateSignal;
+    latestRef.current.onConsumeCreateSignal?.();
+    if (!latestRef.current.canRecordDonation) {
+      latestRef.current.onRequireAuth();
+    } else {
+      setEditing(null);
+      setForm({ ...EMPTY_FORM, date: todayYmd() });
+      setErrors({});
+      setModalOpen(true);
+    }
+  }, [openCreateSignal]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return donations.filter((d) => {
+      const yr = String(d.festivalYear || Number(d.date.slice(0, 4)));
+      if (yearFilter !== 'All' && yr !== yearFilter) return false;
+      if (paymentFilter !== 'All' && d.paymentMethod !== paymentFilter) return false;
+      if (!q) return true;
+      return (
+        d.donorName.toLowerCase().includes(q) ||
+        d.receiptNo.toLowerCase().includes(q) ||
+        d.paymentMethod.toLowerCase().includes(q) ||
+        (d.notes && d.notes.toLowerCase().includes(q)) ||
+        d.donorPhone.toLowerCase().includes(q)
+      );
+    });
+  }, [donations, search, yearFilter, paymentFilter]);
+
+  const totalCollected = useMemo(
+    () => filtered.filter((d) => d.status === 'Completed').reduce((s, d) => s + d.amount, 0),
+    [filtered],
+  );
+
+  const pendingStats = useMemo(() => {
+    const pendingList = filtered.filter((d) => d.status === 'Pending');
+    return {
+      count: pendingList.length,
+      amount: pendingList.reduce((s, d) => s + d.amount, 0),
+    };
+  }, [filtered]);
+
+  const openAdd = () => {
+    if (!permissions.canRecordDonation) {
+      onRequireAuth();
+      return;
+    }
+    setEditing(null);
+    setForm({
+      ...EMPTY_FORM,
+      date: todayYmd(),
+      festivalYear: yearFilter !== 'All' ? yearFilter : String(currentYear),
+    });
+    setErrors({});
+    setModalOpen(true);
+  };
+
+  const openEdit = (d: Donation) => {
+    if (!permissions.canEditDonation) {
+      onRequireAuth();
+      return;
+    }
+    setEditing(d);
+    setForm({
+      donorName: d.donorName,
+      donorPhone: d.donorPhone || '',
+      amount: String(d.amount),
+      paymentMethod: d.paymentMethod,
+      date: d.date,
+      festivalYear: String(d.festivalYear || Number(d.date.slice(0, 4)) || new Date().getFullYear()),
+      receiptNo: d.receiptNo || '',
+      notes: d.notes || '',
+      status: d.status || 'Completed',
+    });
+    setErrors({});
+    setModalOpen(true);
+  };
+
+  const requestDelete = (d: Donation) => {
+    if (!permissions.canDeleteDonation) {
+      onRequireAuth();
+      return;
+    }
+    setDeleting(d);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrors(liveValidation.errs);
+    if (!liveValidation.isValid) {
+      toast.error(Object.values(liveValidation.errs)[0]);
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const payload = {
+        donorName: form.donorName.trim(),
+        donorPhone: form.donorPhone.trim(),
+        amount: Number(form.amount),
+        paymentMethod: form.paymentMethod,
+        date: form.date,
+        festivalYear: Number(form.festivalYear) || Number(form.date.slice(0, 4)) || new Date().getFullYear(),
+        receiptNo: form.receiptNo.trim() || undefined,
+        notes: form.notes.trim() || undefined,
+        category: editing?.category || 'Mandal General Fund',
+        purpose: editing?.purpose || 'Ganeshotsav Seva',
+        status: form.status,
+      };
+
+      if (editing) {
+        await api.updateDonation(editing.id, payload);
+        toast.success(`Updated donation from ${payload.donorName}`);
+      } else {
+        await api.createDonation(payload);
+        toast.success(`Saved donation from ${payload.donorName}`);
+      }
+      setModalOpen(false);
+      await onRefresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to save donation');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!deleting) return;
+    setSubmitting(true);
+    try {
+      await api.deleteDonation(deleting.id);
+      toast.success(`Deleted donation ${deleting.receiptNo}`);
+      setDeleting(null);
+      await onRefresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to delete donation');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5 sm:space-y-6">
+      {/* Minimal Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+        <div className="min-w-0">
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#5A1818] dark:text-stone-50">
+            Donations
+          </h1>
+          <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400 mt-0.5 tabular-nums">
+            देणगी नोंदी · {filtered.length} ·{' '}
+            <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">
+              {formatINR(totalCollected)}
+            </span>
+            {pendingStats.count > 0 && (
+              <>
+                {' '}·{' '}
+                <span className="font-mono font-semibold text-amber-700 dark:text-amber-400">
+                  {pendingStats.count} Pending ({formatINR(pendingStats.amount)})
+                </span>
+              </>
+            )}
+          </p>
+        </div>
+
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setExportModalOpen(true)}
+            className="w-full sm:w-auto rounded-xl px-4 h-11"
+          >
+            <Download className="w-4 h-4 shrink-0" />
+            <span>Export Donations</span>
+          </Button>
+          <Button
+            onClick={openAdd}
+            className="w-full sm:w-auto rounded-xl px-5 h-11 bg-saffron-600 hover:bg-saffron-700 text-white shadow-sm"
+          >
+            <Plus className="w-4 h-4 shrink-0" />
+            <span>Add donation · देणगी जोडा</span>
+          </Button>
+        </div>
+      </div>
+
+      {/* Search + Year & Payment Filters */}
+      <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+        <div className="relative w-full sm:max-w-sm">
+          <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search donations · देणगी शोधा..."
+            className="pl-10 rounded-xl bg-white dark:bg-[#1B1714] border-stone-200/90 dark:border-stone-800"
+          />
+        </div>
+        <div className="grid grid-cols-2 sm:flex items-center gap-2.5">
+          <Select
+            aria-label="Filter by Year"
+            value={yearFilter}
+            onChange={(e) => setYearFilter(e.target.value)}
+            className="w-full sm:w-36 rounded-xl font-mono"
+          >
+            <option value="All">All Years</option>
+            {availableYears.map((yr) => (
+              <option key={yr} value={String(yr)}>
+                {yr}
+              </option>
+            ))}
+          </Select>
+          <Select
+            aria-label="Filter by Payment Method"
+            value={paymentFilter}
+            onChange={(e) => setPaymentFilter(e.target.value as 'All' | PaymentMethod)}
+            className="w-full sm:w-40 rounded-xl"
+          >
+            <option value="All">All Payments</option>
+            {PAYMENT_METHODS.map((pm) => (
+              <option key={pm} value={pm}>
+                {pm}
+              </option>
+            ))}
+          </Select>
+        </div>
+      </div>
+
+      {/* Minimal Attractive Donation Cards */}
+      {filtered.length === 0 ? (
+        <div className="rounded-2xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-[#1B1714]">
+          <EmptyState
+            icon={<HeartHandshake className="w-5 h-5" />}
+            title="No donations found · देणगी आढळली नाही"
+            description="Tap 'Add donation' to quickly record a devotee contribution."
+            action={
+              <Button onClick={openAdd} className="rounded-xl">
+                <Plus className="w-4 h-4" />
+                Add donation · देणगी जोडा
+              </Button>
+            }
+          />
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
+          {filtered.map((d) => (
+            <motion.div
+              key={d.id}
+              layout
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.18 }}
+              className="rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#1B1714] px-5 py-4 shadow-2xs hover:shadow-md hover:border-saffron-300/80 dark:hover:border-amber-700/60 transition-all flex flex-col justify-between gap-3 min-w-0"
+            >
+              <div className="flex items-start justify-between gap-3 min-w-0">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <p className="text-[15px] font-semibold text-stone-900 dark:text-stone-50 truncate">
+                      {d.donorName}
+                    </p>
+                    {d.status === 'Pending' && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-400 shrink-0">
+                        <Clock className="w-3 h-3" />
+                        Pending
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 truncate">
+                    {formatDate(d.date)} · {d.paymentMethod}
+                    {d.receiptNo ? ` · ${d.receiptNo}` : ''}
+                  </p>
+                  {d.notes && (
+                    <p className="text-xs text-stone-500 dark:text-stone-400 mt-1 line-clamp-1">
+                      {d.notes}
+                    </p>
+                  )}
+                </div>
+                <span
+                  className={`font-mono tabular-nums text-base font-bold shrink-0 ${
+                    d.status === 'Pending'
+                      ? 'text-amber-700 dark:text-amber-400'
+                      : 'text-emerald-700 dark:text-emerald-400'
+                  }`}
+                >
+                  {formatINR(d.amount)}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between pt-2.5 border-t border-stone-100 dark:border-stone-800/80">
+                <span className="text-[11px] font-mono text-stone-400 dark:text-stone-500 truncate">
+                  {d.donorPhone || d.receiptNo}
+                </span>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setReceiptDonation(d)}
+                    aria-label={`Receipt for ${d.donorName}`}
+                    title="Receipt · पावती"
+                    className="h-9 w-9 rounded-xl inline-flex items-center justify-center text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 active:scale-95 transition-all cursor-pointer"
+                  >
+                    <Printer className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openEdit(d)}
+                    aria-label={`Edit ${d.donorName}`}
+                    title="Edit · संपादित करा"
+                    className="h-9 w-9 rounded-xl inline-flex items-center justify-center text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 active:scale-95 transition-all cursor-pointer"
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => requestDelete(d)}
+                    aria-label={`Delete ${d.donorName}`}
+                    title="Delete · हटवा"
+                    className="h-9 w-9 rounded-xl inline-flex items-center justify-center text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 active:scale-95 transition-all cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          ))}
+        </div>
+      )}
+
+      {/* Minimal Add / Edit Donation Modal */}
+      <Modal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={editing ? 'Edit donation · देणगी संपादित करा' : 'Add donation · देणगी जोडा'}
+        maxWidth="lg"
+      >
+        <form onSubmit={handleSubmit} noValidate className="space-y-4">
+          <div>
+            <Label htmlFor="d-name">Donor name · देणगीदाराचे नाव *</Label>
+            <Input
+              id="d-name"
+              required
+              autoFocus
+              value={form.donorName}
+              onChange={(e) => {
+                const v = sanitizeNameInput(e.target.value, true);
+                setForm({ ...form, donorName: v });
+                setErrors((p) => ({
+                  ...p,
+                  donorName: validateName(v, 'Donor name', { required: true, allowAmpersand: true, lang }) || '',
+                }));
+              }}
+              placeholder="e.g. A. B. Patil / सुरेश पाटील"
+              className={`rounded-xl ${
+                errors.donorName
+                  ? 'border-red-500 focus:border-red-500'
+                  : form.donorName.trim() && !liveValidation.errs.donorName
+                    ? 'border-emerald-500/80'
+                    : ''
+              }`}
+            />
+            {errors.donorName && (
+              <p className="text-xs text-red-600 dark:text-red-400 mt-1">{errors.donorName}</p>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <Label htmlFor="d-phone">Mobile · मोबाईल (10 digits)</Label>
+              <Input
+                id="d-phone"
+                type="tel"
+                inputMode="numeric"
+                value={form.donorPhone}
+                onChange={(e) => {
+                  const v = sanitizePhoneInput(e.target.value);
+                  setForm({ ...form, donorPhone: v });
+                  setErrors((p) => ({
+                    ...p,
+                    donorPhone: v.trim() ? validatePhone(v, false, lang) || '' : '',
+                  }));
+                }}
+                placeholder="e.g. 9820123456"
+                className={`rounded-xl font-mono ${
+                  errors.donorPhone
+                    ? 'border-red-500 focus:border-red-500'
+                    : form.donorPhone.trim() && !liveValidation.errs.donorPhone
+                      ? 'border-emerald-500/80'
+                      : ''
+                }`}
+              />
+              {errors.donorPhone && (
+                <p className="text-xs text-red-600 dark:text-red-400 mt-1">{errors.donorPhone}</p>
+              )}
+            </div>
+
+            <div>
+              <Label htmlFor="d-amount">Amount (₹) · रक्कम *</Label>
+              <Input
+                id="d-amount"
+                type="text"
+                inputMode="decimal"
+                required
+                value={form.amount}
+                onChange={(e) => {
+                  const v = sanitizeNumberInput(e.target.value, 9, true);
+                  setForm({ ...form, amount: v });
+                  setErrors((p) => ({
+                    ...p,
+                    amount: validateAmount(v, 'Amount', lang) || '',
+                  }));
+                }}
+                placeholder="e.g. 1100 or 2500.50"
+                className={`rounded-xl font-mono tabular-nums ${
+                  errors.amount
+                    ? 'border-red-500 focus:border-red-500'
+                    : form.amount.trim() && !liveValidation.errs.amount
+                      ? 'border-emerald-500/80'
+                      : ''
+                }`}
+              />
+              {errors.amount && (
+                <p className="text-xs text-red-600 dark:text-red-400 mt-1">{errors.amount}</p>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <Label htmlFor="d-mode">Payment mode · पैसे भरण्याची पद्धत</Label>
+              <Select
+                id="d-mode"
+                value={form.paymentMethod}
+                onChange={(e) =>
+                  setForm({ ...form, paymentMethod: e.target.value as PaymentMethod })
+                }
+                className="rounded-xl"
+              >
+                {PAYMENT_METHODS.map((pm) => (
+                  <option key={pm} value={pm}>
+                    {pm.toUpperCase()}
+                  </option>
+                ))}
+              </Select>
+            </div>
+
+            <div>
+              <Label htmlFor="d-date">Date · तारीख *</Label>
+              <Input
+                id="d-date"
+                type="date"
+                required
+                value={form.date}
+                onChange={(e) => {
+                  const nextDate = e.target.value;
+                  const nextYear = nextDate.length >= 4 ? nextDate.slice(0, 4) : form.festivalYear;
+                  setForm({ ...form, date: nextDate, festivalYear: nextYear });
+                  setErrors((p) => ({
+                    ...p,
+                    date: validateDate(nextDate, true, { allowFuture: true, lang }) || '',
+                  }));
+                }}
+                className={`rounded-xl ${errors.date ? 'border-red-500' : ''}`}
+              />
+              {errors.date && (
+                <p className="text-xs text-red-600 dark:text-red-400 mt-1">{errors.date}</p>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <Label htmlFor="d-receipt">Receipt no. · पावती क्रमांक</Label>
+              <Input
+                id="d-receipt"
+                value={form.receiptNo}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setForm({ ...form, receiptNo: v });
+                  const fy = Number(form.festivalYear) || new Date().getFullYear();
+                  const existingReceipts = donations
+                    .filter((d) => d.festivalYear === fy && d.id !== editing?.id)
+                    .map((d) => d.receiptNo);
+                  setErrors((p) => ({
+                    ...p,
+                    receiptNo: v.trim()
+                      ? validateReceiptNo(v, existingReceipts, { required: false, lang }) || ''
+                      : '',
+                  }));
+                }}
+                placeholder="Auto-generated if blank"
+                className={`rounded-xl font-mono ${errors.receiptNo ? 'border-red-500' : ''}`}
+              />
+              {errors.receiptNo && (
+                <p className="text-xs text-red-600 dark:text-red-400 mt-1">{errors.receiptNo}</p>
+              )}
+            </div>
+
+            <div>
+              <Label htmlFor="d-year">Festival Year · उत्सव वर्ष</Label>
+              <Select
+                id="d-year"
+                value={form.festivalYear}
+                onChange={(e) => setForm({ ...form, festivalYear: e.target.value })}
+                className="rounded-xl font-mono"
+              >
+                {availableYears.map((yr) => (
+                  <option key={yr} value={yr}>
+                    {yr}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </div>
+
+          <div>
+            <Label htmlFor="d-note">Note · नोंद</Label>
+            <Textarea
+              id="d-note"
+              rows={2}
+              value={form.notes}
+              onChange={(e) => setForm({ ...form, notes: e.target.value })}
+              placeholder="Optional note..."
+              className="rounded-xl"
+            />
+          </div>
+
+          {/* Pending / Completed Donation Status Action */}
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50/80 dark:bg-stone-900/50 px-3.5 py-2.5">
+            <div className="flex items-center gap-2 text-xs">
+              {form.status === 'Pending' ? (
+                <>
+                  <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <span className="font-semibold text-amber-800 dark:text-amber-300">
+                    Pending Donation · प्रलंबित देणगी
+                  </span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span className="font-semibold text-emerald-800 dark:text-emerald-300">
+                    Completed Donation · पूर्ण देणगी
+                  </span>
+                </>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                setForm((prev) => ({
+                  ...prev,
+                  status: prev.status === 'Pending' ? 'Completed' : 'Pending',
+                }))
+              }
+              className={`inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                form.status === 'Pending'
+                  ? 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50'
+                  : 'border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50'
+              }`}
+            >
+              {form.status === 'Pending' ? (
+                <>
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Remove Pending · प्रलंबित काढा</span>
+                </>
+              ) : (
+                <>
+                  <Clock className="w-3.5 h-3.5 shrink-0" />
+                  <span>Set Pending · प्रलंबित करा</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 pt-2">
+            <Button
+              variant="outline"
+              onClick={() => setModalOpen(false)}
+              className="w-full sm:w-auto rounded-xl"
+            >
+              Cancel · रद्द करा
+            </Button>
+            <Button
+              type="submit"
+              disabled={submitting || !liveValidation.isValid}
+              className="w-full sm:w-auto rounded-xl px-5"
+            >
+              {submitting ? 'Saving...' : 'Save donation · देणगी जतन करा'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Clean Donation Receipt Modal */}
+      <Modal
+        open={Boolean(receiptDonation)}
+        onClose={() => setReceiptDonation(null)}
+        title="Donation Receipt · देणगी पावती"
+        subtitle={receiptDonation ? receiptDonation.receiptNo : undefined}
+        maxWidth="md"
+      >
+        {receiptDonation && (
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/40 dark:bg-amber-950/15 p-5 space-y-3">
+              <div className="text-center border-b border-amber-200/80 dark:border-amber-900/50 pb-3">
+                <p className="text-base font-bold text-[#5A1818] dark:text-amber-300">
+                  {settings.mandalName}
+                </p>
+                <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+                  {settings.address}
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5 text-xs">
+                <div>
+                  <span className="text-stone-500 block">Receipt No.</span>
+                  <span className="font-mono font-semibold text-stone-900 dark:text-stone-100">
+                    {receiptDonation.receiptNo}
+                  </span>
+                </div>
+                <div className="text-right">
+                  <span className="text-stone-500 block">Date</span>
+                  <span className="font-mono text-stone-900 dark:text-stone-100">
+                    {formatDate(receiptDonation.date)}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-stone-500 block">Donor</span>
+                  <span className="font-semibold text-stone-900 dark:text-stone-100">
+                    {receiptDonation.donorName}
+                  </span>
+                </div>
+                <div className="text-right">
+                  <span className="text-stone-500 block">Mode</span>
+                  <span className="text-stone-900 dark:text-stone-100">
+                    {receiptDonation.paymentMethod}
+                  </span>
+                </div>
+              </div>
+              <div className="rounded-xl bg-white dark:bg-[#1B1714] border border-amber-200/70 dark:border-stone-800 px-4 py-3 flex items-center justify-between">
+                <span className="text-xs text-stone-500">Amount · रक्कम</span>
+                <span className="font-mono tabular-nums text-xl font-bold text-emerald-700 dark:text-emerald-400">
+                  {formatINR(receiptDonation.amount)}
+                </span>
+              </div>
+            </div>
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5">
+              <Button
+                variant="outline"
+                onClick={() => setReceiptDonation(null)}
+                className="w-full sm:w-auto rounded-xl"
+              >
+                Close
+              </Button>
+              <Button
+                onClick={() => {
+                  downloadDonationReceiptPDF(receiptDonation, settings);
+                  toast.success(`Downloaded receipt ${receiptDonation.receiptNo}`);
+                }}
+                className="w-full sm:w-auto rounded-xl"
+              >
+                <Printer className="w-4 h-4" />
+                Download PDF
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <ConfirmDialog
+        open={Boolean(deleting)}
+        onClose={() => setDeleting(null)}
+        onConfirm={handleDelete}
+        loading={submitting}
+        title="Delete donation · देणगी हटवा"
+        description={`Delete donation from "${deleting?.donorName}" (${deleting ? formatINR(deleting.amount) : ''})?`}
+      />
+
+      <ExportReportModal
+        open={exportModalOpen}
+        onClose={() => setExportModalOpen(false)}
+        kind="donations"
+        donations={donations}
+        settings={settings}
+        availableYears={availableYears}
+        defaultYear={yearFilter}
+        defaultPayment={paymentFilter}
+      />
+    </div>
+  );
+}

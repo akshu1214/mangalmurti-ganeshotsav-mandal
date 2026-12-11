@@ -1,0 +1,751 @@
+import {
+  ArrowDownLeft,
+  ArrowRight,
+  ArrowUpRight,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  IndianRupee,
+  Plus,
+  Receipt,
+  Users,
+  Wallet,
+} from 'lucide-react';
+import { motion } from 'motion/react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { useI18n } from '../../lib/i18n';
+import {
+  ASSETS,
+  formatDate,
+  formatINR,
+  formatNumber,
+  getAllPastAndCurrentYears,
+  PAYMENT_METHOD_OPTIONS,
+  useAutoCurrentYear,
+} from '../../lib/utils';
+import type { MandalSnapshot, NavSection, PaymentMethod } from '../../types/mandal';
+import {
+  AnimatedCounter,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  SafeImage,
+  Select,
+  StatusLabel,
+} from '../ui/primitives';
+
+interface DashboardViewProps {
+  snapshot: MandalSnapshot;
+  onNavigate: (section: NavSection) => void;
+  onQuickAction: (action: 'donation' | 'expense' | 'member') => void;
+}
+
+const cardContainerVariants = {
+  hidden: { opacity: 0 },
+  show: {
+    opacity: 1,
+    transition: { staggerChildren: 0.06 },
+  },
+};
+
+const cardItemVariants = {
+  hidden: { opacity: 0, y: 12 },
+  show: {
+    opacity: 1,
+    y: 0,
+    transition: { duration: 0.24, ease: [0.22, 1, 0.36, 1] as const },
+  },
+};
+
+export function DashboardView({
+  snapshot,
+  onNavigate,
+  onQuickAction,
+}: DashboardViewProps) {
+  const { t } = useI18n();
+  const { settings, members, donations, expenses, festivalYears = [] } = snapshot;
+  const currentYear = useAutoCurrentYear();
+
+  // All past years + auto-updates when a new calendar year begins
+  const availableYears = useMemo(
+    () =>
+      getAllPastAndCurrentYears(
+        [
+          ...festivalYears.map((y) => y.year),
+          ...donations.map((d) => d.festivalYear || Number(d.date.slice(0, 4))),
+          ...expenses.map((e) => e.festivalYear || Number(e.date.slice(0, 4))),
+        ],
+        currentYear,
+      ).map(String),
+    [festivalYears, donations, expenses, currentYear],
+  );
+
+  const [selectedYear, setSelectedYear] = useState<string>('All');
+  const [paymentFilter, setPaymentFilter] = useState<'All' | PaymentMethod>('All');
+
+  const scopedDonations = useMemo(
+    () =>
+      donations.filter((d) => {
+        const yr = String(d.festivalYear || Number(d.date.slice(0, 4)));
+        if (selectedYear !== 'All' && yr !== selectedYear) return false;
+        if (paymentFilter !== 'All' && d.paymentMethod !== paymentFilter) return false;
+        return true;
+      }),
+    [donations, selectedYear, paymentFilter],
+  );
+
+  const scopedExpenses = useMemo(
+    () =>
+      expenses.filter((e) => {
+        const yr = String(e.festivalYear || Number(e.date.slice(0, 4)));
+        if (selectedYear !== 'All' && yr !== selectedYear) return false;
+        if (paymentFilter !== 'All' && e.paymentMethod !== paymentFilter) return false;
+        return true;
+      }),
+    [expenses, selectedYear, paymentFilter],
+  );
+
+  // Live Ganeshotsav Countdown
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const countdown = useMemo(() => {
+    const target = new Date(`${settings.festivalStartDate}T06:00:00`).getTime();
+    const diff = Math.max(0, target - now);
+    const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+    const hours = Math.floor((diff / (1000 * 60 * 60)) % 24);
+    const minutes = Math.floor((diff / (1000 * 60)) % 60);
+    const seconds = Math.floor((diff / 1000) % 60);
+    return { days, hours, minutes, seconds, started: diff === 0 };
+  }, [settings.festivalStartDate, now]);
+
+  // Core KPI Calculations
+  const metrics = useMemo(() => {
+    const activeMembers = members.filter((m) => m.status === 'Active' || m.status === 'Honorary').length;
+    const completedDonations = scopedDonations
+      .filter((d) => d.status === 'Completed')
+      .reduce((sum, d) => sum + d.amount, 0);
+    const pendingDonations = scopedDonations
+      .filter((d) => d.status === 'Pending')
+      .reduce((sum, d) => sum + d.amount, 0);
+    const approvedExpenses = scopedExpenses
+      .filter((e) => e.status === 'Approved')
+      .reduce((sum, e) => sum + e.amount, 0);
+    const pendingExpenseItems = scopedExpenses.filter((e) => e.status === 'Pending');
+    const pendingExpensesTotal = pendingExpenseItems.reduce((sum, e) => sum + e.amount, 0);
+    const availableBalance = completedDonations - approvedExpenses;
+    const budgetUsedPct =
+      settings.annualBudget > 0 ? Math.min(100, Math.round((approvedExpenses / settings.annualBudget) * 100)) : 0;
+
+    return {
+      totalMembers: members.length,
+      activeMembers,
+      completedDonations,
+      pendingDonations,
+      approvedExpenses,
+      pendingExpenseCount: pendingExpenseItems.length,
+      pendingExpensesTotal,
+      availableBalance,
+      budgetUsedPct,
+    };
+  }, [members, scopedDonations, scopedExpenses, settings.annualBudget]);
+
+  // Monthly Donations vs Expenses Chart Data
+  const monthlyData = useMemo(() => {
+    const map = new Map<string, { month: string; sortKey: string; donations: number; expenses: number }>();
+
+    const touch = (ymd: string) => {
+      const sortKey = ymd.slice(0, 7);
+      if (!map.has(sortKey)) {
+        const d = new Date(`${sortKey}-01T00:00:00`);
+        const label = Number.isNaN(d.getTime())
+          ? sortKey
+          : d.toLocaleDateString('en-IN', { month: 'short', year: '2-digit' });
+        map.set(sortKey, { month: label, sortKey, donations: 0, expenses: 0 });
+      }
+      return map.get(sortKey)!;
+    };
+
+    scopedDonations
+      .filter((d) => d.status === 'Completed')
+      .forEach((d) => {
+        touch(d.date).donations += d.amount;
+      });
+    scopedExpenses
+      .filter((e) => e.status === 'Approved')
+      .forEach((e) => {
+        touch(e.date).expenses += e.amount;
+      });
+
+    return Array.from(map.values())
+      .sort((a, b) => a.sortKey.localeCompare(b.sortKey))
+      .slice(-6);
+  }, [scopedDonations, scopedExpenses]);
+
+  // Recent Transactions (Interleaved)
+  const recentTransactions = useMemo(() => {
+    const list = [
+      ...scopedDonations.map((d) => ({
+        id: d.id,
+        kind: 'donation' as const,
+        title: d.donorName,
+        subtitle: `${d.paymentMethod} · ${d.festivalYear || d.date.slice(0, 4)}`,
+        date: d.date,
+        amount: d.amount,
+        status: d.status,
+      })),
+      ...scopedExpenses.map((e) => ({
+        id: e.id,
+        kind: 'expense' as const,
+        title: e.title,
+        subtitle: `${e.paymentMethod} · ${e.festivalYear || e.date.slice(0, 4)}${e.vendorName ? ` · ${e.vendorName}` : ''}`,
+        date: e.date,
+        amount: e.amount,
+        status: e.status,
+      })),
+    ];
+    return list.sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
+  }, [scopedDonations, scopedExpenses]);
+
+  // Pending Approvals & Clearances
+  const pendingItems = useMemo(() => {
+    const list = [
+      ...scopedExpenses
+        .filter((e) => e.status === 'Pending')
+        .map((e) => ({
+          id: `exp-${e.id}`,
+          kind: 'expense' as const,
+          title: e.title,
+          subtitle: `${e.vendorName} · ${formatDate(e.date)}`,
+          amount: e.amount,
+        })),
+      ...scopedDonations
+        .filter((d) => d.status === 'Pending')
+        .map((d) => ({
+          id: `don-${d.id}`,
+          kind: 'donation' as const,
+          title: d.donorName,
+          subtitle: `${d.receiptNo} · ${formatDate(d.date)}`,
+          amount: d.amount,
+        })),
+    ];
+    return list.slice(0, 5);
+  }, [scopedDonations, scopedExpenses]);
+
+  // Active Mandal Committee Members
+  const keyMembers = useMemo(
+    () => members.filter((m) => m.status === 'Active' || m.status === 'Honorary').slice(0, 5),
+    [members],
+  );
+
+  return (
+    <div className="space-y-6">
+      {/* Hero Banner & Ganeshotsav Countdown */}
+      <motion.div
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+        className="relative overflow-hidden rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-900"
+      >
+        <SafeImage
+          src={ASSETS.heroMandap}
+          alt="Ganpati Bappa on festive mandap sinhasan"
+          className="absolute inset-0 w-full h-full object-cover object-[center_22%]"
+          fallbackTitle={settings.mandalName}
+        />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#2A1105]/86 via-[#2A1105]/45 to-[#2A1105]/20" />
+
+        <svg
+          viewBox="0 0 180 180"
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-10 -top-10 w-56 h-56 text-amber-300/12 hidden md:block"
+          fill="none"
+        >
+          <circle cx="90" cy="90" r="78" stroke="currentColor" strokeWidth="1" strokeDasharray="4 6" />
+          <circle cx="90" cy="90" r="56" stroke="currentColor" strokeWidth="1" />
+          <path
+            d="M90 14L104 60L150 44L120 82L166 90L120 98L150 136L104 120L90 166L76 120L30 136L60 98L14 90L60 82L30 44L76 60Z"
+            stroke="currentColor"
+            strokeWidth="0.9"
+          />
+        </svg>
+
+        <div className="relative z-10 p-4 sm:p-6 lg:p-8 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5 lg:gap-6">
+          <div className="max-w-2xl min-w-0">
+            <p className="text-xs font-medium text-amber-300 tracking-wide truncate">
+              {settings.festivalName} · Reg. {settings.registrationNumber}
+            </p>
+            <h1 className="text-xl sm:text-3xl font-bold text-white mt-1.5 leading-tight break-words">
+              {settings.mandalName}
+            </h1>
+            <p className="text-xs sm:text-sm text-stone-200 mt-2 max-w-xl leading-relaxed">
+              {t('heroDesc')}
+            </p>
+
+            {/* Quick Actions */}
+            <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 mt-4 sm:mt-5">
+              <Button variant="primary" size="sm" onClick={() => onQuickAction('donation')}>
+                <Plus className="w-3.5 h-3.5" />
+                {t('quickRecordDonation')}
+              </Button>
+              <Button variant="gold" size="sm" onClick={() => onQuickAction('expense')}>
+                <Plus className="w-3.5 h-3.5" />
+                {t('quickAddExpense')}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="bg-white/10 text-white border-white/25 hover:bg-white/20 dark:bg-white/10 dark:text-white dark:border-white/25 dark:hover:bg-white/20"
+                onClick={() => onQuickAction('member')}
+              >
+                {t('quickAddMember')}
+              </Button>
+            </div>
+          </div>
+
+          {/* Ganeshotsav Countdown Widget */}
+          <div className="bg-stone-950/70 backdrop-blur-sm border border-amber-400/25 rounded-xl p-3.5 sm:p-5 w-full lg:w-auto lg:min-w-[280px] shrink-0">
+            <div className="flex items-center justify-between gap-2 text-[11px] sm:text-xs text-amber-300 font-medium">
+              <span className="truncate">
+                {settings.festivalName} {t('countdownLabel')}
+              </span>
+              <span className="font-mono tabular-nums shrink-0">{formatDate(settings.festivalStartDate)}</span>
+            </div>
+            {countdown.started ? (
+              <p className="text-base sm:text-lg font-semibold text-white mt-3">{t('festivalUnderway')}</p>
+            ) : (
+              <div className="grid grid-cols-4 gap-1.5 sm:gap-2.5 mt-3 text-center">
+                {[
+                  { label: t('days'), value: countdown.days },
+                  { label: t('hours'), value: countdown.hours },
+                  { label: t('mins'), value: countdown.minutes },
+                  { label: t('secs'), value: countdown.seconds },
+                ].map((unit) => (
+                  <div
+                    key={unit.label}
+                    className="rounded-lg bg-white/10 border border-white/10 px-1.5 sm:px-2 py-2 sm:py-2.5 min-w-0"
+                  >
+                    <div className="font-mono tabular-nums text-lg sm:text-2xl font-bold text-white leading-none">
+                      {String(unit.value).padStart(2, '0')}
+                    </div>
+                    <div className="text-[10px] sm:text-[11px] text-stone-300 mt-1 truncate">
+                      {unit.label}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </motion.div>
+
+      {/* Dynamic Year & Payment Filter Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2 text-xs font-medium text-stone-600 dark:text-stone-400">
+          <Calendar className="w-3.5 h-3.5 text-saffron-600 dark:text-amber-400" />
+          <span>{t('festivalYearLabel')}</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+          <Select
+            aria-label="Filter by Year"
+            value={selectedYear}
+            onChange={(e) => setSelectedYear(e.target.value)}
+            className="w-36 h-9 text-xs font-mono"
+          >
+            <option value="All">{t('allYearsFilter')}</option>
+            {availableYears.map((yr) => (
+              <option key={yr} value={yr}>
+                {yr}
+              </option>
+            ))}
+          </Select>
+          <Select
+            aria-label="Filter by Payment Method"
+            value={paymentFilter}
+            onChange={(e) => setPaymentFilter(e.target.value as 'All' | PaymentMethod)}
+            className="w-40 h-9 text-xs"
+          >
+            <option value="All">All Payments</option>
+            {PAYMENT_METHOD_OPTIONS.map((pm) => (
+              <option key={pm} value={pm}>
+                {pm}
+              </option>
+            ))}
+          </Select>
+        </div>
+      </div>
+
+      {/* 4 Primary Interactive KPI Cards (2-col on mobile, 4-col on wide desktop) */}
+      <motion.div
+        variants={cardContainerVariants}
+        initial="hidden"
+        animate="show"
+        className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4"
+      >
+        <motion.div variants={cardItemVariants}>
+          <Card
+            interactive
+            role="button"
+            tabIndex={0}
+            onClick={() => onNavigate('members')}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onNavigate('members');
+              }
+            }}
+            className="cursor-pointer h-full"
+          >
+            <CardContent className="p-3.5 sm:p-5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] sm:text-xs font-medium text-stone-500 dark:text-stone-400 truncate">
+                  {t('kpiMembers')}
+                </span>
+                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-orange-50 dark:bg-orange-500/15 text-saffron-600 dark:text-saffron-400 flex items-center justify-center shrink-0">
+                  <Users className="w-4 h-4" />
+                </div>
+              </div>
+              <div className="font-mono tabular-nums text-lg sm:text-2xl font-bold text-stone-900 dark:text-stone-50 mt-2 truncate">
+                <AnimatedCounter value={metrics.totalMembers} format={formatNumber} />
+              </div>
+              <p className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1.5 truncate">
+                {metrics.activeMembers} {t('kpiActiveHonorary')}
+              </p>
+            </CardContent>
+          </Card>
+        </motion.div>
+
+        <motion.div variants={cardItemVariants}>
+          <Card
+            interactive
+            role="button"
+            tabIndex={0}
+            onClick={() => onNavigate('donations')}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onNavigate('donations');
+              }
+            }}
+            className="cursor-pointer h-full"
+          >
+            <CardContent className="p-3.5 sm:p-5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] sm:text-xs font-medium text-stone-500 dark:text-stone-400 truncate">
+                  {t('kpiDonations')}
+                </span>
+                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <IndianRupee className="w-4 h-4" />
+                </div>
+              </div>
+              <div className="font-mono tabular-nums text-lg sm:text-2xl font-bold text-emerald-700 dark:text-emerald-400 mt-2 truncate">
+                <AnimatedCounter value={metrics.completedDonations} format={formatINR} />
+              </div>
+              <p className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1.5 tabular-nums truncate">
+                {formatINR(metrics.pendingDonations)} {t('kpiPendingClearance')}
+              </p>
+            </CardContent>
+          </Card>
+        </motion.div>
+
+        <motion.div variants={cardItemVariants}>
+          <Card
+            interactive
+            role="button"
+            tabIndex={0}
+            onClick={() => onNavigate('expenses')}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onNavigate('expenses');
+              }
+            }}
+            className="cursor-pointer h-full"
+          >
+            <CardContent className="p-3.5 sm:p-5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] sm:text-xs font-medium text-stone-500 dark:text-stone-400 truncate">
+                  {t('kpiExpenses')}
+                </span>
+                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-red-50 dark:bg-red-500/15 text-vermilion-600 dark:text-red-400 flex items-center justify-center shrink-0">
+                  <Receipt className="w-4 h-4" />
+                </div>
+              </div>
+              <div className="font-mono tabular-nums text-lg sm:text-2xl font-bold text-vermilion-600 dark:text-red-400 mt-2 truncate">
+                <AnimatedCounter value={metrics.approvedExpenses} format={formatINR} />
+              </div>
+              <p className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1.5 tabular-nums truncate">
+                {metrics.pendingExpenseCount} {t('kpiPendingApproval')}
+              </p>
+            </CardContent>
+          </Card>
+        </motion.div>
+
+        <motion.div variants={cardItemVariants}>
+          <Card
+            interactive
+            role="button"
+            tabIndex={0}
+            onClick={() => onNavigate('reports')}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onNavigate('reports');
+              }
+            }}
+            className="cursor-pointer h-full"
+          >
+            <CardContent className="p-3.5 sm:p-5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] sm:text-xs font-medium text-stone-500 dark:text-stone-400 truncate">
+                  {t('kpiBalance')}
+                </span>
+                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-amber-50 dark:bg-amber-500/15 text-marigold-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <Wallet className="w-4 h-4" />
+                </div>
+              </div>
+              <div className="font-mono tabular-nums text-lg sm:text-2xl font-bold text-stone-900 dark:text-stone-50 mt-2 truncate">
+                <AnimatedCounter value={metrics.availableBalance} format={formatINR} />
+              </div>
+              <div className="mt-2">
+                <div className="flex items-center justify-between text-[10px] sm:text-[11px] text-stone-500 dark:text-stone-400 tabular-nums mb-1 gap-1">
+                  <span className="truncate">{t('kpiAnnualBudgetUsed')}</span>
+                  <span className="shrink-0">{metrics.budgetUsedPct}%</span>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-stone-100 dark:bg-stone-800 overflow-hidden">
+                  <motion.div
+                    initial={{ width: 0 }}
+                    animate={{ width: `${metrics.budgetUsedPct}%` }}
+                    transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+                    className="h-full rounded-full bg-gradient-to-r from-saffron-600 to-marigold-500 dark:from-saffron-500 dark:to-amber-400"
+                  />
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </motion.div>
+      </motion.div>
+
+      {/* Single Overview Graph */}
+      <Card>
+        <CardHeader className="px-4 sm:px-5">
+          <div className="min-w-0">
+            <CardTitle>{t('chartDonationsVsExpenses')}</CardTitle>
+            <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+              {t('chartCashflowSub')}
+            </p>
+          </div>
+          <Button variant="ghost" size="sm" onClick={() => onNavigate('reports')}>
+            {t('fullReports')}
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Button>
+        </CardHeader>
+        <CardContent className="p-3 sm:p-5">
+          <div className="h-[230px] sm:h-[290px] w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={monthlyData} margin={{ top: 8, right: 6, left: -12, bottom: 0 }}>
+                <CartesianGrid
+                  strokeDasharray="3 3"
+                  stroke="currentColor"
+                  className="text-stone-200 dark:text-stone-800"
+                />
+                <XAxis dataKey="month" tick={{ fontSize: 12 }} stroke="#78716C" />
+                <YAxis
+                  tick={{ fontSize: 12 }}
+                  stroke="#78716C"
+                  tickFormatter={(v) => `₹${Math.round(Number(v) / 1000)}k`}
+                />
+                <Tooltip
+                  formatter={(value: unknown) => formatINR(Number(value))}
+                  contentStyle={{
+                    borderRadius: '10px',
+                    border: '1px solid var(--border)',
+                    backgroundColor: 'var(--card)',
+                    color: 'var(--card-foreground)',
+                    fontSize: '12px',
+                  }}
+                />
+                <Bar
+                  dataKey="donations"
+                  name={t('navDonations')}
+                  fill="#EA580C"
+                  radius={[5, 5, 0, 0]}
+                  isAnimationActive
+                  animationDuration={550}
+                />
+                <Bar
+                  dataKey="expenses"
+                  name={t('navExpenses')}
+                  fill="#D97706"
+                  radius={[5, 5, 0, 0]}
+                  isAnimationActive
+                  animationDuration={550}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Bottom 3-Column Mandal Summary Feed */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Recent Transactions */}
+        <Card>
+          <CardHeader>
+            <CardTitle>{t('recentTransactions')}</CardTitle>
+            <Button variant="ghost" size="sm" onClick={() => onNavigate('donations')}>
+              {t('ledger')}
+            </Button>
+          </CardHeader>
+          <CardContent className="p-0">
+            <div className="divide-y divide-stone-200/80 dark:divide-stone-800">
+              {recentTransactions.map((tx, idx) => (
+                <motion.button
+                  key={tx.id}
+                  type="button"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.2, delay: idx * 0.03 }}
+                  onClick={() => onNavigate(tx.kind === 'donation' ? 'donations' : 'expenses')}
+                  className="w-full text-left flex items-center justify-between gap-3 px-5 py-3.5 hover:bg-stone-50/90 dark:hover:bg-stone-900/50 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
+                        tx.kind === 'donation'
+                          ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                          : 'bg-red-50 dark:bg-red-500/15 text-vermilion-600 dark:text-red-400'
+                      }`}
+                    >
+                      {tx.kind === 'donation' ? (
+                        <ArrowDownLeft className="w-4 h-4" />
+                      ) : (
+                        <ArrowUpRight className="w-4 h-4" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-stone-900 dark:text-stone-100 truncate">
+                        {tx.title}
+                      </p>
+                      <p className="text-xs text-stone-500 dark:text-stone-400 truncate mt-0.5">
+                        {tx.subtitle} · {formatDate(tx.date)}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div
+                      className={`font-mono tabular-nums text-sm font-semibold ${
+                        tx.kind === 'donation'
+                          ? 'text-emerald-700 dark:text-emerald-400'
+                          : 'text-vermilion-600 dark:text-red-400'
+                      }`}
+                    >
+                      {tx.kind === 'donation' ? '+' : '-'}
+                      {formatINR(tx.amount)}
+                    </div>
+                    <div className="mt-0.5 flex justify-end">
+                      <StatusLabel status={tx.status} />
+                    </div>
+                  </div>
+                </motion.button>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Pending Approvals & Clearances */}
+        <Card>
+          <CardHeader>
+            <CardTitle>{t('pendingApprovalsTitle')}</CardTitle>
+            <Button variant="ghost" size="sm" onClick={() => onNavigate('expenses')}>
+              {t('navExpenses')}
+            </Button>
+          </CardHeader>
+          <CardContent className="p-0">
+            <div className="divide-y divide-stone-200/80 dark:divide-stone-800">
+              {pendingItems.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onNavigate(item.kind === 'expense' ? 'expenses' : 'donations')}
+                  className="w-full text-left px-5 py-3.5 hover:bg-stone-50/90 dark:hover:bg-stone-900/50 transition-colors flex items-center justify-between gap-3 cursor-pointer"
+                >
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <div className="w-7 h-7 rounded-lg bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0 mt-0.5">
+                      <Clock className="w-3.5 h-3.5" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-stone-900 dark:text-stone-100 truncate">
+                        {item.title}
+                      </p>
+                      <p className="text-xs text-stone-500 dark:text-stone-400 truncate mt-0.5">
+                        {item.subtitle}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="font-mono tabular-nums text-xs font-semibold text-amber-700 dark:text-amber-400 shrink-0">
+                    {formatINR(item.amount)}
+                  </span>
+                </button>
+              ))}
+              {pendingItems.length === 0 && (
+                <div className="px-5 py-8 text-center text-xs text-stone-500 dark:text-stone-400">
+                  <CheckCircle2 className="w-5 h-5 mx-auto mb-2 text-emerald-600 dark:text-emerald-400 opacity-80" />
+                  {t('noPendingApprovals')}
+                </div>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Mandal Committee Members */}
+        <Card>
+          <CardHeader>
+            <CardTitle>{t('committeeMembersTitle')}</CardTitle>
+            <Button variant="ghost" size="sm" onClick={() => onNavigate('members')}>
+              {t('allMembers')}
+            </Button>
+          </CardHeader>
+          <CardContent className="p-0">
+            <div className="divide-y divide-stone-200/80 dark:divide-stone-800">
+              {keyMembers.map((member) => (
+                <button
+                  key={member.id}
+                  type="button"
+                  onClick={() => onNavigate('members')}
+                  className="w-full text-left px-5 py-3.5 hover:bg-stone-50/90 dark:hover:bg-stone-900/50 transition-colors flex items-center justify-between gap-3 cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-stone-900 dark:text-stone-100 truncate">
+                      {member.name}
+                    </p>
+                    <p className="text-xs text-stone-500 dark:text-stone-400 truncate mt-0.5">
+                      {member.designation} · {member.role}
+                    </p>
+                  </div>
+                  <span className="font-mono tabular-nums text-xs text-saffron-700 dark:text-amber-400 shrink-0">
+                    {member.memberCode}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}

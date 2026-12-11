@@ -1,0 +1,254 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Bricolage Grotesque", "Noto Sans Devanagari", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", "Noto Sans Devanagari", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-saffron-50: #fff4e6;
+  --color-saffron-100: #ffe4c4;
+  --color-saffron-200: #fcc992;
+  --color-saffron-300: #fba858;
+  --color-saffron-400: #fb8524;
+  --color-saffron-500: #f97316;
+  --color-saffron-600: #ea580c;
+  --color-saffron-700: #c2410c;
+
+  --color-vermilion-600: #dc2626;
+  --color-vermilion-700: #b91c1c;
+
+  --color-marigold-500: #f59e0b;
+  --color-marigold-600: #d97706;
+}
+
+:root {
+  --background: #fbe6cc;
+  --foreground: #2b1608;
+  --card: #fff6ea;
+  --card-foreground: #2b1608;
+  --muted: #f5d8b5;
+  --muted-foreground: #6e4222;
+  --border: #eab982;
+  --primary: #ea580c;
+  --primary-foreground: #ffffff;
+  --accent-gold: #f59e0b;
+  --destructive: #dc2626;
+}
+
+:root:not(.dark) .bg-white {
+  background-color: #fff6ea !important;
+}
+
+:root:not(.dark) .bg-white\/95 {
+  background-color: rgb(255 244 230 / 0.96) !important;
+}
+
+:root:not(.dark) .bg-stone-50 {
+  background-color: #f8e2c5 !important;
+}
+
+:root:not(.dark) .bg-stone-100 {
+  background-color: #f3d4ae !important;
+}
+
+:root:not(.dark) .border-stone-200,
+:root:not(.dark) .border-stone-200\/90,
+:root:not(.dark) .border-stone-200\/80 {
+  border-color: #ecc08c !important;
+}
+
+.dark {
+  --background: #140e0a;
+  --foreground: #fff7ed;
+  --card: #1f1610;
+  --card-foreground: #fff7ed;
+  --muted: #2c1e14;
+  --muted-foreground: #d6b599;
+  --border: #3d291b;
+  --primary: #ff7a1a;
+  --primary-foreground: #ffffff;
+  --accent-gold: #f59e0b;
+  --destructive: #ef4444;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--background);
+    color: var(--foreground);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    scroll-behavior: smooth;
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    background-color: var(--background);
+    background-image: radial-gradient(
+      ellipse at top left,
+      rgba(255, 138, 36, 0.22),
+      transparent 55%
+    );
+    color: var(--foreground);
+    overflow-x: clip;
+    min-height: 100dvh;
+    transition: background-color 220ms ease, color 180ms ease;
+  }
+
+  .dark body {
+    background-image: radial-gradient(
+      ellipse at top left,
+      rgba(234, 88, 12, 0.14),
+      transparent 52%
+    );
+  }
+
+  .dark html,
+  .dark body {
+    letter-spacing: 0.008em;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  button,
+  a,
+  select,
+  input,
+  textarea {
+    outline-color: var(--primary);
+    touch-action: manipulation;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Subtle festive toran top hairline accent */
+.festive-hairline {
+  background: linear-gradient(90deg, #ea580c 0%, #f59e0b 50%, #dc2626 100%);
+}
+
+@keyframes skeleton-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.skeleton-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.skeleton-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.35) 50%,
+    transparent 100%
+  );
+  animation: skeleton-shimmer 1.5s ease-in-out infinite;
+}
+
+.dark .skeleton-shimmer::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.07) 50%,
+    transparent 100%
+  );
+}
+
+@keyframes bappa-float {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes bappa-pulse-ring {
+  0% {
+    transform: scale(1);
+    opacity: 0.5;
+  }
+  70% {
+    transform: scale(1.24);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.24);
+    opacity: 0;
+  }
+}
+
+.animate-bappa-float {
+  animation: bappa-float 3.4s ease-in-out infinite;
+}
+
+.animate-bappa-pulse {
+  animation: bappa-pulse-ring 2.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #printable-receipt,
+  #printable-receipt * {
+    visibility: visible;
+  }
+  #printable-receipt {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    padding: 24px;
+    background: #ffffff !important;
+    color: #1c1917 !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+}

@@ -1,0 +1,2060 @@
+import 'dotenv/config';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { z } from 'zod';
+import {
+  getPermissionsForRole,
+  hashPassword,
+  isSafeMediaUrl,
+  maskAddress,
+  maskEmail,
+  maskPhone,
+  revokeToken,
+  signToken,
+  verifyPassword,
+  verifyPlainPasscodeTimingSafe,
+  verifyToken,
+} from './server/auth.ts';
+import {
+  clearOtpChallenge,
+  createOtpChallenge,
+  formatIndianE164,
+  isSmsOtpConfigured,
+  normalizeIndianPhone10,
+  sendSmsOtp,
+  verifyOtpChallenge,
+} from './server/otp.ts';
+import {
+  appendAuditLog,
+  generateNextMemberCode,
+  generateNextReceiptNo,
+  initDatabaseStorage,
+  loadDatabase,
+  nextId,
+  saveDatabase,
+  stripPasswordHash,
+  type StoredUser,
+} from './server/store.ts';
+import {
+  buildPoliteFallbackReply,
+  extractDocumentWithBappa,
+  isGeminiConfigured,
+  normalizeHistoryItems,
+  runBappaAgentTurn,
+} from './server/gemini.ts';
+import {
+  prepareCreateActionPlan,
+  prepareDeleteActionPlan,
+  prepareUpdateActionPlan,
+  searchDonationsInDb,
+  searchEventsTool,
+  searchExpensesInDb,
+} from './server/aiCrudEngine.ts';
+import { createAiAndYearRouter } from './server/aiRoutes.ts';
+import { computeYearLedgers, ensureFestivalYearExists } from './server/yearLedger.ts';
+import type { RolePermissions, UserRole } from './src/types/mandal.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+interface AuthedRequest extends Request {
+  authUser?: StoredUser;
+  authToken?: string;
+}
+
+const ROLES = ['Super Admin', 'Treasurer', 'Secretary', 'Committee Member', 'Viewer'] as const;
+const PAYMENT_METHODS = ['Cash', 'UPI', 'Bank Transfer', 'Cheque', 'Other'] as const;
+
+const DIGIT_RE = /\d/;
+const LETTER_RE = /[A-Za-z\u0900-\u097F]/;
+
+const strictRequiredName = (label: string, max = 100) =>
+  z
+    .string()
+    .trim()
+    .min(2, `${label} must be at least 2 characters`)
+    .max(max)
+    .refine((v) => !DIGIT_RE.test(v), { message: `${label} cannot contain numbers` });
+
+const strictOptionalName = (label: string, max = 120) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .optional()
+    .default('')
+    .refine((v) => !v || !DIGIT_RE.test(v), { message: `${label} cannot contain numbers` });
+
+function isValidIndianMobile(v: string): boolean {
+  const digits = v.replace(/\D/g, '');
+  const ten =
+    digits.length === 12 && digits.startsWith('91')
+      ? digits.slice(2)
+      : digits.length === 11 && digits.startsWith('0')
+        ? digits.slice(1)
+        : digits;
+  return /^[6-9]\d{9}$/.test(ten);
+}
+
+const strictRequiredPhone = z
+  .string()
+  .trim()
+  .min(10, 'Enter a valid 10-digit Indian mobile number')
+  .max(20)
+  .refine((v) => !LETTER_RE.test(v), { message: 'Mobile number cannot contain letters' })
+  .refine((v) => /^[0-9+\-\s]+$/.test(v), { message: 'Mobile number must contain digits only' })
+  .refine((v) => isValidIndianMobile(v), {
+    message: 'Enter a valid 10-digit Indian mobile number starting with 6, 7, 8, or 9',
+  });
+
+const strictOptionalPhone = z
+  .string()
+  .trim()
+  .max(20)
+  .optional()
+  .default('')
+  .refine((v) => !v || !LETTER_RE.test(v), { message: 'Mobile number cannot contain letters' })
+  .refine((v) => !v || /^[0-9+\-\s]+$/.test(v), { message: 'Mobile number must contain digits only' })
+  .refine((v) => !v || isValidIndianMobile(v), {
+    message: 'Enter a valid 10-digit Indian mobile number starting with 6, 7, 8, or 9',
+  });
+
+const safeUrlSchema = z
+  .string()
+  .max(4_500_000)
+  .optional()
+  .refine((val) => isSafeMediaUrl(val), { message: 'Unsupported or unsafe media URL' });
+
+const bootstrapSchema = z.object({
+  name: strictRequiredName('Full name', 80),
+  email: z.string().trim().email().max(120),
+  phone: strictOptionalPhone,
+  password: z.string().min(8).max(128),
+  designation: strictOptionalName('Designation', 80),
+});
+
+const sendResetOtpSchema = z.object({
+  phone: strictRequiredPhone,
+  email: z.string().trim().email().max(120).optional().or(z.literal('')),
+});
+
+const resetPasswordWithOtpSchema = z.object({
+  phone: strictRequiredPhone,
+  email: z.string().trim().email().max(120).optional().or(z.literal('')),
+  otp: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, 'Enter a valid 6-digit OTP code'),
+  newPassword: z.string().min(8, 'New password must be at least 8 characters').max(128),
+});
+
+const loginSchema = z.object({
+  email: z.string().trim().min(3).max(120),
+  password: z.string().min(1).max(128),
+});
+
+const settingsSchema = z.object({
+  mandalName: z.string().trim().min(2).max(120),
+  tagline: z.string().trim().min(2).max(160),
+  registrationNumber: z.string().trim().max(80),
+  address: z.string().trim().min(3).max(240),
+  contactPhone: strictRequiredPhone,
+  contactEmail: z.string().trim().email().max(120),
+  festivalName: z.string().trim().min(2).max(80),
+  festivalStartDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  festivalEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  annualBudget: z.number().finite().min(0).max(1_000_000_000),
+  upiId: z.string().trim().max(100),
+});
+
+const memberSchema = z.object({
+  name: strictRequiredName('Member name', 100),
+  phone: strictOptionalPhone,
+  email: z.string().trim().email().max(120).optional().or(z.literal('')).default(''),
+  address: z.string().trim().max(240).optional().default(''),
+  role: strictOptionalName('Role', 60).transform((v) => v || 'Member'),
+  designation: z.string().trim().max(120).optional().default(''),
+  joiningDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional()
+    .default(() => new Date().toISOString().slice(0, 10)),
+  status: z.enum(['Active', 'Inactive', 'Honorary']).optional().default('Active'),
+  photoUrl: safeUrlSchema,
+  bloodGroup: z.string().trim().max(10).optional(),
+  notes: z.string().trim().max(500).optional(),
+});
+
+const donationSchema = z.object({
+  donorName: strictRequiredName('Donor name', 120),
+  donorPhone: strictOptionalPhone,
+  donorEmail: z.string().trim().email().max(120).optional().or(z.literal('')),
+  donorAddress: z.string().trim().max(240).optional(),
+  memberId: z.string().trim().max(60).optional(),
+  receiptNo: z.string().trim().max(60).optional(),
+  festivalYear: z.number().int().min(1980).max(2100).optional(),
+  amount: z.number().finite().positive().max(100_000_000),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  paymentMethod: z.enum(PAYMENT_METHODS).optional().default('Cash'),
+  category: z.string().trim().max(80).optional().default('Mandal General Fund'),
+  purpose: z.string().trim().max(200).optional().default('Ganeshotsav Seva'),
+  status: z.enum(['Completed', 'Pending']).optional().default('Completed'),
+  notes: z.string().trim().max(400).optional(),
+});
+
+const expenseSchema = z.object({
+  title: z.string().trim().min(2).max(140),
+  festivalYear: z.number().int().min(1980).max(2100).optional(),
+  quantity: z.number().finite().positive().max(100_000).optional(),
+  unitPrice: z.number().finite().nonnegative().max(100_000_000).optional(),
+  amount: z.number().finite().positive().max(100_000_000),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  category: z.string().trim().max(80).optional().default('General'),
+  description: z.string().trim().max(600).optional().default(''),
+  vendorName: strictOptionalName('Paid to / Vendor', 120),
+  vendorPhone: strictOptionalPhone.optional(),
+  paymentMethod: z.enum(PAYMENT_METHODS).optional().default('Cash'),
+  billUrl: safeUrlSchema,
+  billName: z.string().trim().max(140).optional(),
+});
+
+const expenseReviewSchema = z.object({
+  status: z.enum(['Approved', 'Rejected']),
+  rejectionReason: z.string().trim().max(300).optional(),
+});
+
+const eventSchema = z.object({
+  name: z.string().trim().min(2).max(140),
+  type: z.enum(['Aarti', 'Cultural', 'Competition', 'Prasad & Annadan', 'Procession', 'Meeting']),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  startTime: z.string().regex(/^\d{2}:\d{2}$/),
+  endTime: z.string().regex(/^\d{2}:\d{2}$/),
+  venue: z.string().trim().min(2).max(140),
+  description: z.string().trim().min(2).max(600),
+  budget: z.number().finite().min(0).max(100_000_000),
+  actualSpend: z.number().finite().min(0).max(100_000_000),
+  expectedAttendance: z.number().int().min(0).max(1_000_000),
+  actualAttendance: z.number().int().min(0).max(1_000_000),
+  coordinator: z.string().trim().min(2).max(100),
+  status: z.enum(['Upcoming', 'Ongoing', 'Completed', 'Cancelled']),
+  isDailyAarti: z.boolean().optional(),
+});
+
+const inventorySchema = z.object({
+  name: z.string().trim().min(2).max(140),
+  category: z.string().trim().min(2).max(80),
+  quantity: z.number().int().min(0).max(1_000_000),
+  unit: z.string().trim().min(1).max(30),
+  minStock: z.number().int().min(0).max(1_000_000),
+  ownership: z.enum(['Owned', 'Rented', 'Borrowed']),
+  vendorOrOwner: z.string().trim().max(120).optional(),
+  purchaseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  cost: z.number().finite().min(0).max(100_000_000),
+  condition: z.enum(['Excellent', 'Good', 'Needs Repair', 'Damaged']),
+  location: z.string().trim().min(2).max(140),
+  notes: z.string().trim().max(400).optional(),
+});
+
+const inventoryAdjustSchema = z.object({
+  quantityDelta: z.number().int().min(-100_000).max(100_000),
+  action: z.string().trim().min(2).max(80),
+  note: z.string().trim().min(2).max(300),
+});
+
+const taskSchema = z.object({
+  title: z.string().trim().min(2).max(160),
+  description: z.string().trim().min(2).max(600),
+  deadline: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  priority: z.enum(['Urgent', 'High', 'Medium', 'Low']),
+  status: z.enum(['Pending', 'In Progress', 'Completed']),
+  assigneeIds: z.array(z.string().trim().min(1)).max(20),
+  category: z.string().trim().min(2).max(80),
+  notes: z.string().trim().max(400).optional(),
+});
+
+const taskUpdateSchema = z.object({
+  note: z.string().trim().min(2).max(400),
+});
+
+const visitorSchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  dailyCount: z.number().int().min(0).max(1_000_000),
+  vipName: z.string().trim().max(120).optional(),
+  vipDesignation: z.string().trim().max(120).optional(),
+  vipArrivalTime: z.string().trim().max(20).optional(),
+  escortMember: z.string().trim().max(100).optional(),
+  specialArrangements: z.string().trim().max(400).optional(),
+  prasadDistributed: z.number().int().min(0).max(1_000_000),
+  notes: z.string().trim().max(400).optional(),
+});
+
+const volunteerSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  phone: z.string().trim().min(6).max(30),
+  email: z.string().trim().email().max(120).optional().or(z.literal('')),
+  ageGroup: z.string().trim().min(2).max(30),
+  skills: z.string().trim().min(2).max(160),
+  availability: z.string().trim().min(2).max(100),
+  assignedDuty: z.string().trim().min(2).max(140),
+  status: z.enum(['Active', 'On Duty', 'Completed']),
+  joinedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+});
+
+const gallerySchema = z.object({
+  title: z.string().trim().min(2).max(140),
+  mediaType: z.enum(['photo', 'video']),
+  url: z
+    .string()
+    .trim()
+    .min(1)
+    .max(4_500_000)
+    .refine((val) => isSafeMediaUrl(val), { message: 'Unsupported or unsafe media URL' }),
+  year: z.number().int().min(1980).max(2100),
+  eventName: z.string().trim().min(2).max(120),
+  description: z.string().trim().max(400),
+});
+
+const documentSchema = z.object({
+  title: z.string().trim().min(2).max(160),
+  category: z.enum([
+    'Permission / NOC',
+    'Financial Bill',
+    'Registration',
+    'Meeting Minutes',
+    'Insurance',
+    'Other',
+  ]),
+  year: z.number().int().min(1980).max(2100),
+  documentNo: z.string().trim().min(2).max(80),
+  issuedBy: z.string().trim().min(2).max(120),
+  issueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  expiryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal('')),
+  fileUrl: safeUrlSchema,
+  fileName: z.string().trim().max(140).optional(),
+  notes: z.string().trim().max(400).optional(),
+});
+
+const createUserSchema = z.object({
+  name: strictRequiredName('Full name', 100),
+  email: z.string().trim().email().max(120),
+  phone: strictOptionalPhone,
+  password: z.string().min(8).max(128),
+  role: z.enum(ROLES),
+  designation: strictRequiredName('Designation', 80),
+});
+
+const updateUserSchema = z.object({
+  name: strictRequiredName('Full name', 100).optional(),
+  phone: strictOptionalPhone.optional(),
+  role: z.enum(ROLES).optional(),
+  designation: strictRequiredName('Designation', 80).optional(),
+  active: z.boolean().optional(),
+  password: z.string().min(8).max(128).optional(),
+});
+
+const assistantChatSchema = z.object({
+  message: z.preprocess(
+    (v) => (typeof v === 'string' ? v : ''),
+    z.string().trim().max(4000),
+  ),
+  lang: z.enum(['en', 'mr']).catch('en').default('en'),
+  history: z.unknown().optional(),
+});
+
+const assistantExtractSchema = z.object({
+  fileName: z.string().trim().min(1).max(160),
+  dataUrl: z
+    .string()
+    .min(20)
+    .max(5_000_000)
+    .regex(/^data:(image\/(?:png|jpeg|webp)|application\/pdf);base64,[A-Za-z0-9+/=]+$/, {
+      message: 'Only PNG, JPEG, WebP images or PDF documents up to 3.5 MB are supported.',
+    }),
+  lang: z.enum(['en', 'mr']).default('en'),
+});
+
+function buildAssistantContextSummary(
+  db: ReturnType<typeof loadDatabase>,
+  canViewSensitivePII: boolean,
+): string {
+  const completedDonations = db.donations.filter((d) => d.status === 'Completed');
+  const pendingDonations = db.donations.filter((d) => d.status === 'Pending');
+  const totalDonations = completedDonations.reduce((sum, d) => sum + d.amount, 0);
+  const pendingDonationTotal = pendingDonations.reduce((sum, d) => sum + d.amount, 0);
+
+  const approvedExpenses = db.expenses.filter((e) => e.status === 'Approved');
+  const pendingExpenses = db.expenses.filter((e) => e.status === 'Pending');
+  const totalExpenses = approvedExpenses.reduce((sum, e) => sum + e.amount, 0);
+  const pendingExpenseTotal = pendingExpenses.reduce((sum, e) => sum + e.amount, 0);
+  const availableBalance = totalDonations - totalExpenses;
+
+  const recentDonations = db.donations.slice(0, 8).map((d) => ({
+    receiptNo: d.receiptNo,
+    donorName: d.donorName,
+    phone: canViewSensitivePII ? d.donorPhone : maskPhone(d.donorPhone),
+    amount: d.amount,
+    date: d.date,
+    method: d.paymentMethod,
+    category: d.category,
+    status: d.status,
+  }));
+
+  const recentExpenses = db.expenses.slice(0, 8).map((e) => ({
+    title: e.title,
+    vendor: e.vendorName,
+    amount: e.amount,
+    date: e.date,
+    category: e.category,
+    status: e.status,
+  }));
+
+  const summary = {
+    mandal: {
+      name: db.settings.mandalName,
+      festivalName: db.settings.festivalName,
+      festivalStartDate: db.settings.festivalStartDate,
+      festivalEndDate: db.settings.festivalEndDate,
+      annualBudget: db.settings.annualBudget,
+    },
+    financials: {
+      completedDonationsCount: completedDonations.length,
+      totalCompletedDonationsINR: totalDonations,
+      pendingDonationsCount: pendingDonations.length,
+      pendingDonationsTotalINR: pendingDonationTotal,
+      approvedExpensesCount: approvedExpenses.length,
+      totalApprovedExpensesINR: totalExpenses,
+      pendingExpensesCount: pendingExpenses.length,
+      pendingExpensesTotalINR: pendingExpenseTotal,
+      availableBalanceINR: availableBalance,
+      budgetUtilizationPct:
+        db.settings.annualBudget > 0
+          ? Math.round((totalExpenses / db.settings.annualBudget) * 100)
+          : 0,
+    },
+    counts: {
+      totalMembers: db.members.length,
+      activeMembers: db.members.filter((m) => m.status === 'Active').length,
+      documents: db.documents.length,
+      festivalYearsTracked: db.festivalYears.map((y) => y.year),
+    },
+    yearWiseOverview: computeYearLedgers(db).map((y) => ({
+      year: y.year,
+      openingBalance: y.openingBalance,
+      totalCollection: y.totalCollection,
+      cashCollection: y.cashCollection,
+      onlineCollection: y.onlineCollection,
+      totalExpenses: y.totalExpenses,
+      closingBalance: y.closingBalance,
+      donationCount: y.donationCount,
+    })),
+    recentDonations,
+    recentExpenses,
+  };
+
+  return JSON.stringify(summary);
+}
+
+function resolveAuthUser(req: AuthedRequest): StoredUser | undefined {
+  const header = req.headers.authorization;
+  if (!header || !header.startsWith('Bearer ')) return undefined;
+  const token = header.slice('Bearer '.length).trim();
+  const payload = verifyToken(token);
+  if (!payload) return undefined;
+
+  const db = loadDatabase();
+  if (payload.userId === 'env-super-admin') {
+    req.authToken = token;
+    return {
+      id: 'env-super-admin',
+      name: 'Mandal Super Admin',
+      email: 'admin@mandal.local',
+      role: 'Super Admin',
+      designation: 'Configured Administrator',
+      active: true,
+      createdAt: new Date().toISOString(),
+      passwordHash: '',
+    };
+  }
+
+  const user = db.users.find((u) => u.id === payload.userId && u.active);
+  if (!user) return undefined;
+  req.authToken = token;
+  return user;
+}
+
+function attachOptionalAuth(req: AuthedRequest, _res: Response, next: NextFunction): void {
+  req.authUser = resolveAuthUser(req);
+  next();
+}
+
+function requirePermission(permission: keyof RolePermissions) {
+  return (req: AuthedRequest, res: Response, next: NextFunction): void => {
+    const user = resolveAuthUser(req);
+    if (!user) {
+      res.status(401).json({ error: 'Please sign in to perform this action.' });
+      return;
+    }
+    const perms = getPermissionsForRole(user.role);
+    if (!perms[permission]) {
+      res.status(403).json({
+        error: `Your role (${user.role}) does not have permission for this action.`,
+      });
+      return;
+    }
+    req.authUser = user;
+    next();
+  };
+}
+
+function formatZodError(err: z.ZodError): string {
+  const first = err.issues[0];
+  if (!first) return 'Invalid input provided.';
+  return `${first.path.join('.') || 'Input'}: ${first.message}`;
+}
+
+async function startServer() {
+  await initDatabaseStorage();
+
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '16mb' }));
+
+  // --- Authentication Routes ---
+  app.get('/api/auth/status', attachOptionalAuth, (req: AuthedRequest, res) => {
+    const db = loadDatabase();
+    const hasAdmin = db.users.some((u) => u.role === 'Super Admin' && u.active);
+    const envAdminConfigured = Boolean(process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0);
+    const user = req.authUser ? stripPasswordHash(req.authUser) : null;
+    res.json({
+      hasAdmin,
+      envAdminConfigured,
+      smsOtpConfigured: isSmsOtpConfigured(),
+      authenticated: Boolean(user),
+      user,
+      permissions: getPermissionsForRole(user?.role ?? null),
+    });
+  });
+
+  app.post('/api/auth/bootstrap', (req, res) => {
+    const db = loadDatabase();
+    const envAdminConfigured = Boolean(process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0);
+    if (envAdminConfigured) {
+      res.status(403).json({
+        error: 'An administrator passcode is configured via environment variables. Please sign in directly.',
+      });
+      return;
+    }
+    if (db.users.some((u) => u.role === 'Super Admin')) {
+      res.status(409).json({
+        error: 'Super Admin account has already been claimed. Please sign in with your credentials.',
+      });
+      return;
+    }
+
+    const parsed = bootstrapSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: formatZodError(parsed.error) });
+      return;
+    }
+
+    const emailLower = parsed.data.email.toLowerCase();
+    const phone10 = normalizeIndianPhone10(parsed.data.phone);
+    const newUser: StoredUser = {
+      id: nextId('usr'),
+      name: parsed.data.name,
+      email: emailLower,
+      phone: phone10.length === 10 ? formatIndianE164(phone10) : undefined,
+      role: 'Super Admin',
+      designation: parsed.data.designation || 'Mandal Administrator',
+      active: true,
+      passwordHash: hashPassword(parsed.data.password),
+      createdAt: new Date().toISOString(),
+      lastLoginAt: new Date().toISOString(),
+    };
+    db.users.push(newUser);
+    appendAuditLog(db, {
+      actorName: newUser.name,
+      actorRole: newUser.role,
+      action: 'AUTH',
+      module: 'Security',
+      summary: `Initial Super Admin account claimed (${emailLower})`,
+    });
+    saveDatabase(db);
+
+    const token = signToken(newUser.id, newUser.role);
+    res.status(201).json({
+      token,
+      user: stripPasswordHash(newUser),
+      permissions: getPermissionsForRole(newUser.role),
+    });
+  });
+
+  // Helper to resolve an active committee account strictly matched to a registered mobile number
+  function findUserForRegisteredPhone(
+    db: ReturnType<typeof loadDatabase>,
+    phone10: string,
+    emailFilter?: string,
+  ): StoredUser | null {
+    const emailLower = emailFilter?.trim().toLowerCase() || '';
+    const candidates = db.users.filter((u) => u.active);
+    const filtered = emailLower
+      ? candidates.filter((u) => u.email.toLowerCase() === emailLower)
+      : candidates;
+
+    for (const u of filtered) {
+      // 1. Direct registered mobile number on user account
+      const userPhone10 = normalizeIndianPhone10(u.phone);
+      if (userPhone10 && userPhone10 === phone10) {
+        return u;
+      }
+      // 2. Registered mobile number on linked Mandal Member record with identical email
+      const linkedMember = db.members.find(
+        (m) => m.email && m.email.toLowerCase() === u.email.toLowerCase(),
+      );
+      if (linkedMember && normalizeIndianPhone10(linkedMember.phone) === phone10) {
+        return u;
+      }
+      // 3. Fallback for Super Admin without a separate user.phone set yet: official Mandal contact phone
+      if (
+        u.role === 'Super Admin' &&
+        !userPhone10 &&
+        normalizeIndianPhone10(db.settings.contactPhone) === phone10
+      ) {
+        return u;
+      }
+    }
+    return null;
+  }
+
+  app.post('/api/auth/forgot-password/send-otp', async (req, res) => {
+    const parsed = sendResetOtpSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: formatZodError(parsed.error) });
+      return;
+    }
+
+    const db = loadDatabase();
+    const phone10 = normalizeIndianPhone10(parsed.data.phone);
+    const user = findUserForRegisteredPhone(db, phone10, parsed.data.email || undefined);
+    if (!user) {
+      res.status(404).json({
+        error:
+          'No active account matches this registered mobile number. Please check your mobile number or ask a Super Admin to add it under Admin & Security → Users.',
+      });
+      return;
+    }
+
+    if (!isSmsOtpConfigured()) {
+      res.status(503).json({
+        error:
+          'SMS OTP service is not configured yet. Add TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_FROM_NUMBER (or FAST2SMS_API_KEY) in Secrets to send live SMS OTPs.',
+        smsNotConfigured: true,
+      });
+      return;
+    }
+
+    const challenge = createOtpChallenge(user.id, phone10);
+    if (!challenge.ok) {
+      res.status(429).json({
+        error: challenge.error,
+        retryAfterSeconds: challenge.retryAfterSeconds,
+      });
+      return;
+    }
+
+    try {
+      await sendSmsOtp(phone10, challenge.otp, db.settings.mandalName || 'Mangalmurti Mandal');
+    } catch (err) {
+      clearOtpChallenge(user.id);
+      res.status(502).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Unable to send SMS OTP right now. Please try again shortly.',
+      });
+      return;
+    }
+
+    appendAuditLog(db, {
+      actorName: user.name,
+      actorRole: user.role,
+      action: 'AUTH',
+      module: 'Security',
+      summary: `Password reset OTP sent via SMS to ${maskPhone(phone10)}`,
+    });
+    saveDatabase(db);
+
+    res.json({
+      ok: true,
+      maskedPhone: maskPhone(phone10),
+      expiresInSeconds: challenge.expiresInSeconds,
+      resendCooldownSeconds: challenge.resendCooldownSeconds,
+    });
+  });
+
+  app.post('/api/auth/forgot-password/reset', (req, res) => {
+    const parsed = resetPasswordWithOtpSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: formatZodError(parsed.error) });
+      return;
+    }
+
+    const db = loadDatabase();
+    const phone10 = normalizeIndianPhone10(parsed.data.phone);
+    const user = findUserForRegisteredPhone(db, phone10, parsed.data.email || undefined);
+    if (!user) {
+      res.status(400).json({
+        error: 'Invalid mobile number or OTP verification failed.',
+      });
+      return;
+    }
+
+    const check = verifyOtpChallenge(user.id, phone10, parsed.data.otp);
+    if (!check.ok) {
+      res.status(400).json({ error: check.error });
+      return;
+    }
+
+    user.passwordHash = hashPassword(parsed.data.newPassword);
+    if (!user.phone) {
+      user.phone = formatIndianE164(phone10);
+    }
+    appendAuditLog(db, {
+      actorName: user.name,
+      actorRole: user.role,
+      action: 'AUTH',
+      module: 'Security',
+      summary: `Password reset verified via mobile OTP (${maskPhone(phone10)})`,
+    });
+    saveDatabase(db);
+
+    res.json({
+      ok: true,
+      email: user.email,
+      message: 'Password reset successfully. Please sign in with your new password.',
+    });
+  });
+
+  app.post('/api/auth/login', (req, res) => {
+    const parsed = loginSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: formatZodError(parsed.error) });
+      return;
+    }
+
+    const db = loadDatabase();
+    const envPasscode = process.env.ADMIN_PASSCODE?.trim();
+    const emailInput = parsed.data.email.toLowerCase();
+
+    // Optional server-side env passcode override
+    if (envPasscode && verifyPlainPasscodeTimingSafe(parsed.data.password, envPasscode)) {
+      const envUser: StoredUser = {
+        id: 'env-super-admin',
+        name: 'Mandal Super Admin',
+        email: emailInput.includes('@') ? emailInput : 'admin@mandal.local',
+        role: 'Super Admin',
+        designation: 'Configured Administrator',
+        active: true,
+        passwordHash: '',
+        createdAt: new Date().toISOString(),
+        lastLoginAt: new Date().toISOString(),
+      };
+      appendAuditLog(db, {
+        actorName: envUser.name,
+        actorRole: 'Super Admin',
+        action: 'AUTH',
+        module: 'Security',
+        summary: 'Signed in using configured server admin passcode',
+      });
+      saveDatabase(db);
+      const token = signToken(envUser.id, 'Super Admin');
+      res.json({
+        token,
+        user: stripPasswordHash(envUser),
+        permissions: getPermissionsForRole('Super Admin'),
+      });
+      return;
+    }
+
+    const user = db.users.find((u) => u.email.toLowerCase() === emailInput);
+    if (!user || !user.active || !verifyPassword(parsed.data.password, user.passwordHash)) {
+      res.status(401).json({ error: 'Invalid email or password.' });
+      return;
+    }
+
+    user.lastLoginAt = new Date().toISOString();
+    appendAuditLog(db, {
+      actorName: user.name,
+      actorRole: user.role,
+      action: 'AUTH',
+      module: 'Security',
+      summary: `${user.name} (${user.role}) signed in`,
+    });
+    saveDatabase(db);
+
+    const token = signToken(user.id, user.role);
+    res.json({
+      token,
+      user: stripPasswordHash(user),
+      permissions: getPermissionsForRole(user.role),
+    });
+  });
+
+  app.post('/api/auth/logout', attachOptionalAuth, (req: AuthedRequest, res) => {
+    if (req.authToken) {
+      revokeToken(req.authToken);
+    }
+    if (req.authUser) {
+      const db = loadDatabase();
+      appendAuditLog(db, {
+        actorName: req.authUser.name,
+        actorRole: req.authUser.role,
+        action: 'AUTH',
+        module: 'Security',
+        summary: `${req.authUser.name} signed out`,
+      });
+      saveDatabase(db);
+    }
+    res.json({ ok: true });
+  });
+
+  // --- Full Mandal Data Snapshot (with server-side PII protection) ---
+  app.get('/api/snapshot', attachOptionalAuth, (req: AuthedRequest, res) => {
+    const db = loadDatabase();
+    const role: UserRole | null = req.authUser?.role ?? null;
+    const permissions = getPermissionsForRole(role);
+
+    const members = permissions.canViewSensitivePII
+      ? db.members
+      : db.members.map((m) => ({
+          ...m,
+          phone: maskPhone(m.phone),
+          email: maskEmail(m.email),
+          address: maskAddress(m.address),
+        }));
+
+    const donations = permissions.canViewSensitivePII
+      ? db.donations
+      : db.donations.map((d) => ({
+          ...d,
+          donorPhone: maskPhone(d.donorPhone),
+          donorEmail: d.donorEmail ? maskEmail(d.donorEmail) : undefined,
+          donorAddress: d.donorAddress ? maskAddress(d.donorAddress) : undefined,
+        }));
+
+    const expenses = permissions.canViewSensitivePII
+      ? db.expenses
+      : db.expenses.map((e) => ({
+          ...e,
+          vendorPhone: e.vendorPhone ? maskPhone(e.vendorPhone) : undefined,
+        }));
+
+    const volunteers = permissions.canViewSensitivePII
+      ? db.volunteers
+      : db.volunteers.map((v) => ({
+          ...v,
+          phone: maskPhone(v.phone),
+          email: v.email ? maskEmail(v.email) : undefined,
+        }));
+
+    res.json({
+      settings: db.settings,
+      festivalYears: db.festivalYears,
+      members,
+      donations,
+      expenses,
+      events: db.events,
+      inventory: db.inventory,
+      tasks: db.tasks,
+      visitors: db.visitors,
+      volunteers,
+      gallery: db.gallery,
+      documents: db.documents,
+      auditLogs: permissions.canViewAuditLogs ? db.auditLogs : undefined,
+      users: permissions.canManageUsers ? db.users.map(stripPasswordHash) : undefined,
+      permissions,
+    });
+  });
+
+  // --- Mandal Settings & Backup ---
+  app.put('/api/settings', requirePermission('canManageSettings'), (req: AuthedRequest, res) => {
+    const parsed = settingsSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: formatZodError(parsed.error) });
+      return;
+    }
+    const db = loadDatabase();
+    db.settings = parsed.data;
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'UPDATE',
+      module: 'Settings',
+      summary: `Updated Mandal profile and festival schedule (${parsed.data.festivalName})`,
+    });
+    saveDatabase(db);
+    res.json({ settings: db.settings });
+  });
+
+  app.get('/api/backup', requirePermission('canManageSettings'), (req: AuthedRequest, res) => {
+    const db = loadDatabase();
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'BACKUP',
+      module: 'Security',
+      summary: 'Downloaded full Mandal database JSON backup',
+    });
+    saveDatabase(db);
+    const { users: _users, ...exportable } = db;
+    res.json({
+      exportedAt: new Date().toISOString(),
+      exportedBy: req.authUser!.name,
+      data: exportable,
+    });
+  });
+
+  // --- Members CRUD ---
+  app.post('/api/members', requirePermission('canManageMembers'), (req: AuthedRequest, res) => {
+    const parsed = memberSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: formatZodError(parsed.error) });
+      return;
+    }
+    const db = loadDatabase();
+    const dupMember = db.members.find(
+      (m) =>
+        m.name.trim().toLowerCase() === parsed.data.name.trim().toLowerCase() &&
+        (!parsed.data.phone || m.phone.replace(/\D/g, '') === parsed.data.phone.replace(/\D/g, '')),
+    );
+    if (dupMember) {
+      res.status(409).json({
+        error: `Member "${dupMember.name}" is already registered (${dupMember.memberCode}).`,
+      });
+      return;
+    }
+    const member = {
+      id: nextId('mem'),
+      memberCode: generateNextMemberCode(db.members),
+      ...parsed.data,
+      createdAt: new Date().toISOString(),
+    };
+    db.members.unshift(member);
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'CREATE',
+      module: 'Members',
+      summary: `Added member ${member.name} (${member.memberCode} · ${member.designation})`,
+    });
+    saveDatabase(db);
+    res.status(201).json({ member });
+  });
+
+  app.put('/api/members/:id', requirePermission('canManageMembers'), (req: AuthedRequest, res) => {
+    const parsed = memberSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: formatZodError(parsed.error) });
+      return;
+    }
+    const db = loadDatabase();
+    const idx = db.members.findIndex((m) => m.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Member not found.' });
+      return;
+    }
+    const updated = { ...db.members[idx], ...parsed.data };
+    db.members[idx] = updated;
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'UPDATE',
+      module: 'Members',
+      summary: `Updated member ${updated.name} (${updated.memberCode})`,
+    });
+    saveDatabase(db);
+    res.json({ member: updated });
+  });
+
+  app.delete('/api/members/:id', requirePermission('canManageMembers'), (req: AuthedRequest, res) => {
+    const db = loadDatabase();
+    const idx = db.members.findIndex((m) => m.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Member not found.' });
+      return;
+    }
+    const [removed] = db.members.splice(idx, 1);
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'DELETE',
+      module: 'Members',
+      summary: `Removed member ${removed.name} (${removed.memberCode})`,
+    });
+    saveDatabase(db);
+    res.json({ ok: true });
+  });
+
+  // --- Donations CRUD ---
+  app.post('/api/donations', requirePermission('canRecordDonation'), (req: AuthedRequest, res) => {
+    const parsed = donationSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: formatZodError(parsed.error) });
+      return;
+    }
+    const db = loadDatabase();
+    const festivalYear =
+      parsed.data.festivalYear ?? (Number(parsed.data.date.slice(0, 4)) || new Date().getFullYear());
+    ensureFestivalYearExists(db, festivalYear);
+    const customReceipt = parsed.data.receiptNo?.trim();
+    if (
+      customReceipt &&
+      db.donations.some(
+        (d) =>
+          d.festivalYear === festivalYear &&
+          d.receiptNo.trim().toLowerCase() === customReceipt.toLowerCase(),
+      )
+    ) {
+      res.status(409).json({
+        error: `Receipt number "${customReceipt}" already exists for festival year ${festivalYear}.`,
+      });
+      return;
+    }
+    const donation = {
+      id: nextId('don'),
+      ...parsed.data,
+      festivalYear,
+      receiptNo: customReceipt || generateNextReceiptNo(db.donations, festivalYear),
+      donorEmail: parsed.data.donorEmail || undefined,
+      recordedBy: req.authUser!.name,
+      createdAt: new Date().toISOString(),
+    };
+    db.donations.unshift(donation);
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'CREATE',
+      module: 'Donations',
+      summary: `Recorded donation ${donation.receiptNo} (${festivalYear}, ₹${donation.amount.toLocaleString('en-IN')}) from ${donation.donorName}`,
+    });
+    saveDatabase(db);
+    res.status(201).json({ donation });
+  });
+
+  app.put('/api/donations/:id', requirePermission('canEditDonation'), (req: AuthedRequest, res) => {
+    const parsed = donationSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: formatZodError(parsed.error) });
+      return;
+    }
+    const db = loadDatabase();
+    const idx = db.donations.findIndex((d) => d.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Donation not found.' });
+      return;
+    }
+    const festivalYear =
+      parsed.data.festivalYear ??
+      db.donations[idx].festivalYear ??
+      (Number(parsed.data.date.slice(0, 4)) || new Date().getFullYear());
+    ensureFestivalYearExists(db, festivalYear);
+    const customReceipt = parsed.data.receiptNo?.trim();
+    if (
+      customReceipt &&
+      db.donations.some(
+        (d, i) =>
+          i !== idx &&
+          d.festivalYear === festivalYear &&
+          d.receiptNo.trim().toLowerCase() === customReceipt.toLowerCase(),
+      )
+    ) {
+      res.status(409).json({
+        error: `Receipt number "${customReceipt}" already exists for festival year ${festivalYear}.`,
+      });
+      return;
+    }
+    const updated = {
+      ...db.donations[idx],
+      ...parsed.data,
+      festivalYear,
+      receiptNo: customReceipt || db.donations[idx].receiptNo,
+      donorEmail: parsed.data.donorEmail || undefined,
+    };
+    db.donations[idx] = updated;
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'UPDATE',
+      module: 'Donations',
+      summary: `Updated donation ${updated.receiptNo} (${festivalYear}, ${updated.status}, ₹${updated.amount.toLocaleString('en-IN')})`,
+    });
+    saveDatabase(db);
+    res.json({ donation: updated });
+  });
+
+  app.delete('/api/donations/:id', requirePermission('canDeleteDonation'), (req: AuthedRequest, res) => {
+    const db = loadDatabase();
+    const idx = db.donations.findIndex((d) => d.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Donation not found.' });
+      return;
+    }
+    const [removed] = db.donations.splice(idx, 1);
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'DELETE',
+      module: 'Donations',
+      summary: `Deleted donation ${removed.receiptNo} (₹${removed.amount.toLocaleString('en-IN')})`,
+    });
+    saveDatabase(db);
+    res.json({ ok: true });
+  });
+
+  // --- Expenses CRUD + Approval Workflow ---
+  app.post('/api/expenses', requirePermission('canSubmitExpense'), (req: AuthedRequest, res) => {
+    const parsed = expenseSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: formatZodError(parsed.error) });
+      return;
+    }
+    const db = loadDatabase();
+    const perms = getPermissionsForRole(req.authUser!.role);
+    const festivalYear =
+      parsed.data.festivalYear ?? (Number(parsed.data.date.slice(0, 4)) || new Date().getFullYear());
+    ensureFestivalYearExists(db, festivalYear);
+    const autoApprove = perms.canApproveExpense && req.body.autoApprove === true;
+    const expense = {
+      id: nextId('exp'),
+      ...parsed.data,
+      festivalYear,
+      status: autoApprove ? ('Approved' as const) : ('Pending' as const),
+      submittedBy: req.authUser!.name,
+      approvedBy: autoApprove ? req.authUser!.name : undefined,
+      approvedAt: autoApprove ? new Date().toISOString() : undefined,
+      createdAt: new Date().toISOString(),
+    };
+    db.expenses.unshift(expense);
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'CREATE',
+      module: 'Expenses',
+      summary: `Submitted expense "${expense.title}" (${festivalYear}, ₹${expense.amount.toLocaleString('en-IN')})`,
+    });
+    saveDatabase(db);
+    res.status(201).json({ expense });
+  });
+
+  app.put('/api/expenses/:id', requirePermission('canApproveExpense'), (req: AuthedRequest, res) => {
+    const parsed = expenseSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: formatZodError(parsed.error) });
+      return;
+    }
+    const db = loadDatabase();
+    const idx = db.expenses.findIndex((e) => e.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Expense not found.' });
+      return;
+    }
+    const festivalYear =
+      parsed.data.festivalYear ??
+      db.expenses[idx].festivalYear ??
+      (Number(parsed.data.date.slice(0, 4)) || new Date().getFullYear());
+    ensureFestivalYearExists(db, festivalYear);
+    const updated = { ...db.expenses[idx], ...parsed.data, festivalYear };
+    db.expenses[idx] = updated;
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'UPDATE',
+      module: 'Expenses',
+      summary: `Updated expense "${updated.title}" (${festivalYear}, ₹${updated.amount.toLocaleString('en-IN')})`,
+    });
+    saveDatabase(db);
+    res.json({ expense: updated });
+  });
+
+  app.patch('/api/expenses/:id/review', requirePermission('canApproveExpense'), (req: AuthedRequest, res) => {
+    const parsed = expenseReviewSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: formatZodError(parsed.error) });
+      return;
+    }
+    const db = loadDatabase();
+    const expense = db.expenses.find((e) => e.id === req.params.id);
+    if (!expense) {
+      res.status(404).json({ error: 'Expense not found.' });
+      return;
+    }
+    expense.status = parsed.data.status;
+    expense.approvedBy = req.authUser!.name;
+    expense.approvedAt = new Date().toISOString();
+    expense.rejectionReason =
+      parsed.data.status === 'Rejected' ? parsed.data.rejectionReason || 'Rejected by committee' : undefined;
+
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: parsed.data.status === 'Approved' ? 'APPROVE' : 'REJECT',
+      module: 'Expenses',
+      summary: `${parsed.data.status} expense "${expense.title}" (₹${expense.amount.toLocaleString('en-IN')})`,
+    });
+    saveDatabase(db);
+    res.json({ expense });
+  });
+
+  app.delete('/api/expenses/:id', requirePermission('canDeleteExpense'), (req: AuthedRequest, res) => {
+    const db = loadDatabase();
+    const idx = db.expenses.findIndex((e) => e.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Expense not found.' });
+      return;
+    }
+    const [removed] = db.expenses.splice(idx, 1);
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'DELETE',
+      module: 'Expenses',
+      summary: `Deleted expense "${removed.title}" (₹${removed.amount.toLocaleString('en-IN')})`,
+    });
+    saveDatabase(db);
+    res.json({ ok: true });
+  });
+
+  // --- Events CRUD ---
+  app.post('/api/events', requirePermission('canManageEvents'), (req: AuthedRequest, res) => {
+    const parsed = eventSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: formatZodError(parsed.error) });
+      return;
+    }
+    const db = loadDatabase();
+    const event = {
+      id: nextId('evt'),
+      ...parsed.data,
+      createdAt: new Date().toISOString(),
+    };
+    db.events.unshift(event);
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'CREATE',
+      module: 'Events',
+      summary: `Scheduled event "${event.name}" on ${event.date}`,
+    });
+    saveDatabase(db);
+    res.status(201).json({ event });
+  });
+
+  app.put('/api/events/:id', requirePermission('canManageEvents'), (req: AuthedRequest, res) => {
+    const parsed = eventSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: formatZodError(parsed.error) });
+      return;
+    }
+    const db = loadDatabase();
+    const idx = db.events.findIndex((e) => e.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Event not found.' });
+      return;
+    }
+    const updated = { ...db.events[idx], ...parsed.data };
+    db.events[idx] = updated;
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'UPDATE',
+      module: 'Events',
+      summary: `Updated event "${updated.name}" (${updated.status})`,
+    });
+    saveDatabase(db);
+    res.json({ event: updated });
+  });
+
+  app.delete('/api/events/:id', requirePermission('canManageEvents'), (req: AuthedRequest, res) => {
+    const db = loadDatabase();
+    const idx = db.events.findIndex((e) => e.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Event not found.' });
+      return;
+    }
+    const [removed] = db.events.splice(idx, 1);
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'DELETE',
+      module: 'Events',
+      summary: `Removed event "${removed.name}"`,
+    });
+    saveDatabase(db);
+    res.json({ ok: true });
+  });
+
+  // --- Inventory CRUD & Stock Adjustment ---
+  app.post('/api/inventory', requirePermission('canManageInventory'), (req: AuthedRequest, res) => {
+    const parsed = inventorySchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: formatZodError(parsed.error) });
+      return;
+    }
+    const db = loadDatabase();
+    const item = {
+      id: nextId('inv'),
+      ...parsed.data,
+      history: [
+        {
+          id: nextId('ih'),
+          date: new Date().toISOString().slice(0, 10),
+          action: 'Initial Stock Entry',
+          quantityDelta: parsed.data.quantity,
+          note: `Added ${parsed.data.quantity} ${parsed.data.unit} (${parsed.data.ownership})`,
+          by: req.authUser!.name,
+        },
+      ],
+      createdAt: new Date().toISOString(),
+    };
+    db.inventory.unshift(item);
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'CREATE',
+      module: 'Inventory',
+      summary: `Added asset "${item.name}" (${item.quantity} ${item.unit})`,
+    });
+    saveDatabase(db);
+    res.status(201).json({ item });
+  });
+
+  app.put('/api/inventory/:id', requirePermission('canManageInventory'), (req: AuthedRequest, res) => {
+    const parsed = inventorySchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: formatZodError(parsed.error) });
+      return;
+    }
+    const db = loadDatabase();
+    const idx = db.inventory.findIndex((i) => i.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Inventory item not found.' });
+      return;
+    }
+    const prev = db.inventory[idx];
+    const delta = parsed.data.quantity - prev.quantity;
+    const history = [...prev.history];
+    if (delta !== 0) {
+      history.unshift({
+        id: nextId('ih'),
+        date: new Date().toISOString().slice(0, 10),
+        action: delta > 0 ? 'Stock Added' : 'Stock Reduced',
+        quantityDelta: delta,
+        note: `Updated quantity from ${prev.quantity} to ${parsed.data.quantity}`,
+        by: req.authUser!.name,
+      });
+    }
+    const updated = { ...prev, ...parsed.data, history };
+    db.inventory[idx] = updated;
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'UPDATE',
+      module: 'Inventory',
+      summary: `Updated asset "${updated.name}" (${updated.quantity} ${updated.unit})`,
+    });
+    saveDatabase(db);
+    res.json({ item: updated });
+  });
+
+  app.post('/api/inventory/:id/adjust', requirePermission('canManageInventory'), (req: AuthedRequest, res) => {
+    const parsed = inventoryAdjustSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: formatZodError(parsed.error) });
+      return;
+    }
+    const db = loadDatabase();
+    const item = db.inventory.find((i) => i.id === req.params.id);
+    if (!item) {
+      res.status(404).json({ error: 'Inventory item not found.' });
+      return;
+    }
+    const nextQty = item.quantity + parsed.data.quantityDelta;
+    if (nextQty < 0) {
+      res.status(400).json({ error: 'Stock quantity cannot drop below zero.' });
+      return;
+    }
+    item.quantity = nextQty;
+    item.history.unshift({
+      id: nextId('ih'),
+      date: new Date().toISOString().slice(0, 10),
+      action: parsed.data.action,
+      quantityDelta: parsed.data.quantityDelta,
+      note: parsed.data.note,
+      by: req.authUser!.name,
+    });
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'UPDATE',
+      module: 'Inventory',
+      summary: `Adjusted "${item.name}" by ${parsed.data.quantityDelta > 0 ? '+' : ''}${parsed.data.quantityDelta} (now ${item.quantity})`,
+    });
+    saveDatabase(db);
+    res.json({ item });
+  });
+
+  app.delete('/api/inventory/:id', requirePermission('canManageInventory'), (req: AuthedRequest, res) => {
+    const db = loadDatabase();
+    const idx = db.inventory.findIndex((i) => i.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Inventory item not found.' });
+      return;
+    }
+    const [removed] = db.inventory.splice(idx, 1);
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'DELETE',
+      module: 'Inventory',
+      summary: `Deleted asset "${removed.name}"`,
+    });
+    saveDatabase(db);
+    res.json({ ok: true });
+  });
+
+  // --- Tasks CRUD + Updates ---
+  app.post('/api/tasks', requirePermission('canManageTasks'), (req: AuthedRequest, res) => {
+    const parsed = taskSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: formatZodError(parsed.error) });
+      return;
+    }
+    const db = loadDatabase();
+    const task = {
+      id: nextId('tsk'),
+      ...parsed.data,
+      updates: [],
+      createdBy: req.authUser!.name,
+      createdAt: new Date().toISOString(),
+    };
+    db.tasks.unshift(task);
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'CREATE',
+      module: 'Tasks',
+      summary: `Created task "${task.title}" (${task.priority})`,
+    });
+    saveDatabase(db);
+    res.status(201).json({ task });
+  });
+
+  app.put('/api/tasks/:id', requirePermission('canManageTasks'), (req: AuthedRequest, res) => {
+    const parsed = taskSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: formatZodError(parsed.error) });
+      return;
+    }
+    const db = loadDatabase();
+    const idx = db.tasks.findIndex((t) => t.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Task not found.' });
+      return;
+    }
+    const updated = { ...db.tasks[idx], ...parsed.data };
+    db.tasks[idx] = updated;
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'UPDATE',
+      module: 'Tasks',
+      summary: `Updated task "${updated.title}" → ${updated.status}`,
+    });
+    saveDatabase(db);
+    res.json({ task: updated });
+  });
+
+  app.post('/api/tasks/:id/updates', requirePermission('canManageTasks'), (req: AuthedRequest, res) => {
+    const parsed = taskUpdateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: formatZodError(parsed.error) });
+      return;
+    }
+    const db = loadDatabase();
+    const task = db.tasks.find((t) => t.id === req.params.id);
+    if (!task) {
+      res.status(404).json({ error: 'Task not found.' });
+      return;
+    }
+    task.updates.unshift({
+      id: nextId('tu'),
+      date: new Date().toISOString().slice(0, 10),
+      author: req.authUser!.name,
+      note: parsed.data.note,
+    });
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'UPDATE',
+      module: 'Tasks',
+      summary: `Posted progress note on "${task.title}"`,
+    });
+    saveDatabase(db);
+    res.json({ task });
+  });
+
+  app.delete('/api/tasks/:id', requirePermission('canManageTasks'), (req: AuthedRequest, res) => {
+    const db = loadDatabase();
+    const idx = db.tasks.findIndex((t) => t.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Task not found.' });
+      return;
+    }
+    const [removed] = db.tasks.splice(idx, 1);
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'DELETE',
+      module: 'Tasks',
+      summary: `Deleted task "${removed.title}"`,
+    });
+    saveDatabase(db);
+    res.json({ ok: true });
+  });
+
+  // --- Visitors & VIP Logs ---
+  app.post('/api/visitors', requirePermission('canManageVisitors'), (req: AuthedRequest, res) => {
+    const parsed = visitorSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: formatZodError(parsed.error) });
+      return;
+    }
+    const db = loadDatabase();
+    const visitor = {
+      id: nextId('vis'),
+      ...parsed.data,
+      createdAt: new Date().toISOString(),
+    };
+    db.visitors.unshift(visitor);
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'CREATE',
+      module: 'Visitors',
+      summary: `Logged ${visitor.dailyCount.toLocaleString('en-IN')} devotees on ${visitor.date}`,
+    });
+    saveDatabase(db);
+    res.status(201).json({ visitor });
+  });
+
+  app.put('/api/visitors/:id', requirePermission('canManageVisitors'), (req: AuthedRequest, res) => {
+    const parsed = visitorSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: formatZodError(parsed.error) });
+      return;
+    }
+    const db = loadDatabase();
+    const idx = db.visitors.findIndex((v) => v.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Visitor log not found.' });
+      return;
+    }
+    const updated = { ...db.visitors[idx], ...parsed.data };
+    db.visitors[idx] = updated;
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'UPDATE',
+      module: 'Visitors',
+      summary: `Updated visitor log for ${updated.date}`,
+    });
+    saveDatabase(db);
+    res.json({ visitor: updated });
+  });
+
+  app.delete('/api/visitors/:id', requirePermission('canManageVisitors'), (req: AuthedRequest, res) => {
+    const db = loadDatabase();
+    const idx = db.visitors.findIndex((v) => v.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Visitor log not found.' });
+      return;
+    }
+    const [removed] = db.visitors.splice(idx, 1);
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'DELETE',
+      module: 'Visitors',
+      summary: `Deleted visitor log for ${removed.date}`,
+    });
+    saveDatabase(db);
+    res.json({ ok: true });
+  });
+
+  // --- Volunteers CRUD ---
+  app.post('/api/volunteers', requirePermission('canManageVisitors'), (req: AuthedRequest, res) => {
+    const parsed = volunteerSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: formatZodError(parsed.error) });
+      return;
+    }
+    const db = loadDatabase();
+    const volunteer = {
+      id: nextId('vol'),
+      ...parsed.data,
+      email: parsed.data.email || undefined,
+      createdAt: new Date().toISOString(),
+    };
+    db.volunteers.unshift(volunteer);
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'CREATE',
+      module: 'Volunteers',
+      summary: `Registered volunteer ${volunteer.name} (${volunteer.assignedDuty})`,
+    });
+    saveDatabase(db);
+    res.status(201).json({ volunteer });
+  });
+
+  app.put('/api/volunteers/:id', requirePermission('canManageVisitors'), (req: AuthedRequest, res) => {
+    const parsed = volunteerSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: formatZodError(parsed.error) });
+      return;
+    }
+    const db = loadDatabase();
+    const idx = db.volunteers.findIndex((v) => v.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Volunteer not found.' });
+      return;
+    }
+    const updated = {
+      ...db.volunteers[idx],
+      ...parsed.data,
+      email: parsed.data.email || undefined,
+    };
+    db.volunteers[idx] = updated;
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'UPDATE',
+      module: 'Volunteers',
+      summary: `Updated volunteer ${updated.name} (${updated.status})`,
+    });
+    saveDatabase(db);
+    res.json({ volunteer: updated });
+  });
+
+  app.delete('/api/volunteers/:id', requirePermission('canManageVisitors'), (req: AuthedRequest, res) => {
+    const db = loadDatabase();
+    const idx = db.volunteers.findIndex((v) => v.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Volunteer not found.' });
+      return;
+    }
+    const [removed] = db.volunteers.splice(idx, 1);
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'DELETE',
+      module: 'Volunteers',
+      summary: `Removed volunteer ${removed.name}`,
+    });
+    saveDatabase(db);
+    res.json({ ok: true });
+  });
+
+  // --- Gallery & Documents ---
+  app.post('/api/gallery', requirePermission('canManageGallery'), (req: AuthedRequest, res) => {
+    const parsed = gallerySchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: formatZodError(parsed.error) });
+      return;
+    }
+    const db = loadDatabase();
+    const item = {
+      id: nextId('gal'),
+      ...parsed.data,
+      uploadedBy: req.authUser!.name,
+      uploadedAt: new Date().toISOString(),
+    };
+    db.gallery.unshift(item);
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'CREATE',
+      module: 'Gallery',
+      summary: `Uploaded ${item.mediaType} "${item.title}" (${item.year})`,
+    });
+    saveDatabase(db);
+    res.status(201).json({ item });
+  });
+
+  app.delete('/api/gallery/:id', requirePermission('canManageGallery'), (req: AuthedRequest, res) => {
+    const db = loadDatabase();
+    const idx = db.gallery.findIndex((g) => g.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Media item not found.' });
+      return;
+    }
+    const [removed] = db.gallery.splice(idx, 1);
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'DELETE',
+      module: 'Gallery',
+      summary: `Removed media "${removed.title}"`,
+    });
+    saveDatabase(db);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/documents', requirePermission('canManageDocuments'), (req: AuthedRequest, res) => {
+    const parsed = documentSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: formatZodError(parsed.error) });
+      return;
+    }
+    const db = loadDatabase();
+    const doc = {
+      id: nextId('doc'),
+      ...parsed.data,
+      expiryDate: parsed.data.expiryDate || undefined,
+      uploadedBy: req.authUser!.name,
+      createdAt: new Date().toISOString(),
+    };
+    db.documents.unshift(doc);
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'CREATE',
+      module: 'Documents',
+      summary: `Archived document "${doc.title}" (${doc.documentNo})`,
+    });
+    saveDatabase(db);
+    res.status(201).json({ document: doc });
+  });
+
+  app.delete('/api/documents/:id', requirePermission('canManageDocuments'), (req: AuthedRequest, res) => {
+    const db = loadDatabase();
+    const idx = db.documents.findIndex((d) => d.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Document not found.' });
+      return;
+    }
+    const [removed] = db.documents.splice(idx, 1);
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'DELETE',
+      module: 'Documents',
+      summary: `Deleted document "${removed.title}"`,
+    });
+    saveDatabase(db);
+    res.json({ ok: true });
+  });
+
+  // --- Admin User Management (Super Admin only) ---
+  app.post('/api/admin/users', requirePermission('canManageUsers'), (req: AuthedRequest, res) => {
+    const parsed = createUserSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: formatZodError(parsed.error) });
+      return;
+    }
+    const db = loadDatabase();
+    const emailLower = parsed.data.email.toLowerCase();
+    if (db.users.some((u) => u.email.toLowerCase() === emailLower)) {
+      res.status(409).json({ error: 'An account with this email already exists.' });
+      return;
+    }
+    const phone10 = normalizeIndianPhone10(parsed.data.phone);
+    const user: StoredUser = {
+      id: nextId('usr'),
+      name: parsed.data.name,
+      email: emailLower,
+      phone: phone10.length === 10 ? formatIndianE164(phone10) : undefined,
+      role: parsed.data.role,
+      designation: parsed.data.designation,
+      active: true,
+      passwordHash: hashPassword(parsed.data.password),
+      createdAt: new Date().toISOString(),
+    };
+    db.users.unshift(user);
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'CREATE',
+      module: 'Users',
+      summary: `Created ${user.role} account for ${user.name} (${user.email})`,
+    });
+    saveDatabase(db);
+    res.status(201).json({ user: stripPasswordHash(user) });
+  });
+
+  app.put('/api/admin/users/:id', requirePermission('canManageUsers'), (req: AuthedRequest, res) => {
+    const parsed = updateUserSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: formatZodError(parsed.error) });
+      return;
+    }
+    const db = loadDatabase();
+    const user = db.users.find((u) => u.id === req.params.id);
+    if (!user) {
+      res.status(404).json({ error: 'User not found.' });
+      return;
+    }
+    if (parsed.data.name !== undefined) user.name = parsed.data.name;
+    if (parsed.data.phone !== undefined) {
+      const phone10 = normalizeIndianPhone10(parsed.data.phone);
+      user.phone = phone10.length === 10 ? formatIndianE164(phone10) : undefined;
+    }
+    if (parsed.data.role !== undefined) user.role = parsed.data.role;
+    if (parsed.data.designation !== undefined) user.designation = parsed.data.designation;
+    if (parsed.data.active !== undefined) user.active = parsed.data.active;
+    if (parsed.data.password) user.passwordHash = hashPassword(parsed.data.password);
+
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'UPDATE',
+      module: 'Users',
+      summary: `Updated account ${user.name} (${user.role}, ${user.active ? 'Active' : 'Suspended'})`,
+    });
+    saveDatabase(db);
+    res.json({ user: stripPasswordHash(user) });
+  });
+
+  app.delete('/api/admin/users/:id', requirePermission('canManageUsers'), (req: AuthedRequest, res) => {
+    const db = loadDatabase();
+    if (req.authUser?.id === req.params.id) {
+      res.status(400).json({ error: 'You cannot delete your own active admin account.' });
+      return;
+    }
+    const idx = db.users.findIndex((u) => u.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'User not found.' });
+      return;
+    }
+    const [removed] = db.users.splice(idx, 1);
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'DELETE',
+      module: 'Users',
+      summary: `Deleted user account ${removed.name} (${removed.role})`,
+    });
+    saveDatabase(db);
+    res.json({ ok: true });
+  });
+
+  // --- Year-Wise Financial Ledger + Advanced Bappa's Assistant Routes ---
+  app.use(
+    '/api',
+    createAiAndYearRouter({
+      attachOptionalAuth,
+      requirePermission,
+      buildAssistantContextSummary,
+    }),
+  );
+
+  // Backwards-compatible chat endpoint with strict history normalization (never fails on undefined text)
+  app.post('/api/bappa-assistant/chat', attachOptionalAuth, async (req: AuthedRequest, res) => {
+    const parsed = assistantChatSchema.safeParse(req.body ?? {});
+    const message = parsed.success ? parsed.data.message : '';
+    const lang = parsed.success ? parsed.data.lang : 'en';
+    const cleanHistory = normalizeHistoryItems(parsed.success ? parsed.data.history : [], 14);
+
+    if (!message) {
+      res.json({
+        reply:
+          lang === 'mr'
+            ? 'नमस्कार! 🧡 कृपया तुमचा प्रश्न लिहा — मी वर्गणी, खर्च, सदस्य आणि शिल्लक यामध्ये मदत करण्यासाठी तयार आहे!'
+            : 'Hey there! 🧡 Please type a question about Donations, Expenses, Members, or Mandal Balance and I will gladly help!',
+      });
+      return;
+    }
+
+    if (!isGeminiConfigured()) {
+      res.status(503).json({
+        error: 'Gemini AI is not configured on this server. Please set GEMINI_API_KEY in Secrets.',
+      });
+      return;
+    }
+
+    try {
+      const db = loadDatabase();
+      const perms = getPermissionsForRole(req.authUser?.role ?? null);
+      const todayYmd = new Date().toISOString().slice(0, 10);
+      const contextSummary = buildAssistantContextSummary(db, perms.canViewSensitivePII);
+
+      const turn = await runBappaAgentTurn({
+        message,
+        history: cleanHistory,
+        lang,
+        todayYmd,
+        contextSummary,
+        userRole: req.authUser?.role ?? 'Guest (Read-Only Preview)',
+        isAuthenticated: Boolean(req.authUser),
+        tools: {
+          searchDonations: (args) => {
+            const res = searchDonationsInDb(db, args, {
+              maskPhoneFn: perms.canViewSensitivePII ? undefined : maskPhone,
+            });
+            return { label: res.label, data: res.data };
+          },
+          searchExpenses: (args) => {
+            const res = searchExpensesInDb(db, args);
+            return { label: res.label, data: res.data };
+          },
+          getYearSummary: (args) => {
+            const ledgers = computeYearLedgers(db);
+            const yr = typeof args.year === 'number' ? Math.trunc(args.year) : undefined;
+            return {
+              label: yr ? `Year-Wise Report (${yr})` : 'Year-Wise Report',
+              data: yr
+                ? { summary: ledgers.find((l) => l.year === yr) ?? null }
+                : { years: ledgers },
+            };
+          },
+          searchMembers: (args) => {
+            const q = String(args.query || '').trim().toLowerCase();
+            const list = db.members.filter(
+              (m) => !q || `${m.name} ${m.role} ${m.designation}`.toLowerCase().includes(q),
+            );
+            return {
+              label: 'Members Directory',
+              data: {
+                totalMembersInDb: db.members.length,
+                members: list.slice(0, 20).map((m) => ({
+                  id: m.id,
+                  name: m.name,
+                  role: m.role,
+                  designation: m.designation,
+                  status: m.status,
+                })),
+              },
+            };
+          },
+          searchEvents: (args) => searchEventsTool(db, args),
+          searchDocuments: () => ({
+            label: 'Documents Archive',
+            data: { count: db.documents.length, documents: db.documents.slice(0, 15) },
+          }),
+          prepareCreateAction: (args) =>
+            prepareCreateActionPlan(db, perms, Boolean(req.authUser), args, todayYmd),
+          prepareUpdateAction: (args) =>
+            prepareUpdateActionPlan(db, perms, Boolean(req.authUser), args, todayYmd),
+          prepareDeleteAction: (args) =>
+            prepareDeleteActionPlan(db, perms, Boolean(req.authUser), args, todayYmd),
+          prepareFileAction: () => ({
+            label: 'Action plan',
+            data: { prepared: false, note: 'Open the full chat thread to confirm file actions.' },
+          }),
+          openSection: (args) => ({
+            label: 'Navigation',
+            section: 'dashboard',
+            data: { ok: true, section: String(args.section || 'dashboard') },
+          }),
+        },
+      });
+      res.json({
+        reply: turn.reply,
+        actionPlans: turn.actionPlans,
+        selectionPrompt: turn.selectionPrompt,
+        authRequired: turn.authRequired,
+      });
+    } catch {
+      res.json({ reply: buildPoliteFallbackReply(message, lang) });
+    }
+  });
+
+  // Legacy single-shot extract endpoint (kept for backwards compatibility)
+  app.post('/api/bappa-assistant/extract', attachOptionalAuth, async (req: AuthedRequest, res) => {
+    const parsed = assistantExtractSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: formatZodError(parsed.error) });
+      return;
+    }
+
+    if (!isGeminiConfigured()) {
+      res.status(503).json({
+        error: 'Gemini AI is not configured on this server. Please set GEMINI_API_KEY in Secrets.',
+      });
+      return;
+    }
+
+    const match = parsed.data.dataUrl.match(
+      /^data:(image\/(?:png|jpeg|webp)|application\/pdf);base64,([A-Za-z0-9+/=]+)$/,
+    );
+    if (!match) {
+      res.status(400).json({
+        error: 'Invalid file format. Please upload a PNG, JPEG, WebP image or PDF document.',
+      });
+      return;
+    }
+
+    const [, mimeType, base64Data] = match;
+    if (base64Data.length > 4_800_000) {
+      res.status(413).json({ error: 'File is too large. Please upload a file under 3.5 MB.' });
+      return;
+    }
+
+    try {
+      const extracted = await extractDocumentWithBappa({
+        mimeType,
+        base64Data,
+        fileName: parsed.data.fileName,
+        lang: parsed.data.lang,
+        todayYmd: new Date().toISOString().slice(0, 10),
+      });
+
+      res.json({ extracted });
+    } catch (error) {
+      const status =
+        typeof (error as { status?: number })?.status === 'number'
+          ? (error as { status: number }).status
+          : typeof (error as { statusCode?: number })?.statusCode === 'number'
+            ? (error as { statusCode: number }).statusCode
+            : 500;
+      const safeStatus = status >= 400 && status < 600 ? status : 500;
+      const message =
+        error instanceof Error && error.message
+          ? error.message
+          : 'Could not extract data from this document right now.';
+      res.status(safeStatus).json({ error: message });
+    }
+  });
+
+  // Catch-all for unknown /api routes
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
+  });
+
+  // --- Frontend Serving (Vite dev middleware or built dist/) ---
+  if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(__dirname, 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  const PORT = Number(process.env.PORT) || 3000;
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`UtsavMandala server listening on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer().catch((error) => {
+  console.error('Fatal server startup error:', error);
+  process.exit(1);
+});

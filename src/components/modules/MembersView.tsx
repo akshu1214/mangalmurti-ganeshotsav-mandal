@@ -1,0 +1,475 @@
+import { Pencil, Plus, Search, Trash2, Users } from 'lucide-react';
+import { motion } from 'motion/react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
+import { api } from '../../lib/api';
+import { getAllPastAndCurrentYears, todayYmd, useAutoCurrentYear } from '../../lib/utils';
+import {
+  sanitizeNameInput,
+  sanitizePhoneInput,
+  validateName,
+  validatePhone,
+} from '../../lib/validation';
+import type { MandalSnapshot, Member } from '../../types/mandal';
+import {
+  Button,
+  ConfirmDialog,
+  EmptyState,
+  Input,
+  Label,
+  Modal,
+  Select,
+} from '../ui/primitives';
+
+interface MembersViewProps {
+  snapshot: MandalSnapshot;
+  onRefresh: () => Promise<void>;
+  onRequireAuth: () => void;
+  openCreateSignal?: number;
+  onConsumeCreateSignal?: () => void;
+}
+
+interface MemberFormState {
+  name: string;
+  phone: string;
+  role: string;
+  responsibility: string;
+}
+
+const EMPTY_FORM: MemberFormState = {
+  name: '',
+  phone: '',
+  role: '',
+  responsibility: '',
+};
+
+export function MembersView({
+  snapshot,
+  onRefresh,
+  onRequireAuth,
+  openCreateSignal,
+  onConsumeCreateSignal,
+}: MembersViewProps) {
+  const { members, permissions, festivalYears = [] } = snapshot;
+  const currentYear = useAutoCurrentYear();
+
+  const [search, setSearch] = useState('');
+  const [yearFilter, setYearFilter] = useState<string>('All');
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<Member | null>(null);
+  const [form, setForm] = useState<MemberFormState>(EMPTY_FORM);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [deleting, setDeleting] = useState<Member | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const handledSignalRef = useRef(0);
+  const latestRef = useRef({
+    canManageMembers: permissions.canManageMembers,
+    onRequireAuth,
+    onConsumeCreateSignal,
+  });
+  latestRef.current = {
+    canManageMembers: permissions.canManageMembers,
+    onRequireAuth,
+    onConsumeCreateSignal,
+  };
+
+  useEffect(() => {
+    if (!openCreateSignal || openCreateSignal <= 0 || openCreateSignal === handledSignalRef.current) {
+      return;
+    }
+    handledSignalRef.current = openCreateSignal;
+    latestRef.current.onConsumeCreateSignal?.();
+    if (!latestRef.current.canManageMembers) {
+      latestRef.current.onRequireAuth();
+    } else {
+      setEditing(null);
+      setForm(EMPTY_FORM);
+      setErrors({});
+      setModalOpen(true);
+    }
+  }, [openCreateSignal]);
+
+  const availableYears = useMemo(
+    () =>
+      getAllPastAndCurrentYears(
+        [
+          ...festivalYears.map((y) => y.year),
+          ...members.map((m) => Number(m.joiningDate?.slice(0, 4))),
+        ],
+        currentYear,
+      ),
+    [festivalYears, members, currentYear],
+  );
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return members.filter((m) => {
+      const yr = m.joiningDate?.slice(0, 4) || '';
+      if (yearFilter !== 'All' && yr !== yearFilter) return false;
+      if (!q) return true;
+      return (
+        m.name.toLowerCase().includes(q) ||
+        m.role.toLowerCase().includes(q) ||
+        m.designation.toLowerCase().includes(q) ||
+        m.phone.toLowerCase().includes(q)
+      );
+    });
+  }, [members, search, yearFilter]);
+
+  const openAdd = () => {
+    if (!permissions.canManageMembers) {
+      onRequireAuth();
+      return;
+    }
+    setEditing(null);
+    setForm(EMPTY_FORM);
+    setErrors({});
+    setModalOpen(true);
+  };
+
+  const openEdit = (m: Member) => {
+    if (!permissions.canManageMembers) {
+      onRequireAuth();
+      return;
+    }
+    setEditing(m);
+    setForm({
+      name: m.name,
+      phone: m.phone || '',
+      role: m.role && m.role !== 'Member' ? m.role : '',
+      responsibility: m.designation || '',
+    });
+    setErrors({});
+    setModalOpen(true);
+  };
+
+  const requestDelete = (m: Member) => {
+    if (!permissions.canManageMembers) {
+      onRequireAuth();
+      return;
+    }
+    setDeleting(m);
+  };
+
+  const liveValidation = useMemo(() => {
+    const nameErr = validateName(form.name, 'Name');
+    const phoneErr = form.phone.trim() ? validatePhone(form.phone, false) : null;
+    const roleErr = form.role.trim()
+      ? validateName(form.role, 'Role', { required: false, allowAmpersand: true })
+      : null;
+
+    const cleanName = form.name.trim().toLowerCase();
+    const cleanPhoneDigits = form.phone.replace(/\D/g, '').slice(-10);
+    const duplicateErr =
+      cleanName.length >= 2 &&
+      members.some((m) => {
+        if (editing && m.id === editing.id) return false;
+        const sameName = m.name.trim().toLowerCase() === cleanName;
+        const mDigits = (m.phone || '').replace(/\D/g, '').slice(-10);
+        const samePhone = cleanPhoneDigits.length === 10 && mDigits === cleanPhoneDigits;
+        return sameName && (!cleanPhoneDigits || !mDigits || samePhone);
+      })
+        ? 'A member with this name/mobile already exists.'
+        : null;
+
+    const isFormValid = !nameErr && !phoneErr && !roleErr && !duplicateErr;
+    return {
+      nameErr: nameErr || duplicateErr,
+      phoneErr,
+      roleErr,
+      isFormValid,
+    };
+  }, [form.name, form.phone, form.role, members, editing]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const errs: Record<string, string> = {};
+
+    if (liveValidation.nameErr) errs.name = liveValidation.nameErr;
+    if (liveValidation.phoneErr) errs.phone = liveValidation.phoneErr;
+    if (liveValidation.roleErr) errs.role = liveValidation.roleErr;
+
+    setErrors(errs);
+    if (Object.keys(errs).length > 0) {
+      toast.error(Object.values(errs)[0]);
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const payload = {
+        name: form.name.trim(),
+        phone: form.phone.trim(),
+        role: form.role.trim() || 'Member',
+        designation: form.responsibility.trim(),
+        email: editing?.email || '',
+        address: editing?.address || '',
+        joiningDate: editing?.joiningDate || todayYmd(),
+        status: editing?.status || ('Active' as const),
+      };
+
+      if (editing) {
+        await api.updateMember(editing.id, payload);
+        toast.success(`Updated ${payload.name}`);
+      } else {
+        await api.createMember(payload);
+        toast.success(`Added ${payload.name}`);
+      }
+      setModalOpen(false);
+      await onRefresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to save member');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!deleting) return;
+    setSubmitting(true);
+    try {
+      await api.deleteMember(deleting.id);
+      toast.success(`Removed ${deleting.name}`);
+      setDeleting(null);
+      await onRefresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to delete member');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const fieldRing = (value: string, err: string | null) => {
+    if (!value.trim() && !err) return '';
+    if (err) return 'border-red-500 dark:border-red-500 focus-visible:ring-red-500/30';
+    return 'border-emerald-500 dark:border-emerald-500 focus-visible:ring-emerald-500/30';
+  };
+
+  return (
+    <div className="space-y-5 sm:space-y-6">
+      {/* Minimal Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+        <div className="min-w-0">
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#5A1818] dark:text-stone-50">
+            Members
+          </h1>
+          <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400 mt-0.5">
+            मंडळ सदस्य · {members.length}
+          </p>
+        </div>
+
+        <Button
+          onClick={openAdd}
+          className="w-full sm:w-auto rounded-xl px-5 h-11 bg-saffron-600 hover:bg-saffron-700 text-white shadow-sm"
+        >
+          <Plus className="w-4 h-4 shrink-0" />
+          <span>Add member · सदस्य जोडा</span>
+        </Button>
+      </div>
+
+      {/* Search + Year Filter */}
+      <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+        <div className="relative w-full sm:max-w-sm">
+          <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search members · सदस्य शोधा..."
+            className="pl-10 rounded-xl bg-white dark:bg-[#1B1714] border-stone-200/90 dark:border-stone-800"
+          />
+        </div>
+        <Select
+          aria-label="Filter by Year"
+          value={yearFilter}
+          onChange={(e) => setYearFilter(e.target.value)}
+          className="w-full sm:w-36 rounded-xl font-mono"
+        >
+          <option value="All">All Years</option>
+          {availableYears.map((yr) => (
+            <option key={yr} value={String(yr)}>
+              {yr}
+            </option>
+          ))}
+        </Select>
+      </div>
+
+      {/* Minimal Attractive Cards Grid */}
+      {filtered.length === 0 ? (
+        <div className="rounded-2xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-[#1B1714]">
+          <EmptyState
+            icon={<Users className="w-5 h-5" />}
+            title="No members found · सदस्य आढळले नाहीत"
+            description="Tap 'Add member' to add a Mandal member in seconds."
+            action={
+              <Button onClick={openAdd} className="rounded-xl">
+                <Plus className="w-4 h-4" />
+                Add member · सदस्य जोडा
+              </Button>
+            }
+          />
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
+          {filtered.map((m) => {
+            const subParts = [
+              m.role && m.role !== 'Member' ? m.role : '',
+              m.designation,
+              m.phone,
+            ].filter(Boolean);
+
+            return (
+              <motion.div
+                key={m.id}
+                layout
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.18 }}
+                className="group rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#1B1714] px-5 py-4 shadow-2xs hover:shadow-md hover:-translate-y-0.5 hover:border-saffron-300/80 dark:hover:border-amber-700/60 transition-all flex items-center justify-between gap-3 min-w-0"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="text-[15px] font-semibold text-stone-900 dark:text-stone-50 truncate">
+                    {m.name}
+                  </p>
+                  {subParts.length > 0 && (
+                    <p className="text-xs text-stone-500 dark:text-stone-400 truncate mt-0.5">
+                      {subParts.join(' · ')}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openEdit(m)}
+                    aria-label={`Edit ${m.name}`}
+                    title="Edit · संपादित करा"
+                    className="h-9 w-9 rounded-xl inline-flex items-center justify-center text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 active:scale-95 transition-all cursor-pointer"
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => requestDelete(m)}
+                    aria-label={`Delete ${m.name}`}
+                    title="Delete · हटवा"
+                    className="h-9 w-9 rounded-xl inline-flex items-center justify-center text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 active:scale-95 transition-all cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </motion.div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Minimal Add / Edit Member Modal */}
+      <Modal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={editing ? 'Edit member · सदस्य संपादित करा' : 'Add member · सदस्य जोडा'}
+        maxWidth="md"
+      >
+        <form onSubmit={handleSubmit} noValidate className="space-y-4">
+          <div>
+            <Label htmlFor="m-name">Name · नाव *</Label>
+            <Input
+              id="m-name"
+              required
+              autoFocus
+              value={form.name}
+              onChange={(e) => {
+                setForm({ ...form, name: sanitizeNameInput(e.target.value) });
+                if (errors.name) setErrors((p) => ({ ...p, name: '' }));
+              }}
+              placeholder="e.g. A. B. Patil / राजेश कुलकर्णी"
+              className={`rounded-xl ${fieldRing(form.name, form.name ? liveValidation.nameErr : errors.name || null)}`}
+            />
+            {(errors.name || (form.name && liveValidation.nameErr)) && (
+              <p className="text-xs text-red-600 dark:text-red-400 mt-1">
+                {errors.name || liveValidation.nameErr}
+              </p>
+            )}
+          </div>
+
+          <div>
+            <Label htmlFor="m-phone">Phone · फोन (10-digit Indian mobile)</Label>
+            <Input
+              id="m-phone"
+              type="tel"
+              inputMode="numeric"
+              value={form.phone}
+              onChange={(e) => {
+                setForm({ ...form, phone: sanitizePhoneInput(e.target.value) });
+                if (errors.phone) setErrors((p) => ({ ...p, phone: '' }));
+              }}
+              placeholder="e.g. 9820123456"
+              className={`rounded-xl font-mono ${fieldRing(form.phone, form.phone ? liveValidation.phoneErr : errors.phone || null)}`}
+            />
+            {(errors.phone || (form.phone && liveValidation.phoneErr)) && (
+              <p className="text-xs text-red-600 dark:text-red-400 mt-1">
+                {errors.phone || liveValidation.phoneErr}
+              </p>
+            )}
+          </div>
+
+          <div>
+            <Label htmlFor="m-role">Role · पद (अध्यक्ष, खजिनदार)</Label>
+            <Input
+              id="m-role"
+              value={form.role}
+              onChange={(e) => {
+                setForm({ ...form, role: sanitizeNameInput(e.target.value, true) });
+                if (errors.role) setErrors((p) => ({ ...p, role: '' }));
+              }}
+              placeholder="e.g. President, Treasurer, Volunteer"
+              className={`rounded-xl ${fieldRing(form.role, form.role ? liveValidation.roleErr : errors.role || null)}`}
+            />
+            {(errors.role || (form.role && liveValidation.roleErr)) && (
+              <p className="text-xs text-red-600 dark:text-red-400 mt-1">
+                {errors.role || liveValidation.roleErr}
+              </p>
+            )}
+          </div>
+
+          <div>
+            <Label htmlFor="m-resp">Responsibility · जबाबदारी</Label>
+            <Input
+              id="m-resp"
+              value={form.responsibility}
+              onChange={(e) => setForm({ ...form, responsibility: e.target.value })}
+              placeholder="e.g. Decoration, Aarti, Collection"
+              className="rounded-xl"
+            />
+          </div>
+
+          <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 pt-2">
+            <Button
+              variant="outline"
+              onClick={() => setModalOpen(false)}
+              className="w-full sm:w-auto rounded-xl"
+            >
+              Cancel · रद्द करा
+            </Button>
+            <Button
+              type="submit"
+              disabled={submitting || !liveValidation.isFormValid}
+              className="w-full sm:w-auto rounded-xl px-5"
+            >
+              {submitting ? 'Saving...' : 'Save · जतन करा'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      <ConfirmDialog
+        open={Boolean(deleting)}
+        onClose={() => setDeleting(null)}
+        onConfirm={handleDelete}
+        loading={submitting}
+        title="Delete member · सदस्य हटवा"
+        description={`Remove "${deleting?.name}" from Mandal members?`}
+      />
+    </div>
+  );
+}

@@ -259,15 +259,17 @@ export function DashboardView({
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-        className="relative overflow-hidden rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-900"
+        className="relative overflow-hidden rounded-xl border border-stone-200 dark:border-stone-800 bg-[#240F05] min-h-[250px] sm:min-h-[275px] lg:min-h-[300px] flex items-center"
       >
+        {/* Full-bleed Bappa portrait spanning the entire card, framed on mukut, tilak, and eyes */}
         <SafeImage
           src={ASSETS.heroMandap}
           alt="Ganpati Bappa on festive mandap sinhasan"
-          className="absolute inset-0 w-full h-full object-cover object-[center_22%]"
+          className="absolute inset-0 w-full h-full object-cover object-[50%_35%]"
           fallbackTitle={settings.mandalName}
         />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#2A1105]/86 via-[#2A1105]/45 to-[#2A1105]/20" />
+        {/* Soft edge scrims keeping text & countdown legible while Bappa's face stays bright across the card */}
+        <div className="absolute inset-0 bg-gradient-to-r from-[#240F05]/80 via-[#240F05]/18 to-[#240F05]/55" />
 
         <svg
           viewBox="0 0 180 180"
@@ -284,15 +286,15 @@ export function DashboardView({
           />
         </svg>
 
-        <div className="relative z-10 p-4 sm:p-6 lg:p-8 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5 lg:gap-6">
-          <div className="max-w-2xl min-w-0">
+        <div className="relative z-10 w-full p-4 sm:p-6 lg:p-8 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5 lg:gap-6">
+          <div className="max-w-xl lg:max-w-[430px] xl:max-w-[470px] min-w-0">
             <p className="text-xs font-medium text-amber-300 tracking-wide truncate">
               {settings.festivalName} · Reg. {settings.registrationNumber}
             </p>
             <h1 className="text-xl sm:text-3xl font-bold text-white mt-1.5 leading-tight break-words">
               {settings.mandalName}
             </h1>
-            <p className="text-xs sm:text-sm text-stone-200 mt-2 max-w-xl leading-relaxed">
+            <p className="text-xs sm:text-sm text-stone-200 mt-2 leading-relaxed">
               {t('heroDesc')}
             </p>
 

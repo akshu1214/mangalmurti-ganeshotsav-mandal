@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import './server/loadEnv.ts';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -2050,7 +2050,7 @@ async function startServer() {
 
   const PORT = Number(process.env.PORT) || 3000;
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`UtsavMandala server listening on http://0.0.0.0:${PORT}`);
+    console.log(`UtsavMandala server listening on http://localhost:${PORT} (0.0.0.0:${PORT})`);
   });
 }
 

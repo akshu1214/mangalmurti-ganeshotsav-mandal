@@ -9,10 +9,10 @@ const TRANSLATIONS = {
     // Brand & Shell
     appName: 'Mangalmurti Mandal',
     appSubtitle: 'Prakashnagar, Sangli',
-    signIn: 'Sign In',
-    setupAdmin: 'Setup Admin',
-    setupSuperAdmin: 'Setup Super Admin',
-    committeeSignIn: 'Committee Sign In',
+    signIn: 'Admin Sign In',
+    setupAdmin: 'Set Admin Password',
+    setupSuperAdmin: 'Set Admin Password',
+    committeeSignIn: 'Admin Sign In',
     signOut: 'Sign Out',
     signedOutToast: 'Signed out securely',
     lightMode: 'Light mode',
@@ -36,13 +36,13 @@ const TRANSLATIONS = {
     recordsLabel: 'records',
 
     // Read-only preview banner
-    readOnlyTitle: 'Read-Only Preview',
+    readOnlyTitle: 'Visitor View-Only Mode',
     readOnlyDescBootstrap:
-      'member phone numbers and donor contact info are protected. Claim the initial Super Admin account to enable full editing and approvals.',
+      'Visitors can browse freely. Super Admin can set the admin password (or configure ADMIN_PASSCODE in Secrets) to add or edit records.',
     readOnlyDescLogin:
-      'member phone numbers and donor contact info are protected. Sign in with your committee role to add or modify records.',
-    claimSuperAdminArrow: 'Claim Super Admin →',
-    signInArrow: 'Sign In →',
+      'No signup needed for visitors. Only the Super Admin can sign in with the admin password to add or edit records.',
+    claimSuperAdminArrow: 'Set Admin Password →',
+    signInArrow: 'Admin Sign In →',
 
     // Navigation Groups & Items
     groupOverview: 'Overview',
@@ -79,7 +79,7 @@ const TRANSLATIONS = {
     passwordLabel: 'Password *',
     settingUp: 'Setting up...',
     signingIn: 'Signing in...',
-    claimSuperAdminBtn: 'Claim Super Admin',
+    claimSuperAdminBtn: 'Set Admin Password',
     resetPassword: 'Reset Password',
     resetPasswordOtp: 'Reset Password (OTP)',
     forgotPasswordPrompt: 'Forgot your password?',
@@ -402,10 +402,10 @@ const TRANSLATIONS = {
     // Brand & Shell
     appName: 'मंगलमूर्ती गणेशोत्सव मंडळ',
     appSubtitle: 'प्रकाशनगर, सांगली',
-    signIn: 'साइन इन',
-    setupAdmin: 'प्रशासक सेटअप',
-    setupSuperAdmin: 'मुख्य प्रशासक सेटअप',
-    committeeSignIn: 'समिती साइन इन',
+    signIn: 'प्रशासक साइन इन',
+    setupAdmin: 'प्रशासक पासवर्ड सेट करा',
+    setupSuperAdmin: 'प्रशासक पासवर्ड सेट करा',
+    committeeSignIn: 'प्रशासक साइन इन',
     signOut: 'साइन आउट',
     signedOutToast: 'सुरक्षितपणे साइन आउट झाले',
     lightMode: 'लाईट मोड',
@@ -429,13 +429,13 @@ const TRANSLATIONS = {
     recordsLabel: 'नोंदी',
 
     // Read-only preview banner
-    readOnlyTitle: 'केवळ पाहण्यासाठी (प्रीव्ह्यू)',
+    readOnlyTitle: 'प्रेक्षक (फक्त पाहण्यासाठी)',
     readOnlyDescBootstrap:
-      'सभासद व देणगीदारांचे संपर्क क्रमांक सुरक्षित ठेवले आहेत. नोंदी बदलण्यासाठी व मंजुरीसाठी प्रथम मुख्य प्रशासक खाते तयार करा.',
+      'प्रेक्षक सर्व माहिती पाहू शकतात. नोंदी जोडण्यासाठी किंवा बदलण्यासाठी मुख्य प्रशासक पासवर्ड सेट करा किंवा ADMIN_PASSCODE कॉन्फिगर करा.',
     readOnlyDescLogin:
-      'सभासद व देणगीदारांचे संपर्क क्रमांक सुरक्षित ठेवले आहेत. नोंदी जोडण्यासाठी किंवा बदलण्यासाठी समिती खात्याने साइन इन करा.',
-    claimSuperAdminArrow: 'मुख्य प्रशासक खाते तयार करा →',
-    signInArrow: 'साइन इन करा →',
+      'प्रेक्षकांसाठी साइन अप आवश्यक नाही. फक्त मुख्य प्रशासक पासवर्डने साइन इन करून नोंदी जोडू किंवा बदलू शकतात.',
+    claimSuperAdminArrow: 'प्रशासक पासवर्ड सेट करा →',
+    signInArrow: 'प्रशासक साइन इन →',
 
     // Navigation Groups & Items
     groupOverview: 'आढावा',
@@ -472,7 +472,7 @@ const TRANSLATIONS = {
     passwordLabel: 'पासवर्ड *',
     settingUp: 'सेटअप सुरू आहे...',
     signingIn: 'साइन इन होत आहे...',
-    claimSuperAdminBtn: 'मुख्य प्रशासक खाते तयार करा',
+    claimSuperAdminBtn: 'प्रशासक पासवर्ड सेट करा',
     resetPassword: 'पासवर्ड बदला',
     resetPasswordOtp: 'पासवर्ड बदला (OTP)',
     forgotPasswordPrompt: 'पासवर्ड विसरलात का?',

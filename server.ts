@@ -1006,17 +1006,22 @@ export async function createApp(options: CreateAppOptions = {}) {
 
     const db = loadDatabase();
     const envPasscode = process.env.ADMIN_PASSCODE?.trim();
-    const emailInput = (parsed.data.email || '').trim().toLowerCase();
 
-    // Optional server-side env passcode override (password-only or with email)
-    if (envPasscode && verifyPlainPasscodeTimingSafe(parsed.data.password, envPasscode)) {
+    // When ADMIN_PASSCODE is configured, ONLY that passcode can sign in as Super Admin
+    if (envPasscode) {
+      if (!verifyPlainPasscodeTimingSafe(parsed.data.password, envPasscode)) {
+        recordLoginFailure(ipKey);
+        res.status(401).json({ error: 'Incorrect admin password. Please try again.' });
+        return;
+      }
+
       clearLoginFailures(ipKey);
       const envUser: StoredUser = {
         id: 'env-super-admin',
         name: 'Mandal Super Admin',
-        email: emailInput.includes('@') ? emailInput : 'admin@mandal.local',
+        email: 'admin@mandal.local',
         role: 'Super Admin',
-        designation: 'Configured Administrator',
+        designation: 'Super Admin',
         active: true,
         passwordHash: '',
         createdAt: new Date().toISOString(),
@@ -1027,7 +1032,7 @@ export async function createApp(options: CreateAppOptions = {}) {
         actorRole: 'Super Admin',
         action: 'AUTH',
         module: 'Security',
-        summary: 'Signed in using configured server admin passcode',
+        summary: 'Super Admin signed in via ADMIN_PASSCODE',
       });
       saveDatabase(db);
       const token = signToken(envUser.id, 'Super Admin');
@@ -1039,45 +1044,33 @@ export async function createApp(options: CreateAppOptions = {}) {
       return;
     }
 
-    let matchedUser: StoredUser | undefined;
-    if (emailInput) {
-      const candidate = db.users.find((u) => u.active && u.email.toLowerCase() === emailInput);
-      if (candidate && verifyPassword(parsed.data.password, candidate.passwordHash)) {
-        matchedUser = candidate;
-      }
-    } else {
-      // Password-only sign-in: check active Super Admin accounts first, then other active committee users
-      const activeUsers = [
-        ...db.users.filter((u) => u.active && u.role === 'Super Admin'),
-        ...db.users.filter((u) => u.active && u.role !== 'Super Admin'),
-      ];
-      matchedUser = activeUsers.find((u) => verifyPassword(parsed.data.password, u.passwordHash));
-    }
+    // Preview fallback when ADMIN_PASSCODE is not yet configured: only the claimed Super Admin hash is accepted
+    const superAdmin = db.users.find(
+      (u) => u.active && u.role === 'Super Admin' && verifyPassword(parsed.data.password, u.passwordHash),
+    );
 
-    if (!matchedUser) {
+    if (!superAdmin) {
       recordLoginFailure(ipKey);
-      res.status(401).json({
-        error: emailInput ? 'Invalid email or password.' : 'Incorrect password. Please try again.',
-      });
+      res.status(401).json({ error: 'Incorrect admin password. Please try again.' });
       return;
     }
 
     clearLoginFailures(ipKey);
-    matchedUser.lastLoginAt = new Date().toISOString();
+    superAdmin.lastLoginAt = new Date().toISOString();
     appendAuditLog(db, {
-      actorName: matchedUser.name,
-      actorRole: matchedUser.role,
+      actorName: superAdmin.name,
+      actorRole: superAdmin.role,
       action: 'AUTH',
       module: 'Security',
-      summary: `${matchedUser.name} (${matchedUser.role}) signed in`,
+      summary: 'Super Admin signed in',
     });
     saveDatabase(db);
 
-    const token = signToken(matchedUser.id, matchedUser.role);
+    const token = signToken(superAdmin.id, superAdmin.role);
     res.json({
       token,
-      user: stripPasswordHash(matchedUser),
-      permissions: getPermissionsForRole(matchedUser.role),
+      user: stripPasswordHash(superAdmin),
+      permissions: getPermissionsForRole(superAdmin.role),
     });
   });
 
@@ -2037,96 +2030,23 @@ export async function createApp(options: CreateAppOptions = {}) {
   });
 
   // --- Admin User Management (Super Admin only) ---
-  app.post('/api/admin/users', requirePermission('canManageUsers'), (req: AuthedRequest, res) => {
-    const parsed = createUserSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: formatZodError(parsed.error) });
-      return;
-    }
-    const db = loadDatabase();
-    const emailLower = parsed.data.email.toLowerCase();
-    if (db.users.some((u) => u.email.toLowerCase() === emailLower)) {
-      res.status(409).json({ error: 'An account with this email already exists.' });
-      return;
-    }
-    const phone10 = normalizeIndianPhone10(parsed.data.phone);
-    const user: StoredUser = {
-      id: nextId('usr'),
-      name: parsed.data.name,
-      email: emailLower,
-      phone: phone10.length === 10 ? formatIndianE164(phone10) : undefined,
-      role: parsed.data.role,
-      designation: parsed.data.designation,
-      active: true,
-      passwordHash: hashPassword(parsed.data.password),
-      createdAt: new Date().toISOString(),
-    };
-    db.users.unshift(user);
-    appendAuditLog(db, {
-      actorName: req.authUser!.name,
-      actorRole: req.authUser!.role,
-      action: 'CREATE',
-      module: 'Users',
-      summary: `Created ${user.role} account for ${user.name} (${user.email})`,
+  // Additional user signups/accounts are disabled — only Super Admin signs in via ADMIN_PASSCODE
+  app.post('/api/admin/users', requirePermission('canManageUsers'), (_req: AuthedRequest, res) => {
+    res.status(403).json({
+      error: 'User accounts are disabled. Only Super Admin signs in using ADMIN_PASSCODE; all others are view-only visitors.',
     });
-    saveDatabase(db);
-    res.status(201).json({ user: stripPasswordHash(user) });
   });
 
-  app.put('/api/admin/users/:id', requirePermission('canManageUsers'), (req: AuthedRequest, res) => {
-    const parsed = updateUserSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: formatZodError(parsed.error) });
-      return;
-    }
-    const db = loadDatabase();
-    const user = db.users.find((u) => u.id === req.params.id);
-    if (!user) {
-      res.status(404).json({ error: 'User not found.' });
-      return;
-    }
-    if (parsed.data.name !== undefined) user.name = parsed.data.name;
-    if (parsed.data.phone !== undefined) {
-      const phone10 = normalizeIndianPhone10(parsed.data.phone);
-      user.phone = phone10.length === 10 ? formatIndianE164(phone10) : undefined;
-    }
-    if (parsed.data.role !== undefined) user.role = parsed.data.role;
-    if (parsed.data.designation !== undefined) user.designation = parsed.data.designation;
-    if (parsed.data.active !== undefined) user.active = parsed.data.active;
-    if (parsed.data.password) user.passwordHash = hashPassword(parsed.data.password);
-
-    appendAuditLog(db, {
-      actorName: req.authUser!.name,
-      actorRole: req.authUser!.role,
-      action: 'UPDATE',
-      module: 'Users',
-      summary: `Updated account ${user.name} (${user.role}, ${user.active ? 'Active' : 'Suspended'})`,
+  app.put('/api/admin/users/:id', requirePermission('canManageUsers'), (_req: AuthedRequest, res) => {
+    res.status(403).json({
+      error: 'User accounts are disabled. Update ADMIN_PASSCODE in environment variables to change the Admin password.',
     });
-    saveDatabase(db);
-    res.json({ user: stripPasswordHash(user) });
   });
 
-  app.delete('/api/admin/users/:id', requirePermission('canManageUsers'), (req: AuthedRequest, res) => {
-    const db = loadDatabase();
-    if (req.authUser?.id === req.params.id) {
-      res.status(400).json({ error: 'You cannot delete your own active admin account.' });
-      return;
-    }
-    const idx = db.users.findIndex((u) => u.id === req.params.id);
-    if (idx === -1) {
-      res.status(404).json({ error: 'User not found.' });
-      return;
-    }
-    const [removed] = db.users.splice(idx, 1);
-    appendAuditLog(db, {
-      actorName: req.authUser!.name,
-      actorRole: req.authUser!.role,
-      action: 'DELETE',
-      module: 'Users',
-      summary: `Deleted user account ${removed.name} (${removed.role})`,
+  app.delete('/api/admin/users/:id', requirePermission('canManageUsers'), (_req: AuthedRequest, res) => {
+    res.status(403).json({
+      error: 'User accounts are disabled. Only Super Admin signs in using ADMIN_PASSCODE.',
     });
-    saveDatabase(db);
-    res.json({ ok: true });
   });
 
   // --- Year-Wise Financial Ledger + Advanced Bappa's Assistant Routes ---

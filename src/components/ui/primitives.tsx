@@ -129,7 +129,7 @@ export function CardHeader({ className, ...props }: React.HTMLAttributes<HTMLDiv
   return (
     <div
       className={cn(
-        'flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-stone-200/80 dark:border-stone-800',
+        'flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 px-4 sm:px-5 py-3.5 sm:py-4 border-b border-stone-200/80 dark:border-stone-800',
         className,
       )}
       {...props}
@@ -140,14 +140,14 @@ export function CardHeader({ className, ...props }: React.HTMLAttributes<HTMLDiv
 export function CardTitle({ className, ...props }: React.HTMLAttributes<HTMLHeadingElement>) {
   return (
     <h3
-      className={cn('text-base font-semibold tracking-tight text-stone-900 dark:text-stone-50', className)}
+      className={cn('text-sm sm:text-base font-semibold tracking-tight text-stone-900 dark:text-stone-50', className)}
       {...props}
     />
   );
 }
 
 export function CardContent({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('p-5', className)} {...props} />;
+  return <div className={cn('p-4 sm:p-5', className)} {...props} />;
 }
 
 // --- Form Controls ---
@@ -219,11 +219,16 @@ export function Modal({
 }: ModalProps) {
   useEffect(() => {
     if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [open, onClose]);
 
   const widthClass = {
@@ -250,19 +255,19 @@ export function Modal({
           aria-label={title}
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.98, y: 18 }}
+            initial={{ opacity: 0, scale: 0.98, y: 28 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.98, y: 14 }}
-            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            exit={{ opacity: 0, scale: 0.98, y: 20 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
             className={cn(
-              'w-full rounded-t-2xl sm:rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1B1714] text-stone-900 dark:text-stone-100 shadow-2xl max-h-[92dvh] sm:max-h-[90vh] flex flex-col overflow-hidden',
+              'w-full rounded-t-3xl sm:rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1B1714] text-stone-900 dark:text-stone-100 shadow-2xl max-h-[92dvh] sm:max-h-[90vh] flex flex-col overflow-hidden',
               widthClass,
             )}
           >
             <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0" aria-hidden="true">
-              <span className="w-10 h-1 rounded-full bg-stone-300 dark:bg-stone-700" />
+              <span className="w-10 h-1.5 rounded-full bg-stone-300 dark:bg-stone-700" />
             </div>
-            <div className="flex items-start justify-between gap-3 px-4 sm:px-5 py-3.5 sm:py-4 border-b border-stone-200 dark:border-stone-800 shrink-0">
+            <div className="flex items-start justify-between gap-3 px-4 sm:px-5 py-3 sm:py-4 border-b border-stone-200 dark:border-stone-800 shrink-0">
               <div className="min-w-0">
                 <h2 className="text-base sm:text-lg font-semibold text-stone-900 dark:text-stone-50 truncate">
                   {title}
@@ -273,11 +278,11 @@ export function Modal({
                   </p>
                 )}
               </div>
-              <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close dialog">
-                <X className="w-4 h-4" />
+              <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close dialog" className="shrink-0">
+                <X className="w-5 h-5 sm:w-4 sm:h-4" />
               </Button>
             </div>
-            <div className="p-4 sm:p-5 overflow-y-auto flex-1 pb-safe">{children}</div>
+            <div className="p-4 sm:p-5 overflow-y-auto overscroll-contain flex-1 pb-safe">{children}</div>
           </motion.div>
         </motion.div>
       )}
@@ -309,11 +314,11 @@ export function ConfirmDialog({
   return (
     <Modal open={open} onClose={onClose} title={title} maxWidth="sm">
       <p className="text-sm text-stone-600 dark:text-stone-300 leading-relaxed">{description}</p>
-      <div className="flex items-center justify-end gap-3 mt-6">
-        <Button variant="outline" onClick={onClose} disabled={loading}>
+      <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 sm:gap-3 mt-6">
+        <Button variant="outline" onClick={onClose} disabled={loading} className="w-full sm:w-auto">
           {t('cancel')}
         </Button>
-        <Button variant="destructive" onClick={onConfirm} disabled={loading}>
+        <Button variant="destructive" onClick={onConfirm} disabled={loading} className="w-full sm:w-auto">
           {loading ? t('deleting') : confirmLabel || t('deleteRecord')}
         </Button>
       </div>

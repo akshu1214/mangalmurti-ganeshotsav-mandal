@@ -24,7 +24,7 @@ import {
 } from './store.ts';
 import { checkRecordDuplicate, ensureFestivalYearExists } from './yearLedger.ts';
 
-const VALID_MODULES: AiRecordModule[] = ['donation', 'expense', 'member', 'event', 'document'];
+const VALID_MODULES: AiRecordModule[] = ['donation', 'expense', 'member', 'document'];
 const VALID_PAYMENT_METHODS: PaymentMethod[] = ['Cash', 'UPI', 'Bank Transfer', 'Cheque', 'Other'];
 const VALID_EVENT_TYPES: EventType[] = [
   'Aarti',
@@ -564,6 +564,12 @@ export function prepareCreateActionPlan(
     return buildSignInRequiredResult('add/create');
   }
 
+  if (args.module === 'event') {
+    return {
+      label: 'Unsupported Section',
+      data: { prepared: false, unsupportedModule: true, message: 'This section is not available on the website.' },
+    };
+  }
   const mod: AiRecordModule = VALID_MODULES.includes(args.module as AiRecordModule)
     ? (args.module as AiRecordModule)
     : 'donation';
@@ -762,6 +768,12 @@ export function prepareUpdateActionPlan(
     return buildSignInRequiredResult('update/edit');
   }
 
+  if (args.module === 'event') {
+    return {
+      label: 'Unsupported Section',
+      data: { prepared: false, unsupportedModule: true, message: 'This section is not available on the website.' },
+    };
+  }
   const mod: AiRecordModule = VALID_MODULES.includes(args.module as AiRecordModule)
     ? (args.module as AiRecordModule)
     : 'donation';
@@ -1223,6 +1235,12 @@ export function prepareDeleteActionPlan(
     return buildSignInRequiredResult('delete/remove');
   }
 
+  if (args.module === 'event') {
+    return {
+      label: 'Unsupported Section',
+      data: { prepared: false, unsupportedModule: true, message: 'This section is not available on the website.' },
+    };
+  }
   const mod: AiRecordModule = VALID_MODULES.includes(args.module as AiRecordModule)
     ? (args.module as AiRecordModule)
     : 'donation';

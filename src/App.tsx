@@ -126,6 +126,16 @@ export default function App() {
     return () => window.removeEventListener('mousedown', handleOutside);
   }, [notificationsOpen]);
 
+  // Prevent background body scroll when mobile drawer is open
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [mobileMenuOpen]);
+
   // Global keyboard navigation (Escape closes overlays, Alt+1..5 switches primary sections)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -255,6 +265,7 @@ export default function App() {
       <div
         className={cn(
           'py-4 flex items-center bg-gradient-to-r from-[#EA580C] via-[#F97316] to-[#F59E0B] text-white shadow-xs shrink-0',
+          isMobile && 'pt-safe',
           collapsed ? 'px-3 justify-center' : 'px-4 justify-between gap-2',
         )}
       >
@@ -288,7 +299,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setMobileMenuOpen(false)}
-            className="p-1.5 rounded-lg text-white/90 hover:bg-white/20 cursor-pointer"
+            className="h-11 w-11 -mr-1.5 flex items-center justify-center rounded-xl text-white/90 hover:bg-white/20 active:scale-95 transition-transform cursor-pointer shrink-0"
             aria-label="Close navigation"
           >
             <X className="w-5 h-5" />
@@ -350,8 +361,8 @@ export default function App() {
                       setMobileMenuOpen(false);
                     }}
                     className={cn(
-                      'relative w-full flex items-center rounded-lg text-sm font-medium transition-colors whitespace-nowrap cursor-pointer',
-                      collapsed ? 'justify-center px-2 py-2.5' : 'gap-3 px-3 py-2.5',
+                      'relative w-full flex items-center rounded-xl text-sm font-medium transition-colors whitespace-nowrap cursor-pointer',
+                      isMobile ? 'min-h-[46px] gap-3 px-3.5 py-2.5' : collapsed ? 'justify-center px-2 py-2.5' : 'gap-3 px-3 py-2.5',
                       active
                         ? 'text-white dark:text-white'
                         : 'text-[#6B3716] dark:text-stone-400 hover:bg-[#F7D7B2]/75 dark:hover:bg-stone-800/70 hover:text-[#3A1A06] dark:hover:text-stone-100',
@@ -382,7 +393,19 @@ export default function App() {
       </nav>
 
       {/* Sidebar Account Footer */}
-      <div className="p-3 border-t border-[#EBBF8B]/80 dark:border-[#3A281D] shrink-0 space-y-2.5">
+      <div className={cn('p-3 border-t border-[#EBBF8B]/80 dark:border-[#3A281D] shrink-0 space-y-2.5', isMobile && 'pb-safe')}>
+        {isMobile && (
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#EBBF8B]/60 dark:border-[#3A281D]">
+            <button
+              type="button"
+              onClick={() => setDarkMode((d) => !d)}
+              className="flex-1 h-10 px-3 rounded-xl bg-white/75 dark:bg-stone-900/70 border border-[#EBBF8B]/80 dark:border-stone-800 text-xs font-medium text-[#5A2D0C] dark:text-stone-200 inline-flex items-center justify-center gap-2 active:scale-95 transition-transform cursor-pointer"
+            >
+              {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-saffron-600" />}
+              <span>{darkMode ? t('lightMode') : t('darkMode')}</span>
+            </button>
+          </div>
+        )}
         {currentUser ? (
           collapsed ? (
             <div className="flex justify-center">
@@ -421,9 +444,12 @@ export default function App() {
           <div className={collapsed ? 'flex flex-col items-center gap-1.5' : 'space-y-1.5'}>
             <Button
               variant="primary"
-              size={collapsed ? 'icon' : 'sm'}
+              size={collapsed ? 'icon' : isMobile ? 'md' : 'sm'}
               className={collapsed ? 'mx-auto' : 'w-full'}
-              onClick={() => handleRequireAuth('login')}
+              onClick={() => {
+                setMobileMenuOpen(false);
+                handleRequireAuth('login');
+              }}
               title={t('committeeSignIn')}
             >
               <Lock className="w-3.5 h-3.5" />
@@ -440,8 +466,8 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen bg-[var(--background)] text-[var(--foreground)] flex">
-        <Toaster position="top-right" richColors />
+      <div className="min-h-[100dvh] bg-[var(--background)] text-[var(--foreground)] flex">
+        <Toaster position="top-center" richColors />
 
         {/* Desktop Collapsible Sidebar */}
         <motion.aside
@@ -490,12 +516,13 @@ export default function App() {
         {/* Main Content Shell */}
         <div className="flex-1 min-w-0 flex flex-col">
           {/* Clean Contextual Top Bar */}
-          <header className="sticky top-0 z-30 h-14 sm:h-15 bg-[#FFF3E3]/95 dark:bg-[#19120D]/95 backdrop-blur-xs border-b border-[#EBBF8B] dark:border-amber-900/40 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-3 transition-colors duration-200">
-            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <header className="sticky top-0 z-30 pt-safe bg-[#FFF3E3]/95 dark:bg-[#19120D]/95 backdrop-blur-md border-b border-[#EBBF8B] dark:border-amber-900/40 px-3 sm:px-6 transition-colors duration-200">
+            <div className="h-14 sm:h-15 flex items-center justify-between gap-2 sm:gap-3">
+            <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
-                className="lg:hidden h-10 w-10 -ml-1.5 flex items-center justify-center rounded-lg text-[#7C2D12] dark:text-amber-200 hover:bg-[#F7DCBC] dark:hover:bg-amber-900/30 active:scale-95 transition-transform cursor-pointer shrink-0"
+                className="lg:hidden h-11 w-11 -ml-1.5 flex items-center justify-center rounded-xl text-[#7C2D12] dark:text-amber-200 hover:bg-[#F7DCBC] dark:hover:bg-amber-900/30 active:scale-95 transition-transform cursor-pointer shrink-0"
                 aria-label="Open menu"
               >
                 <Menu className="w-5 h-5" />
@@ -505,7 +532,7 @@ export default function App() {
                   {t('appName')}
                 </span>
                 <span className="text-[#E0A76B] dark:text-amber-800 hidden md:inline">/</span>
-                <span className="font-semibold text-[#431E0C] dark:text-amber-50 truncate text-sm sm:text-base">
+                <span className="font-semibold text-[#431E0C] dark:text-amber-50 truncate text-base">
                   {activeNavLabel}
                 </span>
               </div>
@@ -522,7 +549,7 @@ export default function App() {
                   type="button"
                   onClick={() => setLang('en')}
                   className={cn(
-                    'px-2 sm:px-2.5 py-1.5 rounded-md text-[11px] sm:text-xs font-medium transition-all whitespace-nowrap cursor-pointer',
+                    'min-h-[34px] px-2 sm:px-2.5 py-1.5 rounded-md text-[11px] sm:text-xs font-medium transition-all whitespace-nowrap cursor-pointer',
                     lang === 'en'
                       ? 'bg-white dark:bg-[#1B1714] text-stone-900 dark:text-stone-50 shadow-xs'
                       : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200',
@@ -534,7 +561,7 @@ export default function App() {
                   type="button"
                   onClick={() => setLang('mr')}
                   className={cn(
-                    'px-2 sm:px-2.5 py-1.5 rounded-md text-[11px] sm:text-xs font-medium transition-all whitespace-nowrap cursor-pointer inline-flex items-center gap-1',
+                    'min-h-[34px] px-2 sm:px-2.5 py-1.5 rounded-md text-[11px] sm:text-xs font-medium transition-all whitespace-nowrap cursor-pointer inline-flex items-center gap-1',
                     lang === 'mr'
                       ? 'bg-saffron-600 text-white shadow-xs'
                       : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200',
@@ -554,7 +581,7 @@ export default function App() {
                   aria-label={t('notificationsTitle')}
                   aria-expanded={notificationsOpen}
                   title={t('notificationsTitle')}
-                  className="relative h-9 w-9 sm:h-10 sm:w-10"
+                  className="relative h-10 w-10"
                 >
                   <Bell className="w-4 h-4" />
                   {liveNotifications.length > 0 && (
@@ -630,7 +657,7 @@ export default function App() {
                 onClick={() => setDarkMode((d) => !d)}
                 aria-label={darkMode ? t('lightMode') : t('darkMode')}
                 title={darkMode ? t('lightMode') : t('darkMode')}
-                className="h-9 w-9 sm:h-10 sm:w-10"
+                className="hidden sm:inline-flex h-10 w-10"
               >
                 {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </Button>
@@ -640,9 +667,9 @@ export default function App() {
                   variant="outline"
                   size="sm"
                   onClick={() => setSection('admin')}
-                  className="h-9 px-2.5 sm:px-3"
+                  className="h-10 sm:h-9 px-2.5 sm:px-3"
                 >
-                  <Shield className="w-3.5 h-3.5 text-saffron-600 dark:text-amber-400" />
+                  <Shield className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-saffron-600 dark:text-amber-400" />
                   <span className="hidden sm:inline max-w-[120px] truncate">{currentUser.name}</span>
                   <span className="text-stone-400 hidden md:inline">· {tRole(currentUser.role)}</span>
                 </Button>
@@ -651,10 +678,10 @@ export default function App() {
                   <Button
                     size="sm"
                     onClick={() => handleRequireAuth('login')}
-                    className="h-9 px-2.5 sm:px-3"
+                    className="h-10 sm:h-9 px-2.5 sm:px-3"
                   >
                     <Lock className="w-3.5 h-3.5" />
-                    <span className="hidden min-[380px]:inline">
+                    <span className="hidden min-[390px]:inline">
                       {authStatus && !authStatus.hasAdmin && !authStatus.envAdminConfigured
                         ? t('setupAdmin')
                         : t('signIn')}
@@ -663,12 +690,13 @@ export default function App() {
                 </div>
               )}
             </div>
+            </div>
           </header>
 
           {/* Read-Only Preview Banner (Unauthenticated Users Only) */}
           {!loading && !error && !currentUser && (
             <div className="px-3 sm:px-6 pt-3 sm:pt-4">
-              <div className="max-w-[1400px] mx-auto rounded-lg border border-amber-200 dark:border-amber-900/50 bg-amber-50/80 dark:bg-amber-950/25 px-3.5 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="max-w-[1400px] mx-auto rounded-xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/80 dark:bg-amber-950/25 px-3.5 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="text-stone-700 dark:text-stone-300 leading-relaxed">
                   <strong>{t('readOnlyTitle')}</strong> —{' '}
                   {authStatus && !authStatus.hasAdmin && !authStatus.envAdminConfigured
@@ -679,7 +707,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => handleRequireAuth('login')}
-                    className="font-semibold text-saffron-700 dark:text-amber-400 hover:underline cursor-pointer"
+                    className="font-semibold text-saffron-700 dark:text-amber-400 hover:underline py-1 cursor-pointer"
                   >
                     {authStatus && !authStatus.hasAdmin && !authStatus.envAdminConfigured
                       ? t('claimSuperAdminArrow')
@@ -691,7 +719,7 @@ export default function App() {
           )}
 
           {/* Main Viewport with Smooth Page Transitions */}
-          <main className="flex-1 p-3 sm:p-5 lg:p-6 pb-24 lg:pb-8">
+          <main className="flex-1 p-3 sm:p-5 lg:p-6 pb-mobile-nav lg:pb-8">
             <div className="max-w-[1400px] mx-auto w-full min-w-0">
               {loading ? (
                 <div className="space-y-6">
@@ -795,7 +823,7 @@ export default function App() {
         {/* Compact Mobile Bottom Navigation Bar */}
         <nav
           aria-label="Mobile quick navigation"
-          className="lg:hidden fixed bottom-0 inset-x-0 z-30 min-h-14 pb-safe bg-[#FFF3E3]/95 dark:bg-[#19120D]/95 backdrop-blur-md border-t border-[#EBBF8B] dark:border-[#3A281D] grid grid-cols-5 items-center px-1"
+          className="lg:hidden fixed bottom-0 inset-x-0 z-30 pb-safe bg-[#FFF3E3]/95 dark:bg-[#19120D]/95 backdrop-blur-md border-t border-[#EBBF8B] dark:border-[#3A281D] shadow-[0_-4px_20px_-6px_rgba(43,22,8,0.12)] grid grid-cols-5 items-center px-1"
         >
           {MOBILE_BOTTOM_TABS.map((tab) => {
             const Icon = tab.icon;
@@ -806,7 +834,7 @@ export default function App() {
                 type="button"
                 onClick={() => setSection(tab.id)}
                 className={cn(
-                  'relative flex flex-col items-center justify-center min-h-[52px] py-1.5 gap-0.5 text-[10px] font-semibold transition-colors active:scale-95 cursor-pointer min-w-0',
+                  'relative flex flex-col items-center justify-center min-h-[56px] py-1.5 gap-1 text-[10px] font-semibold transition-colors active:scale-95 cursor-pointer min-w-0',
                   active
                     ? 'text-[#C2410C] dark:text-amber-400'
                     : 'text-[#7C4724] dark:text-stone-400',
@@ -815,21 +843,21 @@ export default function App() {
                 {active && (
                   <motion.span
                     layoutId="mobile-bottom-indicator"
-                    className="absolute top-0 left-2 right-2 h-0.5 rounded-full bg-gradient-to-r from-[#EA580C] to-[#F59E0B] dark:bg-amber-400"
+                    className="absolute top-0 left-2.5 right-2.5 h-[2.5px] rounded-full bg-gradient-to-r from-[#EA580C] to-[#F59E0B] dark:bg-amber-400"
                   />
                 )}
-                <Icon className="w-4 h-4 shrink-0" />
-                <span className="truncate max-w-full px-0.5">{t(tab.labelKey)}</span>
+                <Icon className="w-[19px] h-[19px] shrink-0" />
+                <span className="truncate max-w-full px-0.5 leading-none">{t(tab.labelKey)}</span>
               </button>
             );
           })}
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
-            className="flex flex-col items-center justify-center min-h-[52px] py-1.5 gap-0.5 text-[10px] font-semibold text-[#7C4724] dark:text-stone-400 active:scale-95 cursor-pointer min-w-0"
+            className="flex flex-col items-center justify-center min-h-[56px] py-1.5 gap-1 text-[10px] font-semibold text-[#7C4724] dark:text-stone-400 active:scale-95 cursor-pointer min-w-0"
           >
-            <Menu className="w-4 h-4 shrink-0" />
-            <span className="truncate max-w-full px-0.5">{t('mobileMenuLabel')}</span>
+            <Menu className="w-[19px] h-[19px] shrink-0" />
+            <span className="truncate max-w-full px-0.5 leading-none">{t('mobileMenuLabel')}</span>
           </button>
         </nav>
 

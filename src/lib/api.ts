@@ -1,4 +1,12 @@
-import type { AuthUser, Donation, Expense, MandalSnapshot, RolePermissions } from '../types/mandal';
+import type {
+  AuthUser,
+  Donation,
+  Expense,
+  GalleryItem,
+  MandalDocument,
+  MandalSnapshot,
+  RolePermissions,
+} from '../types/mandal';
 
 // Hold Bearer token strictly in memory (never in localStorage or sessionStorage)
 let sessionToken: string | null = null;
@@ -21,6 +29,7 @@ export class ApiError extends Error {
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
+  headers.set('X-Requested-With', 'XMLHttpRequest');
   if (sessionToken) {
     headers.set('Authorization', `Bearer ${sessionToken}`);
   }
@@ -31,7 +40,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set('Content-Type', 'application/json');
   }
 
-  const res = await fetch(path, { ...init, headers });
+  const res = await fetch(path, { ...init, headers, credentials: 'include' });
   const text = await res.text();
   let json: Record<string, unknown> = {};
   if (text) {
@@ -199,11 +208,24 @@ export const api = {
 
   // Gallery & Documents
   createGalleryItem: (payload: unknown) =>
-    request('/api/gallery', { method: 'POST', body: JSON.stringify(payload) }),
+    request<{ item: GalleryItem }>('/api/gallery', { method: 'POST', body: JSON.stringify(payload) }),
+  updateGalleryItem: (id: string, payload: unknown) =>
+    request<{ item: GalleryItem }>(`/api/gallery/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
   deleteGalleryItem: (id: string) => request(`/api/gallery/${id}`, { method: 'DELETE' }),
 
   createDocument: (payload: unknown) =>
-    request('/api/documents', { method: 'POST', body: JSON.stringify(payload) }),
+    request<{ document: MandalDocument }>('/api/documents', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateDocument: (id: string, payload: unknown) =>
+    request<{ document: MandalDocument }>(`/api/documents/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
   deleteDocument: (id: string) => request(`/api/documents/${id}`, { method: 'DELETE' }),
 
   // Admin Users
@@ -361,6 +383,7 @@ export async function streamBappaConversationMessage(params: {
   const headers = new Headers({
     'Content-Type': 'application/json',
     Accept: 'text/event-stream',
+    'X-Requested-With': 'XMLHttpRequest',
     'X-Bappa-Session': getGuestChatSessionId(),
   });
   if (sessionToken) {
@@ -370,6 +393,7 @@ export async function streamBappaConversationMessage(params: {
   const res = await fetch(params.url, {
     method: 'POST',
     headers,
+    credentials: 'include',
     body: JSON.stringify({ ...params.body, stream: true }),
     signal: params.signal,
   });

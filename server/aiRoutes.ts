@@ -18,7 +18,6 @@ import {
   prepareFileActionPlan,
   prepareUpdateActionPlan,
   searchDonationsInDb,
-  searchEventsTool,
   searchExpensesInDb,
 } from './aiCrudEngine.ts';
 import { getPermissionsForRole, maskEmail, maskPhone } from './auth.ts';
@@ -63,7 +62,7 @@ interface MountDeps {
   buildAssistantContextSummary: (db: MandalDatabase, canViewSensitivePII: boolean) => string;
 }
 
-const VALID_MODULES: AiRecordModule[] = ['donation', 'expense', 'member', 'event', 'document'];
+const VALID_MODULES: AiRecordModule[] = ['donation', 'expense', 'member', 'document'];
 const VALID_SECTIONS: NavSection[] = [
   'dashboard',
   'members',
@@ -137,7 +136,7 @@ const sendMessageSchema = z.object({
 
 const importRecordItemSchema = z.object({
   id: z.string().trim().min(1).max(80),
-  module: z.enum(['donation', 'expense', 'member', 'event', 'document']),
+  module: z.enum(['donation', 'expense', 'member', 'document']),
   festivalYear: z.number().int().min(1980).max(2100),
   title: z.string().trim().max(160),
   personOrVendor: z.string().trim().max(140).default(''),
@@ -330,7 +329,37 @@ function buildToolsForRequest(
       };
     },
 
-    searchEvents: (args) => searchEventsTool(db, args),
+    searchGallery: (args) => {
+      const q = String(args.query || '').trim().toLowerCase();
+      const year = typeof args.year === 'number' ? Math.trunc(args.year) : undefined;
+      const mediaType =
+        args.mediaType === 'photo' || args.mediaType === 'video' ? args.mediaType : undefined;
+      const matches = db.gallery.filter((item) => {
+        if (year && item.year !== year) return false;
+        if (mediaType && item.mediaType !== mediaType) return false;
+        if (q) {
+          const hay = `${item.title} ${item.eventName} ${item.description} ${item.uploadedBy}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+      return {
+        label: 'Mandal Gallery Archive',
+        data: {
+          totalGalleryItems: db.gallery.length,
+          matchedCount: matches.length,
+          items: matches.slice(0, 20).map((item) => ({
+            id: item.id,
+            title: item.title,
+            mediaType: item.mediaType,
+            year: item.year,
+            eventName: item.eventName,
+            description: item.description,
+            uploadedBy: item.uploadedBy,
+          })),
+        },
+      };
+    },
 
     searchDocuments: (args) => {
       const q = String(args.query || '').trim().toLowerCase();
@@ -338,23 +367,27 @@ function buildToolsForRequest(
       const matches = db.documents.filter((doc) => {
         if (year && doc.year !== year) return false;
         if (q) {
-          const hay = `${doc.title} ${doc.category} ${doc.documentNo} ${doc.issuedBy}`.toLowerCase();
+          const hay =
+            `${doc.title} ${doc.category} ${doc.documentNo} ${doc.issuedBy} ${doc.notes || ''}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
       });
       return {
-        label: 'Mandal Documents Archive',
+        label: 'Mandal Permissions & Documents Archive',
         data: {
+          totalDocumentsInDb: db.documents.length,
           matchedCount: matches.length,
           documents: matches.slice(0, 20).map((doc) => ({
             id: doc.id,
             title: doc.title,
+            category: doc.category,
             year: doc.year,
             documentNo: doc.documentNo,
             issuedBy: doc.issuedBy,
             issueDate: doc.issueDate,
             expiryDate: doc.expiryDate,
+            notes: doc.notes,
           })),
         },
       };
@@ -1412,33 +1445,6 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
             createdAt: new Date().toISOString(),
           });
           counts.member++;
-          importedIds.add(item.id);
-        } else if (item.module === 'event') {
-          if (!perms.canManageEvents) {
-            counts.skippedUnauthorized++;
-            continue;
-          }
-          const evType: EventType = VALID_EVENT_TYPES.includes(item.category as EventType)
-            ? (item.category as EventType)
-            : 'Cultural';
-          db.events.unshift({
-            id: nextId('evt'),
-            name: item.title || 'Mandal Program',
-            type: evType,
-            date: item.date,
-            startTime: item.startTime || '19:00',
-            endTime: item.endTime || '21:00',
-            venue: item.venue || db.settings.address || 'Main Mandap',
-            description: item.purposeOrDescription || 'Ganeshotsav program',
-            budget: Math.round(item.amount),
-            actualSpend: 0,
-            expectedAttendance: 200,
-            actualAttendance: 0,
-            coordinator: req.authUser.name,
-            status: 'Upcoming',
-            createdAt: new Date().toISOString(),
-          });
-          counts.event++;
           importedIds.add(item.id);
         } else if (item.module === 'document') {
           if (!perms.canManageDocuments) {

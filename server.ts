@@ -4,12 +4,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import {
+  buildClearSessionCookieHeader,
+  buildSessionCookieHeader,
   getPermissionsForRole,
   hashPassword,
   isSafeMediaUrl,
   maskAddress,
   maskEmail,
   maskPhone,
+  parseSessionCookie,
   revokeToken,
   signToken,
   verifyPassword,
@@ -54,7 +57,6 @@ import {
   prepareDeleteActionPlan,
   prepareUpdateActionPlan,
   searchDonationsInDb,
-  searchEventsTool,
   searchExpensesInDb,
 } from './server/aiCrudEngine.ts';
 import { createAiAndYearRouter } from './server/aiRoutes.ts';
@@ -67,6 +69,7 @@ const __dirname = path.dirname(__filename);
 interface AuthedRequest extends Request {
   authUser?: StoredUser;
   authToken?: string;
+  authSource?: 'bearer' | 'cookie';
 }
 
 const ROLES = ['Super Admin', 'Treasurer', 'Secretary', 'Committee Member', 'Viewer'] as const;
@@ -493,6 +496,9 @@ function buildAssistantContextSummary(
   const summary = {
     mandal: {
       name: db.settings.mandalName,
+      address: db.settings.address,
+      registrationNumber: db.settings.registrationNumber,
+      upiId: db.settings.upiId,
       festivalName: db.settings.festivalName,
       festivalStartDate: db.settings.festivalStartDate,
       festivalEndDate: db.settings.festivalEndDate,
@@ -516,6 +522,7 @@ function buildAssistantContextSummary(
     counts: {
       totalMembers: db.members.length,
       activeMembers: db.members.filter((m) => m.status === 'Active').length,
+      galleryItems: db.gallery.length,
       documents: db.documents.length,
       festivalYearsTracked: db.festivalYears.map((y) => y.year),
     },
@@ -536,16 +543,66 @@ function buildAssistantContextSummary(
   return JSON.stringify(summary);
 }
 
+function isSafeCookieMutationRequest(req: Request): boolean {
+  const method = req.method.toUpperCase();
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
+    return true;
+  }
+
+  // Custom header cannot be attached cross-origin without an explicit CORS preflight
+  const xRequestedWith = req.headers['x-requested-with'];
+  if (typeof xRequestedWith === 'string' && xRequestedWith.toLowerCase() === 'xmlhttprequest') {
+    return true;
+  }
+
+  // Fallback: verify Origin matches request host (respecting reverse proxy X-Forwarded-Host)
+  const origin = req.headers.origin;
+  const rawHost =
+    (typeof req.headers['x-forwarded-host'] === 'string'
+      ? req.headers['x-forwarded-host'].split(',')[0].trim()
+      : undefined) || req.headers.host;
+
+  if (typeof origin === 'string' && rawHost) {
+    try {
+      const originHost = new URL(origin).host.toLowerCase();
+      if (originHost === rawHost.toLowerCase()) {
+        return true;
+      }
+    } catch {
+      return false;
+    }
+  }
+
+  return false;
+}
+
 function resolveAuthUser(req: AuthedRequest): StoredUser | undefined {
+  let token: string | null = null;
+  let source: 'bearer' | 'cookie' | undefined;
+
   const header = req.headers.authorization;
-  if (!header || !header.startsWith('Bearer ')) return undefined;
-  const token = header.slice('Bearer '.length).trim();
+  if (header && header.startsWith('Bearer ')) {
+    token = header.slice('Bearer '.length).trim();
+    source = 'bearer';
+  } else {
+    const cookieToken = parseSessionCookie(req.headers.cookie);
+    if (cookieToken) {
+      token = cookieToken;
+      source = 'cookie';
+    }
+  }
+
+  if (!token) return undefined;
   const payload = verifyToken(token);
   if (!payload) return undefined;
 
   const db = loadDatabase();
   if (payload.userId === 'env-super-admin') {
+    if (!process.env.ADMIN_PASSCODE?.trim()) {
+      return undefined;
+    }
     req.authToken = token;
+    req.authSource = source;
     return {
       id: 'env-super-admin',
       name: 'Mandal Super Admin',
@@ -561,6 +618,7 @@ function resolveAuthUser(req: AuthedRequest): StoredUser | undefined {
   const user = db.users.find((u) => u.id === payload.userId && u.active);
   if (!user) return undefined;
   req.authToken = token;
+  req.authSource = source;
   return user;
 }
 
@@ -607,10 +665,21 @@ export async function createApp(options: CreateAppOptions = {}) {
 
   const app = express();
   app.disable('x-powered-by');
-  if (isServerless || process.env.NODE_ENV === 'production') {
-    app.set('trust proxy', 1);
-  }
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '16mb' }));
+
+  // Enforce CSRF protection on cookie-authenticated state-changing API requests
+  app.use('/api', (req, res, next) => {
+    const hasBearer = Boolean(req.headers.authorization?.startsWith('Bearer '));
+    const hasSessionCookie = Boolean(parseSessionCookie(req.headers.cookie));
+    if (!hasBearer && hasSessionCookie && !isSafeCookieMutationRequest(req)) {
+      res.status(403).json({
+        error: 'Blocked cross-site state-changing request. Please reload the page and try again.',
+      });
+      return;
+    }
+    next();
+  });
 
   // On serverless platforms (e.g. Vercel), keep every instance synchronized with Supabase:
   // 1. Refresh latest state before handling API routes
@@ -721,6 +790,7 @@ export async function createApp(options: CreateAppOptions = {}) {
     saveDatabase(db);
 
     const token = signToken(newUser.id, newUser.role);
+    res.append('Set-Cookie', buildSessionCookieHeader(token));
     res.status(201).json({
       token,
       user: stripPasswordHash(newUser),
@@ -1036,6 +1106,7 @@ export async function createApp(options: CreateAppOptions = {}) {
       });
       saveDatabase(db);
       const token = signToken(envUser.id, 'Super Admin');
+      res.append('Set-Cookie', buildSessionCookieHeader(token));
       res.json({
         token,
         user: stripPasswordHash(envUser),
@@ -1067,6 +1138,7 @@ export async function createApp(options: CreateAppOptions = {}) {
     saveDatabase(db);
 
     const token = signToken(superAdmin.id, superAdmin.role);
+    res.append('Set-Cookie', buildSessionCookieHeader(token));
     res.json({
       token,
       user: stripPasswordHash(superAdmin),
@@ -1077,6 +1149,10 @@ export async function createApp(options: CreateAppOptions = {}) {
   app.post('/api/auth/logout', attachOptionalAuth, (req: AuthedRequest, res) => {
     if (req.authToken) {
       revokeToken(req.authToken);
+    }
+    const cookieToken = parseSessionCookie(req.headers.cookie);
+    if (cookieToken && cookieToken !== req.authToken) {
+      revokeToken(cookieToken);
     }
     if (req.authUser) {
       const db = loadDatabase();
@@ -1089,6 +1165,7 @@ export async function createApp(options: CreateAppOptions = {}) {
       });
       saveDatabase(db);
     }
+    res.append('Set-Cookie', buildClearSessionCookieHeader());
     res.json({ ok: true });
   });
 
@@ -1965,6 +2042,34 @@ export async function createApp(options: CreateAppOptions = {}) {
     res.status(201).json({ item });
   });
 
+  app.put('/api/gallery/:id', requirePermission('canManageGallery'), (req: AuthedRequest, res) => {
+    const parsed = gallerySchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: formatZodError(parsed.error) });
+      return;
+    }
+    const db = loadDatabase();
+    const idx = db.gallery.findIndex((g) => g.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Media item not found.' });
+      return;
+    }
+    const updated = {
+      ...db.gallery[idx],
+      ...parsed.data,
+    };
+    db.gallery[idx] = updated;
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'UPDATE',
+      module: 'Gallery',
+      summary: `Updated ${updated.mediaType} "${updated.title}" (${updated.year})`,
+    });
+    saveDatabase(db);
+    res.json({ item: updated });
+  });
+
   app.delete('/api/gallery/:id', requirePermission('canManageGallery'), (req: AuthedRequest, res) => {
     const db = loadDatabase();
     const idx = db.gallery.findIndex((g) => g.id === req.params.id);
@@ -1995,6 +2100,9 @@ export async function createApp(options: CreateAppOptions = {}) {
       id: nextId('doc'),
       ...parsed.data,
       expiryDate: parsed.data.expiryDate || undefined,
+      fileUrl: parsed.data.fileUrl || undefined,
+      fileName: parsed.data.fileName || undefined,
+      notes: parsed.data.notes || undefined,
       uploadedBy: req.authUser!.name,
       createdAt: new Date().toISOString(),
     };
@@ -2008,6 +2116,38 @@ export async function createApp(options: CreateAppOptions = {}) {
     });
     saveDatabase(db);
     res.status(201).json({ document: doc });
+  });
+
+  app.put('/api/documents/:id', requirePermission('canManageDocuments'), (req: AuthedRequest, res) => {
+    const parsed = documentSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: formatZodError(parsed.error) });
+      return;
+    }
+    const db = loadDatabase();
+    const idx = db.documents.findIndex((d) => d.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Document not found.' });
+      return;
+    }
+    const updated = {
+      ...db.documents[idx],
+      ...parsed.data,
+      expiryDate: parsed.data.expiryDate || undefined,
+      fileUrl: parsed.data.fileUrl || undefined,
+      fileName: parsed.data.fileName || undefined,
+      notes: parsed.data.notes || undefined,
+    };
+    db.documents[idx] = updated;
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'UPDATE',
+      module: 'Documents',
+      summary: `Updated document "${updated.title}" (${updated.documentNo})`,
+    });
+    saveDatabase(db);
+    res.json({ document: updated });
   });
 
   app.delete('/api/documents/:id', requirePermission('canManageDocuments'), (req: AuthedRequest, res) => {
@@ -2137,9 +2277,21 @@ export async function createApp(options: CreateAppOptions = {}) {
               },
             };
           },
-          searchEvents: (args) => searchEventsTool(db, args),
+          searchGallery: (args) => {
+            const q = String(args.query || '').trim().toLowerCase();
+            const yr = typeof args.year === 'number' ? Math.trunc(args.year) : undefined;
+            const list = db.gallery.filter((item) => {
+              if (yr && item.year !== yr) return false;
+              if (!q) return true;
+              return `${item.title} ${item.eventName} ${item.description}`.toLowerCase().includes(q);
+            });
+            return {
+              label: 'Gallery Archive',
+              data: { count: list.length, items: list.slice(0, 15) },
+            };
+          },
           searchDocuments: () => ({
-            label: 'Documents Archive',
+            label: 'Permissions & Documents Archive',
             data: { count: db.documents.length, documents: db.documents.slice(0, 15) },
           }),
           prepareCreateAction: (args) =>

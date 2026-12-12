@@ -332,7 +332,7 @@ export function MembersView({
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.18 }}
-                className="group rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#1B1714] px-5 py-4 shadow-2xs hover:shadow-md hover:-translate-y-0.5 hover:border-saffron-300/80 dark:hover:border-amber-700/60 transition-all flex items-center justify-between gap-3 min-w-0"
+                className="group rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#1B1714] px-4 py-3.5 sm:px-5 sm:py-4 shadow-2xs sm:hover:shadow-md sm:hover:-translate-y-0.5 hover:border-saffron-300/80 dark:hover:border-amber-700/60 transition-all flex items-center justify-between gap-3 min-w-0"
               >
                 <div className="min-w-0 flex-1">
                   <p className="text-[15px] font-semibold text-stone-900 dark:text-stone-50 truncate">
@@ -352,7 +352,7 @@ export function MembersView({
                       onClick={() => openEdit(m)}
                       aria-label={`Edit ${m.name}`}
                       title="Edit · संपादित करा"
-                      className="h-9 w-9 rounded-xl inline-flex items-center justify-center text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 active:scale-95 transition-all cursor-pointer"
+                      className="h-11 w-11 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 active:scale-95 transition-all cursor-pointer"
                     >
                       <Pencil className="w-4 h-4" />
                     </button>
@@ -361,7 +361,7 @@ export function MembersView({
                       onClick={() => requestDelete(m)}
                       aria-label={`Delete ${m.name}`}
                       title="Delete · हटवा"
-                      className="h-9 w-9 rounded-xl inline-flex items-center justify-center text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 active:scale-95 transition-all cursor-pointer"
+                      className="h-11 w-11 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 active:scale-95 transition-all cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>

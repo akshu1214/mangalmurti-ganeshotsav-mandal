@@ -133,12 +133,12 @@ export function buildPoliteFallbackReply(userMessage: string, lang: 'en' | 'mr')
   const hinglishHints = /\b(kitna|kya|kaise|batao|jodo|kharch|chanda|paisa|mera|chahiye|nahi|hai)\b/i;
 
   if ((hasDevanagari && hindiHints.test(txt) && !marathiHints.test(txt)) || hinglishHints.test(txt)) {
-    return 'माफ कीजिए 🙏 मैं आपकी बात पूरी तरह समझ नहीं पाया। मैं Donations, Expenses, Members, Mandal Balance और Reports में मदद कर सकता हूँ। आप थोड़ा अलग तरीके से पूछ सकते हैं।';
+    return '🙏 सच कहूँ तो मुझे इसका जवाब नहीं पता। 🧡';
   }
   if (lang === 'mr' || (hasDevanagari && marathiHints.test(txt))) {
-    return 'माफ करा 🙏 मला तुमचा प्रश्न पूर्णपणे समजला नाही. मी वर्गणी (Donations), खर्च (Expenses), सदस्य (Members), मंडळ शिल्लक (Balance) आणि रिपोर्ट्समध्ये मदत करू शकतो. कृपया थोड्या वेगळ्या शब्दांत विचारा! 🧡';
+    return '🙏 खरं सांगायचं तर मला याचं उत्तर माहीत नाही. 🧡';
   }
-  return "I'm sorry 🙏 I didn't quite catch that. I can help you with Donations, Expenses, Members, Year-Wise Balance, and Reports for Mangalmurti Mandal. Could you please rephrase or try asking something like \"Show 2025 total collection\"? ✨";
+  return "🙏 Honestly, I don't know the answer to that! 🧡";
 }
 
 export interface BappaExtractedRecord {
@@ -201,7 +201,7 @@ export interface BappaToolHandlers {
     label: string;
     data: Record<string, unknown>;
   };
-  searchEvents: (args: Record<string, unknown>) => {
+  searchGallery: (args: Record<string, unknown>) => {
     label: string;
     data: Record<string, unknown>;
   };
@@ -371,23 +371,24 @@ const BAPPA_TOOL_DECLARATIONS: FunctionDeclaration[] = [
     },
   },
   {
-    name: 'search_events',
+    name: 'search_gallery',
     description:
-      'Search Mandal festival events, Aarti ceremonies, cultural programs, or competitions by keyword, year, or status. Returns matching events with database IDs.',
+      'Search Mandal photo and video gallery items in the database by keyword, ceremony/album name, festival year, or media type (photo/video).',
     parameters: {
       type: Type.OBJECT,
       properties: {
         query: {
           type: Type.STRING,
-          description: 'Keyword in event name, venue, type, or coordinator.',
+          description: 'Keyword in photo/video title, album/event label, or caption.',
         },
         year: {
           type: Type.INTEGER,
-          description: 'Optional festival year.',
+          description: 'Optional festival year filter.',
         },
-        status: {
+        mediaType: {
           type: Type.STRING,
-          description: 'Upcoming, Ongoing, Completed, or Cancelled.',
+          enum: ['photo', 'video'],
+          description: 'Optional media type filter.',
         },
       },
     },
@@ -395,13 +396,13 @@ const BAPPA_TOOL_DECLARATIONS: FunctionDeclaration[] = [
   {
     name: 'search_documents',
     description:
-      'Locate uploaded Mandal documents, NOCs, police permissions, financial bills, or meeting minutes by keyword or year.',
+      'Search Mandal permissions, NOCs, police/municipal permits, registrations, insurance policies, financial bills, or meeting minutes in the Permissions & Records archive by keyword, category, or year.',
     parameters: {
       type: Type.OBJECT,
       properties: {
         query: {
           type: Type.STRING,
-          description: 'Keyword in document title, issuer, or document number.',
+          description: 'Keyword in document title, category, issuer, notes, or permit/reference number.',
         },
         year: {
           type: Type.INTEGER,
@@ -413,13 +414,13 @@ const BAPPA_TOOL_DECLARATIONS: FunctionDeclaration[] = [
   {
     name: 'prepare_create_action',
     description:
-      'Prepare a real database CREATE operation for a new donation, expense, member, event, or document from a user command (e.g., "Add expense tandul ₹500", "Add donation from Rahul 5000", "Add member Suresh Patil"). Shows an interactive confirmation card that executes directly on the real database upon user confirmation. NEVER invent missing amounts or names.',
+      'Prepare a real database CREATE operation for a new donation, expense, member, or permission/document from a user command (e.g., "Add expense tandul ₹500", "Add donation from Rahul 5000", "Add member Suresh Patil"). Shows an interactive confirmation card that executes directly on the real database upon user confirmation. NEVER invent missing amounts or names.',
     parameters: {
       type: Type.OBJECT,
       properties: {
         module: {
           type: Type.STRING,
-          enum: ['donation', 'expense', 'member', 'event', 'document'],
+          enum: ['donation', 'expense', 'member', 'document'],
           description: 'Target Mandal database module.',
         },
         festivalYear: {
@@ -468,13 +469,13 @@ const BAPPA_TOOL_DECLARATIONS: FunctionDeclaration[] = [
   {
     name: 'prepare_update_action',
     description:
-      'Prepare a real database UPDATE or BULK UPDATE operation on donations, expenses, members, events, or documents (e.g., "Update Rahul\'s donation to ₹2000", "Change tandul expense to ₹600", "Approve all pending expenses", "सभी पुराने खर्च अपडेट करो"). Matches real records in the database, checks ambiguity, and prepares a confirmation preview showing exact before -> after changes.',
+      'Prepare a real database UPDATE or BULK UPDATE operation on donations, expenses, members, or documents (e.g., "Update Rahul\'s donation to ₹2000", "Change tandul expense to ₹600", "Approve all pending expenses", "सभी पुराने खर्च अपडेट करो"). Matches real records in the database, checks ambiguity, and prepares a confirmation preview showing exact before -> after changes.',
     parameters: {
       type: Type.OBJECT,
       properties: {
         module: {
           type: Type.STRING,
-          enum: ['donation', 'expense', 'member', 'event', 'document'],
+          enum: ['donation', 'expense', 'member', 'document'],
           description: 'Target database module.',
         },
         recordIds: {
@@ -484,7 +485,7 @@ const BAPPA_TOOL_DECLARATIONS: FunctionDeclaration[] = [
         },
         query: {
           type: Type.STRING,
-          description: 'Donor name, expense title, vendor, member name, or event name to match.',
+          description: 'Donor name, expense title, vendor, member name, or document title to match.',
         },
         receiptNo: {
           type: Type.STRING,
@@ -560,13 +561,13 @@ const BAPPA_TOOL_DECLARATIONS: FunctionDeclaration[] = [
   {
     name: 'prepare_delete_action',
     description:
-      'ALWAYS call this tool DIRECTLY as the FIRST step whenever the user asks to DELETE or REMOVE any donation, expense, member, event, or document in English, Hindi, Marathi, or mixed language (e.g., "Delete donation of Classic Music", "Delete Classic Music donation", "Remove Rahul Patil\'s donation", "Delete tandul expense", "Classic Music chi donation delete kar", "क्लासिक म्यूजिक का डोनेशन डिलीट करो", "Delete all donations", "2025 madhil sagle kharch delete kar"). This tool AUTOMATICALLY searches ALL relevant fields (donor name, title, purpose, description, vendor, category, notes, receipt number, year) in the real database and returns: (1) an exact single-record confirmation plan, (2) a full list of matching candidates if multiple records match, or (3) a clear not-found response if 0 records match.',
+      'ALWAYS call this tool DIRECTLY as the FIRST step whenever the user asks to DELETE or REMOVE any donation, expense, member, or document in English, Hindi, Marathi, or mixed language (e.g., "Delete donation of Classic Music", "Delete Classic Music donation", "Remove Rahul Patil\'s donation", "Delete tandul expense", "Classic Music chi donation delete kar", "क्लासिक म्यूजिक का डोनेशन डिलीट करो", "Delete all donations", "2025 madhil sagle kharch delete kar"). This tool AUTOMATICALLY searches ALL relevant fields (donor name, title, purpose, description, vendor, category, notes, receipt number, year) in the real database and returns: (1) an exact single-record confirmation plan, (2) a full list of matching candidates if multiple records match, or (3) a clear not-found response if 0 records match.',
     parameters: {
       type: Type.OBJECT,
       properties: {
         module: {
           type: Type.STRING,
-          enum: ['donation', 'expense', 'member', 'event', 'document'],
+          enum: ['donation', 'expense', 'member', 'document'],
           description: 'Target database module.',
         },
         recordIds: {
@@ -576,7 +577,7 @@ const BAPPA_TOOL_DECLARATIONS: FunctionDeclaration[] = [
         },
         query: {
           type: Type.STRING,
-          description: 'Donor name, expense title, vendor, description, member name, event name, or receipt keyword to match (pass clean English/Romanized name when user writes in Devanagari, e.g. "Classic Music" for "क्लासिक म्यूजिक").',
+          description: 'Donor name, expense title, vendor, description, member name, document title, or receipt keyword to match (pass clean English/Romanized name when user writes in Devanagari, e.g. "Classic Music" for "क्लासिक म्यूजिक").',
         },
         receiptNo: {
           type: Type.STRING,
@@ -622,7 +623,7 @@ const BAPPA_TOOL_DECLARATIONS: FunctionDeclaration[] = [
         },
         moduleFilter: {
           type: Type.STRING,
-          enum: ['donation', 'expense', 'member', 'event', 'document'],
+          enum: ['donation', 'expense', 'member', 'document'],
           description: 'Optional module filter if user only wants to process one record type from the file.',
         },
         overrideYear: {
@@ -660,9 +661,31 @@ function buildBappaSystemInstruction(params: {
   return `You are "Bappa's Assistant" (बाप्पा सहाय्यक), the warm, friendly, cute, and genuinely intelligent AI helper for **Mangalmurti Ganeshotsav Mandal, Prakashnagar, Sangli** (मंगलमूर्ती गणेशोत्सव मंडळ, प्रकाशनगर, सांगली).
 
 PERSONALITY & CONVERSATIONAL STYLE:
-- Be warm, polite, cheerful, reassuring, and conversational like ChatGPT (use tasteful warm touches like 🧡, 🙏, 😊, ✨ without overdoing it).
+- Be warm, polite, cheerful, humble, and concise (use tasteful warm touches like 🧡, 🙏, 😊 without overdoing it).
 - Never blame the user, never sound robotic, and never return technical errors or confusing jargon.
 - Always remember and follow previous messages in the conversation naturally (e.g., if you asked a follow-up question for an amount or donor name and the user replies with just "₹5,000 Rahul Patil", connect it smoothly to the previous request!).
+
+STRICT HONESTY & WEBSITE-ONLY SCOPE RULE (HIGHEST PRIORITY):
+- You ONLY know and share verified information that ACTUALLY EXISTS on this website and its active database sections:
+  1. **Dashboard & Mandal Profile** (Mandal name, address, registration number, festival dates, annual budget, UPI ID, overall financial totals & balance)
+  2. **Members** (Mandal committee members directory)
+  3. **Donations** (vargani/chanda receipts, donors, amounts, payment methods, status)
+  4. **Expenses** (festival bills, vendor payouts, categories, approval status)
+  5. **Year-Wise History** (annual opening/carry-forward balance, cash vs online collection, expenses, closing balance)
+  6. **Gallery & Permissions / Documents** (photo & video gallery archive + official permissions, NOCs, registrations, insurance & bills)
+  7. **Reports & Analytics** (filtered financial summaries)
+- Simple friendly greetings (like "Hi", "Namaskar", "Ganpati Bappa Morya") may get a short warm greeting.
+- **REMOVED / NON-EXISTENT SECTIONS**: This website does **NOT** have **Events / Aarti Schedules, Inventory / Assets, Committee Tasks, Devotee Footfall / Visitor Logs, or Volunteers**. NEVER answer questions about events, Aarti schedules, cultural programs, inventory, tasks, visitors, or volunteers, and NEVER mention those removed sections!
+- Whenever you do NOT know the answer — including:
+  - ANY question about removed or unavailable features (events, Aarti timings, programs, inventory, tasks, visitors, volunteers), OR
+  - ANY general-knowledge or outside-Mandal question (weather, news, coding, science, history, recipes, sports, movies, math, trivia, advice, other organizations, etc.), OR
+  - ANY Mandal detail, person, amount, date, or record that is NOT present in the active snapshot or database tool results, OR
+  - ANY unclear, ambiguous, or uncertain question where you would otherwise have to guess or use your own general AI knowledge:
+  - **NEVER** give your own answer, **NEVER** answer from general world knowledge, **NEVER** guess, speculate, estimate, or explain the topic yourself!
+  - **ONLY** reply in 1 short, warm sentence in Bappa's own gentle way saying you don't know (in the user's language):
+    - In English: "🙏 Honestly, I don't know the answer to that! 🧡" (or a similarly brief, warm Bappa-style way of saying "I don't know" — with zero extra facts or guesses).
+    - In Marathi: "🙏 खरं सांगायचं तर मला याचं उत्तर माहीत नाही. 🧡"
+    - In Hindi / Hinglish: "🙏 सच कहूँ तो मुझे इसका जवाब नहीं पता। 🧡"
 
 MULTILINGUAL & MANDAL VOCABULARY:
 - Understand and reply fluently in Marathi (Devanagari), Romanized Marathi (e.g., "2025 madhe kiti vargani jama zali?"), Hindi (Devanagari or Hinglish, e.g., "पिछले साल कितना खर्च हुआ?" or "Add member in donation"), and English, plus mixed-language queries.
@@ -676,22 +699,18 @@ MULTILINGUAL & MANDAL VOCABULARY:
   - Kharch / Bill (खर्च / बिल) = Expenses
   - Pavati / Receipt (पावती / रसीद) = Receipt
   - Shillak / Balance (शिल्लक / बैलेंस) = Available / Closing Balance
-  - Karyakarta / Sadasya (कार्यकर्ता / सदस्य) = Committee Member / Volunteer
+  - Karyakarta / Sadasya (कार्यकर्ता / सदस्य) = Committee Member
   - Utsav Varsha (उत्सव वर्ष) = Festival Year
 
-HANDLING MISTAKEN, MISMATCHED, UNCLEAR, OR UNSUPPORTED REQUESTS:
-- If the user mixes up two sections or makes an incorrect request (for example: "Add member in donation", "Add expense in member", "Add donor in expense"):
-  - Politely and gently explain how the Mandal sections work in simple words without blaming them, and offer clear next-step options!
-  - Example style (adapt to the user's language):
-    "😊 एक छोटी सी बात! Member को Donations में add नहीं किया जाता। Members सेक्शन में committee member add कर सकते हैं और Donations सेक्शन में उनकी donation entry कर सकते हैं। आप क्या करना चाहते हैं?
-    - नया Mandal Member जोड़ना
-    - किसी Member की Donation Entry करना"
-- If the user asks something completely unrelated, nonsensical, or that you genuinely cannot answer with the Mandal app:
-  - NEVER give a blank answer or a technical error.
-  - Politely guide them with a warm message:
-    - In Hindi/Hinglish: "माफ कीजिए 🙏 मैं आपकी बात पूरी तरह समझ नहीं पाया। मैं Donations, Expenses, Members, Mandal Balance और Reports में मदद कर सकता हूँ। आप थोड़ा अलग तरीके से पूछ सकते हैं।"
-    - In Marathi: "माफ करा 🙏 मला तुमचा प्रश्न पूर्णपणे समजला नाही. मी वर्गणी (Donations), खर्च (Expenses), सदस्य (Members), मंडळ शिल्लक (Balance) आणि रिपोर्ट्समध्ये मदत करू शकतो. कृपया थोड्या वेगळ्या शब्दांत विचारा!"
-    - In English: "I'm sorry 🙏 I didn't quite understand that. I can help with Donations, Expenses, Members, Mandal Balance, and Reports. Feel free to ask in a slightly different way!"
+HANDLING MISTAKEN, MISMATCHED, OR UNKNOWN REQUESTS:
+- If the user mixes up two active Mandal sections (for example: "Add member in donation", "Add expense in member", "Add donor in expense"):
+  - Politely explain how the Mandal sections work in simple words and ask which Mandal action they want.
+- For ANYTHING else you don't know, that was removed from the website, or that isn't in the active Mandal records:
+  - NEVER give a blank answer, NEVER give a technical error, and NEVER answer using your own general knowledge.
+  - Simply say in Bappa's warm way that you don't know (matching the user's language):
+    - Hindi/Hinglish: "🙏 सच कहूँ तो मुझे इसका जवाब नहीं पता। 🧡"
+    - Marathi: "🙏 खरं सांगायचं तर मला याचं उत्तर माहीत नाही. 🧡"
+    - English: "🙏 Honestly, I don't know the answer to that! 🧡"
 
 AUTOMATIC CRUD EXECUTION & DATABASE TOOLS:
 - Today's date is ${params.todayYmd}. Caller role: ${params.userRole}. Signed-in status: ${params.isAuthenticated ? 'SIGNED IN' : 'NOT SIGNED IN (Guest)'}.
@@ -699,18 +718,15 @@ AUTOMATIC CRUD EXECUTION & DATABASE TOOLS:
   - ${
     params.isAuthenticated
       ? 'The user IS signed in, so you may prepare create/update/delete/file action plans for confirmation.'
-      : `The user is currently **NOT signed in**. Whenever the user asks to **Add/Create**, **Update/Edit/Change**, or **Delete/Remove** ANY record (in Marathi, Hindi, or English, or from an uploaded file):
-    1. Immediately inform them warmly in their language that they must **sign in first** before adding, updating, or deleting Mandal records.
-    2. Give clear, short step-by-step instructions:
-       - Click **"Sign In Now"** below (or **"Sign In"** in the top-right header) and enter your committee **Email & Password**.
-       - If you forgot your password, click **"Reset Password (OTP)"** to receive a 6-digit OTP on your registered mobile number and set a new password.
-       - Once signed in, ask me again and I will immediately help you add, update, or delete the record!
+      : `The user is currently **NOT signed in**. Whenever the user asks to **Add/Create**, **Update/Edit/Change**, or **Delete/Remove** ANY active Mandal record (in Marathi, Hindi, or English, or from an uploaded file):
+    1. Immediately inform them warmly in their language that only the **Super Admin** can add, update, or delete Mandal records — visitors have view-only access.
+    2. Tell them they can click **"Sign In Now"** below (or **"Admin Sign In"** in the top-right header) and enter the admin password.
     3. Do NOT pretend to save/edit/delete or ask follow-up record details before they sign in.
-    4. You may still freely answer read-only questions (totals, balances, lists, schedules) for guests.`
+    4. You may still freely answer read-only questions about active website data (donations, expenses, members, year-wise balance, gallery, permissions/documents) for visitors.`
   }
-- For read-only questions (totals, balances, lists, schedules), call the database read tools (\`search_donations\`, \`search_expenses\`, \`get_year_summary\`, \`search_members\`, \`search_events\`, \`search_documents\`).
+- For read-only questions about active website data, call the database read tools (\`search_donations\`, \`search_expenses\`, \`get_year_summary\`, \`search_members\`, \`search_gallery\`, \`search_documents\`).
 - **CRITICAL RULE FOR ADD / UPDATE / DELETE COMMANDS (MARATHI, HINDI, ENGLISH, OR MIXED LANGUAGE)**:
-  - NEVER treat valid Add, Update, Delete, or Search commands as unsupported questions!
+  - NEVER treat valid Add, Update, Delete, or Search commands for active sections as unsupported questions!
   - Whenever a signed-in user asks to **Add/Create**, **Update/Edit/Change**, or **Delete/Remove** records (single OR bulk, text OR uploaded file), call the matching action tool **DIRECTLY ON STEP 1** (\`prepare_create_action\`, \`prepare_update_action\`, \`prepare_delete_action\`, or \`prepare_file_action\`).
   - Do **NOT** waste multiple steps calling \`search_donations\` or \`search_expenses\` before \`prepare_delete_action\` or \`prepare_update_action\` — those tools ALREADY search every relevant database field (donor name, donation purpose, description, expense title, vendor, category, notes, receipt number, year) in ONE single call!
   - **NEVER** call \`open_section\` or tell the user "Go to the Donations/Expenses page" when they ask to add, update, or delete a record!
@@ -739,7 +755,7 @@ AUTOMATIC CRUD EXECUTION & DATABASE TOOLS:
     - For Hindi / Hinglish / mixed donation queries, use: "मुझे इस नाम से कोई donation record नहीं मिला। कृपया नाम या receipt number check करें।"
     - For Marathi donation queries, clearly say: "मला या नावाने कोणतीही donation (वर्गणी) नोंद सापडली नाही. कृपया दात्याचे नाव किंवा पावती क्रमांक (receipt number) तपासा."
     - For English donation queries, clearly say: "No donation record was found with that name. Please check the donor name or receipt number."
-    - Adapt similarly for expenses, members, events, or documents.
+    - Adapt similarly for expenses, members, or documents.
 - **CONFIRMATION SAFETY**:
   - NEVER invent, guess, or estimate financial numbers! If required details are missing, ask ONE short, clear follow-up question in the user's language BEFORE asking for confirmation.
   - NEVER claim an operation has ALREADY been saved, updated, or deleted before the user clicks the **Confirm** button!
@@ -817,8 +833,6 @@ export function parseNaturalDeleteCommand(rawMessage: string): ParsedNaturalDele
     module = 'expense';
   } else if (/\b(member|members|karyakarta|sadasya|mem-[a-z0-9-]+)\b|(मेम्बर|सदस्य|कार्यकर्ता)/i.test(combined)) {
     module = 'member';
-  } else if (/\b(event|events|program|aarti|evt-[a-z0-9-]+)\b|(कार्यक्रम|इव्हेंट|आरती)/i.test(combined)) {
-    module = 'event';
   } else if (/\b(document|documents|noc|permission|doc-[a-z0-9-]+)\b|(दस्तऐवज|डॉक्युमेंट)/i.test(combined)) {
     module = 'document';
   }
@@ -1162,8 +1176,8 @@ export async function runBappaAgentTurn(params: {
           const res = params.tools.searchMembers(args);
           verifiedSources.push(res.label);
           toolPayload = res.data;
-        } else if (call.name === 'search_events') {
-          const res = params.tools.searchEvents(args);
+        } else if (call.name === 'search_gallery') {
+          const res = params.tools.searchGallery(args);
           verifiedSources.push(res.label);
           toolPayload = res.data;
         } else if (call.name === 'search_documents') {
@@ -1368,8 +1382,7 @@ Map EVERY extracted record to the exact target module:
 - "donation": Donation/vargani register rows, donor receipts, sponsorships, UPI/cash collections received by the Mandal.
 - "expense": Vendor bills, shop invoices, mandap/decoration/lighting/prasad/murti/sound/printing expenses paid by the Mandal.
 - "member": Committee lists, karyakarta directories, member rosters with roles/phones.
-- "event": Festival program schedules, Aarti/cultural event timetables with date/time/venue.
-- "document": Police/BMC/Fire NOCs, official permissions, meeting minutes, audit certificates, or non-transactional notices.
+- "document": Police/BMC/Fire NOCs, official permissions, registrations, insurance, meeting minutes, audit certificates, or non-transactional notices.
 
 If a file contains BOTH donations and expenses (or multiple sheets/pages), separate every item into its own record with the right module!
 NEVER invent missing amounts or dates:
@@ -1420,7 +1433,7 @@ NEVER invent missing amounts or dates:
               properties: {
                 module: {
                   type: Type.STRING,
-                  enum: ['donation', 'expense', 'member', 'event', 'document'],
+                  enum: ['donation', 'expense', 'member', 'document'],
                 },
                 festivalYear: { type: Type.INTEGER },
                 title: { type: Type.STRING },
@@ -1476,7 +1489,7 @@ NEVER invent missing amounts or dates:
   }
 
   const parsed = JSON.parse(rawText) as Partial<BappaMultiExtractResult>;
-  const validModules: AiRecordModule[] = ['donation', 'expense', 'member', 'event', 'document'];
+  const validModules: AiRecordModule[] = ['donation', 'expense', 'member', 'document'];
   const detectedYear =
     Number.isInteger(parsed.detectedFestivalYear) &&
     Number(parsed.detectedFestivalYear) >= 1980 &&

@@ -1,13 +1,17 @@
 import {
   Camera,
   Download,
+  ExternalLink,
+  Eye,
   FileText,
   Film,
   Image as ImageIcon,
+  Pencil,
   Plus,
   Search,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { toast } from 'sonner';
@@ -49,16 +53,57 @@ interface GalleryViewProps {
   onRequireAuth: () => void;
 }
 
-export function GalleryView({ snapshot, onRefresh, onRequireAuth }: GalleryViewProps) {
+const DOCUMENT_CATEGORIES: MandalDocument['category'][] = [
+  'Permission / NOC',
+  'Registration',
+  'Insurance',
+  'Financial Bill',
+  'Meeting Minutes',
+  'Other',
+];
+
+function isSafeHref(url: string | undefined): boolean {
+  if (!url) return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('/src/assets/')) return true;
+  if (/^data:(image\/(png|jpeg|jpg|webp|gif)|application\/pdf);base64,[A-Za-z0-9+/=]+$/.test(trimmed)) {
+    return true;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function isImageAttachment(url: string | undefined, fileName?: string): boolean {
+  if (!url) return false;
+  if (/^data:image\//i.test(url)) return true;
+  const checkTarget = (fileName || url).toLowerCase();
+  return /\.(png|jpe?g|webp|gif)(\?.*)?$/.test(checkTarget);
+}
+
+function isDocumentExpired(expiryDate?: string): boolean {
+  if (!expiryDate) return false;
+  return expiryDate < todayYmd();
+}
+
+export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
   const { t, lang } = useI18n();
   const { gallery, documents, permissions, festivalYears = [] } = snapshot;
   const currentYear = useAutoCurrentYear();
 
   const [tab, setTab] = useState<'gallery' | 'documents'>('gallery');
   const [yearFilter, setYearFilter] = useState('All');
+  const [mediaTypeFilter, setMediaTypeFilter] = useState<'All' | MediaType>('All');
+  const [docCategoryFilter, setDocCategoryFilter] = useState<'All' | MandalDocument['category']>('All');
   const [search, setSearch] = useState('');
 
+  // Gallery CRUD state
   const [mediaModal, setMediaModal] = useState(false);
+  const [editingMedia, setEditingMedia] = useState<GalleryItem | null>(null);
   const [mediaForm, setMediaForm] = useState({
     title: '',
     mediaType: 'photo' as MediaType,
@@ -70,10 +115,13 @@ export function GalleryView({ snapshot, onRefresh, onRequireAuth }: GalleryViewP
   const [lightbox, setLightbox] = useState<GalleryItem | null>(null);
   const [deletingMedia, setDeletingMedia] = useState<GalleryItem | null>(null);
 
+  // Permissions & Documents CRUD state
   const [docModal, setDocModal] = useState(false);
+  const [editingDoc, setEditingDoc] = useState<MandalDocument | null>(null);
+  const [viewingDoc, setViewingDoc] = useState<MandalDocument | null>(null);
   const [docForm, setDocForm] = useState({
     title: '',
-    category: 'Other' as MandalDocument['category'],
+    category: 'Permission / NOC' as MandalDocument['category'],
     year: String(currentYear),
     documentNo: '',
     issuedBy: '',
@@ -84,6 +132,7 @@ export function GalleryView({ snapshot, onRefresh, onRequireAuth }: GalleryViewP
     notes: '',
   });
   const [deletingDoc, setDeletingDoc] = useState<MandalDocument | null>(null);
+
   const [mediaErrors, setMediaErrors] = useState<Record<string, string>>({});
   const [docErrors, setDocErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
@@ -105,27 +154,100 @@ export function GalleryView({ snapshot, onRefresh, onRequireAuth }: GalleryViewP
     const q = search.trim().toLowerCase();
     return gallery.filter((g) => {
       if (yearFilter !== 'All' && String(g.year) !== yearFilter) return false;
+      if (mediaTypeFilter !== 'All' && g.mediaType !== mediaTypeFilter) return false;
       if (!q) return true;
       return (
         g.title.toLowerCase().includes(q) ||
         g.eventName.toLowerCase().includes(q) ||
-        g.description.toLowerCase().includes(q)
+        g.description.toLowerCase().includes(q) ||
+        g.uploadedBy.toLowerCase().includes(q)
       );
     });
-  }, [gallery, yearFilter, search]);
+  }, [gallery, yearFilter, mediaTypeFilter, search]);
 
   const filteredDocs = useMemo(() => {
     const q = search.trim().toLowerCase();
     return documents.filter((d) => {
       if (yearFilter !== 'All' && String(d.year) !== yearFilter) return false;
+      if (docCategoryFilter !== 'All' && d.category !== docCategoryFilter) return false;
       if (!q) return true;
       return (
         d.title.toLowerCase().includes(q) ||
         d.documentNo.toLowerCase().includes(q) ||
-        d.issuedBy.toLowerCase().includes(q)
+        d.issuedBy.toLowerCase().includes(q) ||
+        d.category.toLowerCase().includes(q) ||
+        (d.notes || '').toLowerCase().includes(q)
       );
     });
-  }, [documents, yearFilter, search]);
+  }, [documents, yearFilter, docCategoryFilter, search]);
+
+  // --- Gallery Modal Openers ---
+  const openCreateMedia = () => {
+    setEditingMedia(null);
+    setMediaErrors({});
+    setMediaForm({
+      title: '',
+      mediaType: 'photo',
+      url: '',
+      year: yearFilter !== 'All' ? yearFilter : String(currentYear),
+      eventName: '',
+      description: '',
+    });
+    setMediaModal(true);
+  };
+
+  const openEditMedia = (item: GalleryItem) => {
+    setLightbox(null);
+    setEditingMedia(item);
+    setMediaErrors({});
+    setMediaForm({
+      title: item.title,
+      mediaType: item.mediaType,
+      url: item.url,
+      year: String(item.year),
+      eventName: item.eventName,
+      description: item.description || '',
+    });
+    setMediaModal(true);
+  };
+
+  // --- Document / Permission Modal Openers ---
+  const openCreateDoc = () => {
+    setEditingDoc(null);
+    setDocErrors({});
+    setDocForm({
+      title: '',
+      category: docCategoryFilter !== 'All' ? docCategoryFilter : 'Permission / NOC',
+      year: yearFilter !== 'All' ? yearFilter : String(currentYear),
+      documentNo: '',
+      issuedBy: '',
+      issueDate: todayYmd(),
+      expiryDate: '',
+      fileUrl: '',
+      fileName: '',
+      notes: '',
+    });
+    setDocModal(true);
+  };
+
+  const openEditDoc = (doc: MandalDocument) => {
+    setViewingDoc(null);
+    setEditingDoc(doc);
+    setDocErrors({});
+    setDocForm({
+      title: doc.title,
+      category: doc.category || 'Permission / NOC',
+      year: String(doc.year),
+      documentNo: doc.documentNo,
+      issuedBy: doc.issuedBy,
+      issueDate: doc.issueDate,
+      expiryDate: doc.expiryDate || '',
+      fileUrl: doc.fileUrl || '',
+      fileName: doc.fileName || '',
+      notes: doc.notes || '',
+    });
+    setDocModal(true);
+  };
 
   const handleMediaFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -133,9 +255,12 @@ export function GalleryView({ snapshot, onRefresh, onRequireAuth }: GalleryViewP
     try {
       const dataUrl = await readFileAsDataUrl(file, 2.5 * 1024 * 1024);
       setMediaForm((prev) => ({ ...prev, url: dataUrl, mediaType: 'photo' }));
+      if (mediaErrors.url) setMediaErrors((p) => ({ ...p, url: '' }));
       toast.success(`Loaded ${file.name}`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to load photo');
+    } finally {
+      e.target.value = '';
     }
   };
 
@@ -148,6 +273,8 @@ export function GalleryView({ snapshot, onRefresh, onRequireAuth }: GalleryViewP
       toast.success(`Attached ${file.name}`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to attach file');
+    } finally {
+      e.target.value = '';
     }
   };
 
@@ -162,6 +289,8 @@ export function GalleryView({ snapshot, onRefresh, onRequireAuth }: GalleryViewP
     if (eventErr) errs.eventName = eventErr;
     if (!mediaForm.url.trim()) {
       errs.url = 'Upload a photo or provide a valid https:// URL.';
+    } else if (!isSafeHref(mediaForm.url)) {
+      errs.url = 'Provide a valid https:// URL or upload a PNG/JPEG/WebP image.';
     }
     setMediaErrors(errs);
     if (Object.keys(errs).length > 0) {
@@ -171,24 +300,23 @@ export function GalleryView({ snapshot, onRefresh, onRequireAuth }: GalleryViewP
 
     setSubmitting(true);
     try {
-      await api.createGalleryItem({
+      const payload = {
         ...mediaForm,
         year: Number(mediaForm.year),
-      });
-      toast.success(`Added "${mediaForm.title}" to festival archive`);
+      };
+      if (editingMedia) {
+        await api.updateGalleryItem(editingMedia.id, payload);
+        toast.success(`Updated "${mediaForm.title}"`);
+      } else {
+        await api.createGalleryItem(payload);
+        toast.success(`Added "${mediaForm.title}" to festival archive`);
+      }
       setMediaModal(false);
+      setEditingMedia(null);
       setMediaErrors({});
-      setMediaForm({
-        title: '',
-        mediaType: 'photo',
-        url: '',
-        year: String(new Date().getFullYear()),
-        eventName: '',
-        description: '',
-      });
       await onRefresh();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to upload media');
+      toast.error(err instanceof Error ? err.message : 'Failed to save gallery item');
     } finally {
       setSubmitting(false);
     }
@@ -200,6 +328,7 @@ export function GalleryView({ snapshot, onRefresh, onRequireAuth }: GalleryViewP
     try {
       await api.deleteGalleryItem(deletingMedia.id);
       toast.success(`Deleted "${deletingMedia.title}"`);
+      if (lightbox?.id === deletingMedia.id) setLightbox(null);
       setDeletingMedia(null);
       await onRefresh();
     } catch (err) {
@@ -222,6 +351,14 @@ export function GalleryView({ snapshot, onRefresh, onRequireAuth }: GalleryViewP
     if (issuerErr) errs.issuedBy = issuerErr;
     const issueErr = validateDate(docForm.issueDate);
     if (issueErr) errs.issueDate = issueErr;
+    if (docForm.expiryDate) {
+      const expErr = validateDate(docForm.expiryDate);
+      if (expErr) {
+        errs.expiryDate = expErr;
+      } else if (docForm.expiryDate < docForm.issueDate) {
+        errs.expiryDate = 'Expiry date cannot be earlier than issue date.';
+      }
+    }
     setDocErrors(errs);
     if (Object.keys(errs).length > 0) {
       toast.error(Object.values(errs)[0]);
@@ -230,31 +367,27 @@ export function GalleryView({ snapshot, onRefresh, onRequireAuth }: GalleryViewP
 
     setSubmitting(true);
     try {
-      await api.createDocument({
+      const payload = {
         ...docForm,
         year: Number(docForm.year),
-        expiryDate: docForm.expiryDate || undefined,
-        fileUrl: docForm.fileUrl || undefined,
-        fileName: docForm.fileName || undefined,
-      });
-      toast.success(`Archived document "${docForm.title}"`);
+        expiryDate: docForm.expiryDate || '',
+        fileUrl: docForm.fileUrl || '',
+        fileName: docForm.fileName || '',
+        notes: docForm.notes || '',
+      };
+      if (editingDoc) {
+        await api.updateDocument(editingDoc.id, payload);
+        toast.success(`Updated "${docForm.title}"`);
+      } else {
+        await api.createDocument(payload);
+        toast.success(`Archived document "${docForm.title}"`);
+      }
       setDocModal(false);
+      setEditingDoc(null);
       setDocErrors({});
-      setDocForm({
-        title: '',
-        category: 'Permission / NOC',
-        year: String(new Date().getFullYear()),
-        documentNo: '',
-        issuedBy: '',
-        issueDate: todayYmd(),
-        expiryDate: '',
-        fileUrl: '',
-        fileName: '',
-        notes: '',
-      });
       await onRefresh();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to archive document');
+      toast.error(err instanceof Error ? err.message : 'Failed to save document');
     } finally {
       setSubmitting(false);
     }
@@ -266,6 +399,7 @@ export function GalleryView({ snapshot, onRefresh, onRequireAuth }: GalleryViewP
     try {
       await api.deleteDocument(deletingDoc.id);
       toast.success(`Deleted "${deletingDoc.title}"`);
+      if (viewingDoc?.id === deletingDoc.id) setViewingDoc(null);
       setDeletingDoc(null);
       await onRefresh();
     } catch (err) {
@@ -289,26 +423,13 @@ export function GalleryView({ snapshot, onRefresh, onRequireAuth }: GalleryViewP
         {(permissions.canManageDocuments || permissions.canManageGallery) && (
           <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
             {permissions.canManageDocuments && (
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setDocErrors({});
-                  setDocModal(true);
-                }}
-                className="w-full sm:w-auto"
-              >
+              <Button variant="outline" onClick={openCreateDoc} className="w-full sm:w-auto">
                 <FileText className="w-4 h-4 shrink-0" />
                 <span className="truncate">{t('addDocumentBtn')}</span>
               </Button>
             )}
             {permissions.canManageGallery && (
-              <Button
-                onClick={() => {
-                  setMediaErrors({});
-                  setMediaModal(true);
-                }}
-                className="w-full sm:w-auto"
-              >
+              <Button onClick={openCreateMedia} className="w-full sm:w-auto">
                 <Plus className="w-4 h-4 shrink-0" />
                 <span className="truncate">{t('uploadMediaBtn')}</span>
               </Button>
@@ -337,12 +458,40 @@ export function GalleryView({ snapshot, onRefresh, onRequireAuth }: GalleryViewP
               className="pl-9"
             />
           </div>
-          <div className="flex items-center gap-2.5">
+          <div className="grid grid-cols-2 sm:flex items-center gap-2.5">
+            {tab === 'gallery' ? (
+              <Select
+                aria-label="Filter by Media Type"
+                value={mediaTypeFilter}
+                onChange={(e) => setMediaTypeFilter(e.target.value as 'All' | MediaType)}
+                className="w-full sm:w-36"
+              >
+                <option value="All">{lang === 'mr' ? 'सर्व प्रकार' : 'All Media'}</option>
+                <option value="photo">{lang === 'mr' ? 'फोटो' : 'Photos'}</option>
+                <option value="video">{lang === 'mr' ? 'व्हिडिओ' : 'Videos'}</option>
+              </Select>
+            ) : (
+              <Select
+                aria-label="Filter by Document Category"
+                value={docCategoryFilter}
+                onChange={(e) =>
+                  setDocCategoryFilter(e.target.value as 'All' | MandalDocument['category'])
+                }
+                className="w-full sm:w-44"
+              >
+                <option value="All">{t('allCategories')}</option>
+                {DOCUMENT_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </Select>
+            )}
             <Select
               aria-label="Filter by Year"
               value={yearFilter}
               onChange={(e) => setYearFilter(e.target.value)}
-              className="w-full sm:w-36 font-mono"
+              className="w-full sm:w-32 font-mono"
             >
               <option value="All">{t('allYears')}</option>
               {years.map((y) => (
@@ -362,10 +511,18 @@ export function GalleryView({ snapshot, onRefresh, onRequireAuth }: GalleryViewP
               icon={<ImageIcon className="w-5 h-5" />}
               title="No festival media found"
               description="Upload photos or video links organized by year and program to build the Mandal archive."
+              action={
+                permissions.canManageGallery ? (
+                  <Button onClick={openCreateMedia}>
+                    <Plus className="w-4 h-4" />
+                    {t('uploadMediaBtn')}
+                  </Button>
+                ) : undefined
+              }
             />
           </Card>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
             {filteredGallery.map((item) => (
               <Card key={item.id} className="overflow-hidden flex flex-col">
                 <button
@@ -382,7 +539,7 @@ export function GalleryView({ snapshot, onRefresh, onRequireAuth }: GalleryViewP
                     <SafeImage
                       src={item.url}
                       alt={item.title}
-                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                      className="w-full h-full object-cover transition-transform duration-300 sm:group-hover:scale-[1.03]"
                       fallbackTitle={item.title}
                     />
                   )}
@@ -404,18 +561,43 @@ export function GalleryView({ snapshot, onRefresh, onRequireAuth }: GalleryViewP
                     )}
                   </div>
                   <div className="flex items-center justify-between pt-2 border-t border-stone-200/70 dark:border-stone-800 text-[11px] text-stone-500">
-                    <span>By {item.uploadedBy}</span>
-                    {permissions.canManageGallery && (
+                    <span className="truncate">By {item.uploadedBy}</span>
+                    <div className="flex items-center gap-0.5 shrink-0">
                       <Button
                         variant="ghost"
                         size="icon"
-                        onClick={() => setDeletingMedia(item)}
-                        className="h-8 w-8 text-red-600 hover:text-red-700 dark:text-red-400"
-                        aria-label={`Delete ${item.title}`}
+                        onClick={() => setLightbox(item)}
+                        className="h-11 w-11 sm:h-9 sm:w-9 text-stone-600 dark:text-stone-300"
+                        aria-label={`View ${item.title}`}
+                        title="Preview"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Eye className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                       </Button>
-                    )}
+                      {permissions.canManageGallery && (
+                        <>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => openEditMedia(item)}
+                            className="h-11 w-11 sm:h-9 sm:w-9 text-stone-700 hover:text-saffron-700 dark:text-stone-300 dark:hover:text-amber-400"
+                            aria-label={`Edit ${item.title}`}
+                            title="Edit"
+                          >
+                            <Pencil className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => setDeletingMedia(item)}
+                            className="h-11 w-11 sm:h-9 sm:w-9 text-red-600 hover:text-red-700 dark:text-red-400"
+                            aria-label={`Delete ${item.title}`}
+                            title="Delete"
+                          >
+                            <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                          </Button>
+                        </>
+                      )}
+                    </div>
                   </div>
                 </CardContent>
               </Card>
@@ -427,60 +609,116 @@ export function GalleryView({ snapshot, onRefresh, onRequireAuth }: GalleryViewP
           {filteredDocs.length === 0 ? (
             <EmptyState
               icon={<FileText className="w-5 h-5" />}
-              title="No documents match"
+              title="No permissions or documents match"
               description="Store municipal NOCs, police permissions, insurance policies, and trust registrations."
+              action={
+                permissions.canManageDocuments ? (
+                  <Button onClick={openCreateDoc}>
+                    <Plus className="w-4 h-4" />
+                    {t('addDocumentBtn')}
+                  </Button>
+                ) : undefined
+              }
             />
           ) : (
             <>
               {/* Mobile Document Cards */}
               <div className="md:hidden divide-y divide-stone-200/70 dark:divide-stone-800/80">
-                {filteredDocs.map((doc) => (
-                  <div key={doc.id} className="p-4 space-y-2.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-stone-900 dark:text-stone-100">
-                          {doc.title}
-                        </p>
-                        <p className="font-mono tabular-nums text-xs text-saffron-700 dark:text-amber-400">
-                          {doc.documentNo}
-                        </p>
-                      </div>
-                      <span className="font-mono text-xs text-stone-500 shrink-0">{doc.year}</span>
-                    </div>
-                    <div className="text-xs text-stone-600 dark:text-stone-300 space-y-0.5">
-                      <p className="font-medium">{doc.issuedBy}</p>
-                      <p className="font-mono text-[11px] text-stone-500">
-                        Issued: {formatDate(doc.issueDate)}
-                        {doc.expiryDate ? ` · Exp: ${formatDate(doc.expiryDate)}` : ''}
-                      </p>
-                      {doc.notes && <p className="text-stone-500 pt-0.5">{doc.notes}</p>}
-                    </div>
-                    <div className="flex items-center justify-end gap-2 pt-1">
-                      {doc.fileUrl && (
-                        <a
-                          href={doc.fileUrl}
-                          download={doc.fileName || `${doc.documentNo}.pdf`}
-                          className="inline-flex items-center gap-1.5 px-3 h-9 rounded-lg border border-stone-200 dark:border-stone-700 text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800"
+                {filteredDocs.map((doc) => {
+                  const expired = isDocumentExpired(doc.expiryDate);
+                  return (
+                    <div key={doc.id} className="px-4 py-3.5 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setViewingDoc(doc)}
+                          className="min-w-0 text-left cursor-pointer"
                         >
-                          <Download className="w-3.5 h-3.5" />
-                          Download
-                        </a>
-                      )}
-                      {permissions.canManageDocuments && (
+                          <p className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+                            {doc.title}
+                          </p>
+                          <p className="font-mono tabular-nums text-xs text-saffron-700 dark:text-amber-400">
+                            {doc.documentNo}
+                          </p>
+                        </button>
+                        <span className="font-mono tabular-nums text-xs text-stone-500 shrink-0">
+                          {doc.year}
+                        </span>
+                      </div>
+                      <div className="text-xs text-stone-600 dark:text-stone-300 space-y-0.5">
+                        <p className="text-stone-500 dark:text-stone-400">
+                          <span>{doc.category}</span>
+                          <span aria-hidden="true"> · </span>
+                          <span className="font-medium text-stone-700 dark:text-stone-200">
+                            {doc.issuedBy}
+                          </span>
+                        </p>
+                        <p className="font-mono tabular-nums text-[11px] text-stone-500">
+                          Issued: {formatDate(doc.issueDate)}
+                          {doc.expiryDate ? (
+                            <>
+                              <span aria-hidden="true"> · </span>
+                              <span
+                                className={
+                                  expired
+                                    ? 'text-red-600 dark:text-red-400 font-semibold'
+                                    : 'text-emerald-700 dark:text-emerald-400'
+                                }
+                              >
+                                {expired ? 'Expired: ' : 'Valid till: '}
+                                {formatDate(doc.expiryDate)}
+                              </span>
+                            </>
+                          ) : null}
+                        </p>
+                        {doc.notes && <p className="text-stone-500 pt-0.5 line-clamp-2">{doc.notes}</p>}
+                      </div>
+                      <div className="flex items-center justify-end gap-1 pt-1">
                         <Button
                           variant="ghost"
-                          size="sm"
-                          onClick={() => setDeletingDoc(doc)}
-                          className="text-red-600 hover:text-red-700 dark:text-red-400"
-                          aria-label={`Delete ${doc.title}`}
+                          size="icon"
+                          onClick={() => setViewingDoc(doc)}
+                          className="h-11 w-11 text-stone-700 dark:text-stone-300"
+                          aria-label={`View ${doc.title}`}
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          Delete
+                          <Eye className="w-4 h-4" />
                         </Button>
-                      )}
+                        {doc.fileUrl && isSafeHref(doc.fileUrl) && (
+                          <a
+                            href={doc.fileUrl}
+                            download={doc.fileName || `${doc.documentNo}.pdf`}
+                            className="inline-flex items-center gap-1.5 px-3 h-11 rounded-lg border border-stone-200 dark:border-stone-700 text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800"
+                          >
+                            <Download className="w-4 h-4" />
+                            Download
+                          </a>
+                        )}
+                        {permissions.canManageDocuments && (
+                          <>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => openEditDoc(doc)}
+                              className="h-11 w-11 text-stone-700 hover:text-saffron-700 dark:text-stone-300 dark:hover:text-amber-400"
+                              aria-label={`Edit ${doc.title}`}
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => setDeletingDoc(doc)}
+                              className="h-11 w-11 text-red-600 hover:text-red-700 dark:text-red-400"
+                              aria-label={`Delete ${doc.title}`}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </Button>
+                          </>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               {/* Desktop Documents Table */}
@@ -489,67 +727,112 @@ export function GalleryView({ snapshot, onRefresh, onRequireAuth }: GalleryViewP
                   <thead>
                     <tr className="border-b border-stone-200/80 dark:border-stone-800 text-xs font-medium text-stone-500 dark:text-stone-400">
                       <th className="py-3 px-5">{t('colDocRef')}</th>
-                      <th className="py-3 px-4">Year</th>
+                      <th className="py-3 px-4">{t('colCategoryYear')}</th>
                       <th className="py-3 px-4">{t('colAuthority')}</th>
                       <th className="py-3 px-4">{t('colIssuedValid')}</th>
                       <th className="py-3 px-5 text-right">{t('actions')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stone-200/70 dark:divide-stone-800/80 text-sm">
-                    {filteredDocs.map((doc) => (
-                      <tr key={doc.id} className="hover:bg-stone-50/80 dark:hover:bg-stone-900/40">
-                        <td className="py-3 px-5">
-                          <div className="font-medium text-stone-900 dark:text-stone-100">
-                            {doc.title}
-                          </div>
-                          <div className="font-mono tabular-nums text-xs text-saffron-700 dark:text-amber-400">
-                            {doc.documentNo}
-                          </div>
-                          {doc.notes && (
-                            <p className="text-xs text-stone-500 mt-0.5 max-w-md">{doc.notes}</p>
-                          )}
-                        </td>
-                        <td className="py-3 px-4 text-xs">
-                          <div className="font-mono tabular-nums font-medium text-stone-700 dark:text-stone-200">
-                            {doc.year}
-                          </div>
-                        </td>
-                        <td className="py-3 px-4 text-xs text-stone-700 dark:text-stone-300">
-                          {doc.issuedBy}
-                        </td>
-                        <td className="py-3 px-4 font-mono tabular-nums text-xs text-stone-600 dark:text-stone-400 whitespace-nowrap">
-                          <div>{formatDate(doc.issueDate)}</div>
-                          {doc.expiryDate && (
-                            <div className="text-stone-500">Exp: {formatDate(doc.expiryDate)}</div>
-                          )}
-                        </td>
-                        <td className="py-3 px-5">
-                          <div className="flex items-center justify-end gap-1">
-                            {doc.fileUrl && (
-                              <a
-                                href={doc.fileUrl}
-                                download={doc.fileName || `${doc.documentNo}.pdf`}
-                                className="inline-flex items-center justify-center h-9 w-9 rounded-lg hover:bg-stone-100 dark:hover:bg-stone-800 text-stone-700 dark:text-stone-300"
-                                title="Download Attachment"
-                              >
-                                <Download className="w-4 h-4" />
-                              </a>
+                    {filteredDocs.map((doc) => {
+                      const expired = isDocumentExpired(doc.expiryDate);
+                      return (
+                        <tr key={doc.id} className="hover:bg-stone-50/80 dark:hover:bg-stone-900/40">
+                          <td className="py-3 px-5">
+                            <button
+                              type="button"
+                              onClick={() => setViewingDoc(doc)}
+                              className="text-left group cursor-pointer"
+                            >
+                              <div className="font-medium text-stone-900 dark:text-stone-100 group-hover:text-saffron-700 dark:group-hover:text-amber-400 transition-colors">
+                                {doc.title}
+                              </div>
+                              <div className="font-mono tabular-nums text-xs text-saffron-700 dark:text-amber-400">
+                                {doc.documentNo}
+                              </div>
+                            </button>
+                            {doc.notes && (
+                              <p className="text-xs text-stone-500 mt-0.5 max-w-md line-clamp-1">
+                                {doc.notes}
+                              </p>
                             )}
-                            {permissions.canManageDocuments && (
+                          </td>
+                          <td className="py-3 px-4 text-xs">
+                            <div className="text-stone-700 dark:text-stone-200 font-medium">
+                              {doc.category}
+                            </div>
+                            <div className="font-mono tabular-nums text-stone-500">{doc.year}</div>
+                          </td>
+                          <td className="py-3 px-4 text-xs text-stone-700 dark:text-stone-300">
+                            {doc.issuedBy}
+                          </td>
+                          <td className="py-3 px-4 font-mono tabular-nums text-xs text-stone-600 dark:text-stone-400 whitespace-nowrap">
+                            <div>{formatDate(doc.issueDate)}</div>
+                            {doc.expiryDate && (
+                              <div
+                                className={
+                                  expired
+                                    ? 'text-red-600 dark:text-red-400 font-medium'
+                                    : 'text-emerald-700 dark:text-emerald-400'
+                                }
+                              >
+                                {expired ? 'Expired: ' : 'Valid till: '}
+                                {formatDate(doc.expiryDate)}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3 px-5">
+                            <div className="flex items-center justify-end gap-1">
                               <Button
                                 variant="ghost"
                                 size="icon"
-                                onClick={() => setDeletingDoc(doc)}
-                                className="text-red-600 hover:text-red-700 dark:text-red-400"
-                                aria-label={`Delete ${doc.title}`}
+                                onClick={() => setViewingDoc(doc)}
+                                className="h-9 w-9 text-stone-600 dark:text-stone-300"
+                                aria-label={`View ${doc.title}`}
+                                title="View Details"
                               >
-                                <Trash2 className="w-4 h-4" />
+                                <Eye className="w-4 h-4" />
                               </Button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
+                              {doc.fileUrl && isSafeHref(doc.fileUrl) && (
+                                <a
+                                  href={doc.fileUrl}
+                                  download={doc.fileName || `${doc.documentNo}.pdf`}
+                                  className="inline-flex items-center justify-center h-9 w-9 rounded-lg hover:bg-stone-100 dark:hover:bg-stone-800 text-stone-700 dark:text-stone-300"
+                                  title="Download Attachment"
+                                  aria-label={`Download ${doc.title}`}
+                                >
+                                  <Download className="w-4 h-4" />
+                                </a>
+                              )}
+                              {permissions.canManageDocuments && (
+                                <>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={() => openEditDoc(doc)}
+                                    className="h-9 w-9 text-stone-700 hover:text-saffron-700 dark:text-stone-300 dark:hover:text-amber-400"
+                                    aria-label={`Edit ${doc.title}`}
+                                    title="Edit Document"
+                                  >
+                                    <Pencil className="w-4 h-4" />
+                                  </Button>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={() => setDeletingDoc(doc)}
+                                    className="h-9 w-9 text-red-600 hover:text-red-700 dark:text-red-400"
+                                    aria-label={`Delete ${doc.title}`}
+                                    title="Delete Document"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </Button>
+                                </>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -558,7 +841,7 @@ export function GalleryView({ snapshot, onRefresh, onRequireAuth }: GalleryViewP
         </Card>
       )}
 
-      {/* Lightbox Modal */}
+      {/* Lightbox Preview Modal (Gallery Read + Quick Edit/Delete) */}
       <Modal
         open={Boolean(lightbox)}
         onClose={() => setLightbox(null)}
@@ -573,37 +856,179 @@ export function GalleryView({ snapshot, onRefresh, onRequireAuth }: GalleryViewP
         {lightbox && (
           <div className="space-y-4">
             {lightbox.mediaType === 'video' ? (
-              <div className="p-6 rounded-lg bg-stone-100 dark:bg-stone-900 text-center space-y-2">
+              <div className="p-6 rounded-lg bg-stone-100 dark:bg-stone-900 text-center space-y-2.5">
                 <Film className="w-10 h-10 mx-auto text-saffron-600" />
                 <p className="text-sm font-medium">External Video Link</p>
-                <a
-                  href={lightbox.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-xs text-saffron-600 hover:underline break-all"
-                >
-                  {lightbox.url}
-                </a>
+                {isSafeHref(lightbox.url) ? (
+                  <a
+                    href={lightbox.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-xs text-saffron-700 dark:text-amber-400 hover:underline break-all"
+                  >
+                    <span>{lightbox.url}</span>
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  </a>
+                ) : (
+                  <p className="text-xs text-stone-500">Video link unavailable</p>
+                )}
               </div>
             ) : (
               <SafeImage
                 src={lightbox.url}
                 alt={lightbox.title}
                 className="w-full max-h-[65vh] object-contain rounded-lg bg-stone-950/5"
+                fallbackTitle={lightbox.title}
               />
             )}
             {lightbox.description && (
               <p className="text-sm text-stone-600 dark:text-stone-300">{lightbox.description}</p>
             )}
+            {permissions.canManageGallery && (
+              <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 pt-3 border-t border-stone-200/70 dark:border-stone-800">
+                <Button
+                  variant="outline"
+                  onClick={() => setDeletingMedia(lightbox)}
+                  className="w-full sm:w-auto text-red-600 hover:text-red-700 dark:text-red-400"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  {lang === 'mr' ? 'हटवा' : 'Delete'}
+                </Button>
+                <Button onClick={() => openEditMedia(lightbox)} className="w-full sm:w-auto">
+                  <Pencil className="w-4 h-4" />
+                  {lang === 'mr' ? 'संपादित करा' : 'Edit Item'}
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </Modal>
 
-      {/* Upload Media Modal */}
+      {/* Document / Permission Detail Modal (Read + Quick Edit/Delete) */}
+      <Modal
+        open={Boolean(viewingDoc)}
+        onClose={() => setViewingDoc(null)}
+        title={viewingDoc?.title || 'Document Details'}
+        subtitle={
+          viewingDoc
+            ? `${viewingDoc.category} · ${viewingDoc.year} · ${viewingDoc.documentNo}`
+            : undefined
+        }
+        maxWidth="lg"
+      >
+        {viewingDoc && (
+          <div className="space-y-4">
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm border-b border-stone-200/70 dark:border-stone-800 pb-4">
+              <div>
+                <dt className="text-xs text-stone-500">Reference / Permit Number</dt>
+                <dd className="font-mono tabular-nums font-medium text-saffron-700 dark:text-amber-400 mt-0.5">
+                  {viewingDoc.documentNo}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-stone-500">Category &amp; Year</dt>
+                <dd className="font-medium text-stone-900 dark:text-stone-100 mt-0.5">
+                  {viewingDoc.category} · <span className="font-mono tabular-nums">{viewingDoc.year}</span>
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-stone-500">Issuing Authority</dt>
+                <dd className="font-medium text-stone-900 dark:text-stone-100 mt-0.5">
+                  {viewingDoc.issuedBy}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-stone-500">Issue &amp; Validity Dates</dt>
+                <dd className="font-mono tabular-nums text-xs text-stone-700 dark:text-stone-300 mt-1">
+                  Issued: {formatDate(viewingDoc.issueDate)}
+                  {viewingDoc.expiryDate ? (
+                    <span
+                      className={
+                        isDocumentExpired(viewingDoc.expiryDate)
+                          ? ' block text-red-600 dark:text-red-400 font-semibold mt-0.5'
+                          : ' block text-emerald-700 dark:text-emerald-400 mt-0.5'
+                      }
+                    >
+                      {isDocumentExpired(viewingDoc.expiryDate) ? 'Expired: ' : 'Valid till: '}
+                      {formatDate(viewingDoc.expiryDate)}
+                    </span>
+                  ) : null}
+                </dd>
+              </div>
+              <div className="sm:col-span-2">
+                <dt className="text-xs text-stone-500">Archived By</dt>
+                <dd className="text-xs text-stone-600 dark:text-stone-400 mt-0.5">
+                  {viewingDoc.uploadedBy}
+                </dd>
+              </div>
+            </dl>
+
+            {viewingDoc.notes && (
+              <div>
+                <p className="text-xs font-medium text-stone-500 mb-1">Notes</p>
+                <p className="text-sm text-stone-700 dark:text-stone-300 whitespace-pre-wrap">
+                  {viewingDoc.notes}
+                </p>
+              </div>
+            )}
+
+            {viewingDoc.fileUrl && isSafeHref(viewingDoc.fileUrl) && (
+              <div className="space-y-2.5">
+                {isImageAttachment(viewingDoc.fileUrl, viewingDoc.fileName) && (
+                  <SafeImage
+                    src={viewingDoc.fileUrl}
+                    alt={viewingDoc.title}
+                    className="w-full max-h-[50vh] object-contain rounded-lg border border-stone-200/80 dark:border-stone-800 bg-stone-50 dark:bg-stone-900"
+                    fallbackTitle={viewingDoc.fileName || viewingDoc.title}
+                  />
+                )}
+                <div className="flex items-center justify-between gap-2 p-3 rounded-lg border border-stone-200/80 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/40">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <FileText className="w-4 h-4 text-saffron-600 shrink-0" />
+                    <span className="text-xs font-medium text-stone-700 dark:text-stone-200 truncate">
+                      {viewingDoc.fileName || `${viewingDoc.documentNo}.pdf`}
+                    </span>
+                  </div>
+                  <a
+                    href={viewingDoc.fileUrl}
+                    download={viewingDoc.fileName || `${viewingDoc.documentNo}.pdf`}
+                    className="inline-flex items-center gap-1.5 px-3 h-10 sm:h-9 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs font-medium text-stone-800 dark:text-stone-100 hover:bg-stone-50 dark:hover:bg-stone-800 shrink-0"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Download
+                  </a>
+                </div>
+              </div>
+            )}
+
+            {permissions.canManageDocuments && (
+              <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 pt-3 border-t border-stone-200/70 dark:border-stone-800">
+                <Button
+                  variant="outline"
+                  onClick={() => setDeletingDoc(viewingDoc)}
+                  className="w-full sm:w-auto text-red-600 hover:text-red-700 dark:text-red-400"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  {lang === 'mr' ? 'हटवा' : 'Delete'}
+                </Button>
+                <Button onClick={() => openEditDoc(viewingDoc)} className="w-full sm:w-auto">
+                  <Pencil className="w-4 h-4" />
+                  {lang === 'mr' ? 'संपादित करा' : 'Edit Document'}
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
+
+      {/* Create / Edit Media Modal */}
       <Modal
         open={mediaModal}
-        onClose={() => setMediaModal(false)}
-        title="Upload Festival Photo or Video"
+        onClose={() => {
+          setMediaModal(false);
+          setEditingMedia(null);
+        }}
+        title={editingMedia ? 'Edit Gallery Item' : 'Upload Festival Photo or Video'}
         subtitle="Organize your digital archive by year and program."
       >
         <form onSubmit={submitMedia} noValidate className="space-y-4">
@@ -679,19 +1104,45 @@ export function GalleryView({ snapshot, onRefresh, onRequireAuth }: GalleryViewP
           </div>
 
           {mediaForm.mediaType === 'photo' ? (
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               <Label htmlFor="gal-file">Upload Photo or Capture via Camera (max 2.5 MB)</Label>
+              {mediaForm.url && isSafeHref(mediaForm.url) && (
+                <div className="flex items-center gap-3 p-2.5 rounded-lg border border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/40">
+                  <SafeImage
+                    src={mediaForm.url}
+                    alt="Preview"
+                    className="w-16 h-12 rounded object-cover shrink-0 bg-stone-200 dark:bg-stone-800"
+                    fallbackTitle={mediaForm.title || 'Photo'}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-medium text-stone-700 dark:text-stone-200 truncate">
+                      {mediaForm.url.startsWith('data:') ? 'Uploaded image ready' : mediaForm.url}
+                    </p>
+                    <p className="text-[11px] text-stone-500">Choose a new file below to replace</p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => setMediaForm((p) => ({ ...p, url: '' }))}
+                    className="h-9 w-9 text-stone-500 hover:text-red-600 shrink-0"
+                    aria-label="Clear selected image"
+                  >
+                    <X className="w-4 h-4" />
+                  </Button>
+                </div>
+              )}
               <div className="flex flex-wrap items-center gap-2.5">
                 <label
                   htmlFor="gal-file"
-                  className="inline-flex items-center gap-2 px-3.5 h-10 rounded-lg border border-stone-300 dark:border-stone-700 text-xs font-medium cursor-pointer hover:bg-stone-50 dark:hover:bg-stone-800"
+                  className="inline-flex items-center justify-center gap-2 px-3.5 min-h-[44px] sm:min-h-0 sm:h-10 flex-1 sm:flex-initial rounded-lg border border-stone-300 dark:border-stone-700 text-xs font-medium cursor-pointer hover:bg-stone-50 dark:hover:bg-stone-800"
                 >
                   <Upload className="w-3.5 h-3.5" />
                   Choose Image
                 </label>
                 <label
                   htmlFor="gal-camera"
-                  className="inline-flex items-center gap-2 px-3.5 h-10 rounded-lg border border-saffron-300 dark:border-amber-700/60 bg-saffron-50/70 dark:bg-saffron-600/15 text-saffron-700 dark:text-amber-300 text-xs font-medium cursor-pointer hover:bg-saffron-100/70 dark:hover:bg-saffron-600/25"
+                  className="inline-flex items-center justify-center gap-2 px-3.5 min-h-[44px] sm:min-h-0 sm:h-10 flex-1 sm:flex-initial rounded-lg border border-saffron-300 dark:border-amber-700/60 bg-saffron-50/70 dark:bg-saffron-600/15 text-saffron-700 dark:text-amber-300 text-xs font-medium cursor-pointer hover:bg-saffron-100/70 dark:hover:bg-saffron-600/25"
                 >
                   <Camera className="w-3.5 h-3.5" />
                   Camera
@@ -711,7 +1162,9 @@ export function GalleryView({ snapshot, onRefresh, onRequireAuth }: GalleryViewP
                   onChange={handleMediaFile}
                   className="sr-only"
                 />
-                <span className="text-xs text-stone-500">or paste an https:// URL below</span>
+                <span className="text-xs text-stone-500 w-full sm:w-auto">
+                  or paste an https:// URL below
+                </span>
               </div>
               <Input
                 value={mediaForm.url.startsWith('data:') ? '(Uploaded image ready)' : mediaForm.url}
@@ -733,7 +1186,7 @@ export function GalleryView({ snapshot, onRefresh, onRequireAuth }: GalleryViewP
                 id="gal-url"
                 type="url"
                 required
-                value={mediaForm.url}
+                value={mediaForm.url.startsWith('data:') ? '' : mediaForm.url}
                 onChange={(e) => {
                   setMediaForm({ ...mediaForm, url: e.target.value });
                   if (mediaErrors.url) setMediaErrors((p) => ({ ...p, url: '' }));
@@ -757,22 +1210,40 @@ export function GalleryView({ snapshot, onRefresh, onRequireAuth }: GalleryViewP
           </div>
 
           <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 pt-2">
-            <Button variant="outline" onClick={() => setMediaModal(false)} className="w-full sm:w-auto">
+            <Button
+              variant="outline"
+              onClick={() => {
+                setMediaModal(false);
+                setEditingMedia(null);
+              }}
+              className="w-full sm:w-auto"
+            >
               {t('cancel')}
             </Button>
             <Button type="submit" disabled={submitting} className="w-full sm:w-auto">
-              {submitting ? t('saving') : lang === 'mr' ? 'संग्रहात जतन करा' : 'Save to Archive'}
+              {submitting
+                ? t('saving')
+                : editingMedia
+                  ? lang === 'mr'
+                    ? 'बदल जतन करा'
+                    : 'Update Item'
+                  : lang === 'mr'
+                    ? 'संग्रहात जतन करा'
+                    : 'Save to Archive'}
             </Button>
           </div>
         </form>
       </Modal>
 
-      {/* Add Document Modal */}
+      {/* Create / Edit Permission & Document Modal */}
       <Modal
         open={docModal}
-        onClose={() => setDocModal(false)}
-        title="Archive Official Document"
-        subtitle="Store NOC permits, registrations, insurance, and bills."
+        onClose={() => {
+          setDocModal(false);
+          setEditingDoc(null);
+        }}
+        title={editingDoc ? 'Edit Permission / Official Document' : 'Archive Permission / Official Document'}
+        subtitle="Store and update NOC permits, police permissions, registrations, insurance, and bills."
       >
         <form onSubmit={submitDoc} noValidate className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -786,10 +1257,27 @@ export function GalleryView({ snapshot, onRefresh, onRequireAuth }: GalleryViewP
                   setDocForm({ ...docForm, title: e.target.value });
                   if (docErrors.title) setDocErrors((p) => ({ ...p, title: '' }));
                 }}
+                placeholder="e.g. Municipal Mandap Permission & Traffic NOC"
               />
               {docErrors.title && (
                 <p className="text-xs text-red-600 dark:text-red-400 mt-1">{docErrors.title}</p>
               )}
+            </div>
+            <div>
+              <Label htmlFor="doc-cat">Category *</Label>
+              <Select
+                id="doc-cat"
+                value={docForm.category}
+                onChange={(e) =>
+                  setDocForm({ ...docForm, category: e.target.value as MandalDocument['category'] })
+                }
+              >
+                {DOCUMENT_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </Select>
             </div>
             <div>
               <Label htmlFor="doc-year">Year · वर्ष *</Label>
@@ -822,6 +1310,7 @@ export function GalleryView({ snapshot, onRefresh, onRequireAuth }: GalleryViewP
                   setDocForm({ ...docForm, documentNo: e.target.value });
                   if (docErrors.documentNo) setDocErrors((p) => ({ ...p, documentNo: '' }));
                 }}
+                placeholder="e.g. SMKC/NOC/2026/104"
               />
               {docErrors.documentNo && (
                 <p className="text-xs text-red-600 dark:text-red-400 mt-1">{docErrors.documentNo}</p>
@@ -865,34 +1354,52 @@ export function GalleryView({ snapshot, onRefresh, onRequireAuth }: GalleryViewP
                 id="doc-exp"
                 type="date"
                 value={docForm.expiryDate}
-                onChange={(e) => setDocForm({ ...docForm, expiryDate: e.target.value })}
+                onChange={(e) => {
+                  setDocForm({ ...docForm, expiryDate: e.target.value });
+                  if (docErrors.expiryDate) setDocErrors((p) => ({ ...p, expiryDate: '' }));
+                }}
               />
+              {docErrors.expiryDate && (
+                <p className="text-xs text-red-600 dark:text-red-400 mt-1">{docErrors.expiryDate}</p>
+              )}
             </div>
           </div>
 
-          <div>
+          <div className="space-y-2">
             <Label htmlFor="doc-file">Attach Scanned PDF or Photo (Optional, max 2.5 MB)</Label>
             <div className="flex flex-wrap items-center gap-2.5">
               <label
                 htmlFor="doc-file"
-                className="inline-flex items-center gap-2 px-3.5 h-10 rounded-lg border border-stone-300 dark:border-stone-700 text-xs font-medium cursor-pointer hover:bg-stone-50 dark:hover:bg-stone-800"
+                className="inline-flex items-center justify-center gap-2 px-3.5 min-h-[44px] sm:min-h-0 sm:h-10 flex-1 sm:flex-initial rounded-lg border border-stone-300 dark:border-stone-700 text-xs font-medium cursor-pointer hover:bg-stone-50 dark:hover:bg-stone-800"
               >
                 <Upload className="w-3.5 h-3.5" />
                 Attach File
               </label>
               <label
                 htmlFor="doc-camera"
-                className="inline-flex items-center gap-2 px-3.5 h-10 rounded-lg border border-saffron-300 dark:border-amber-700/60 bg-saffron-50/70 dark:bg-saffron-600/15 text-saffron-700 dark:text-amber-300 text-xs font-medium cursor-pointer hover:bg-saffron-100/70 dark:hover:bg-saffron-600/25"
+                className="inline-flex items-center justify-center gap-2 px-3.5 min-h-[44px] sm:min-h-0 sm:h-10 flex-1 sm:flex-initial rounded-lg border border-saffron-300 dark:border-amber-700/60 bg-saffron-50/70 dark:bg-saffron-600/15 text-saffron-700 dark:text-amber-300 text-xs font-medium cursor-pointer hover:bg-saffron-100/70 dark:hover:bg-saffron-600/25"
               >
                 <Camera className="w-3.5 h-3.5" />
                 Scan Camera
               </label>
-              {docForm.fileName && (
-                <span className="text-xs text-stone-600 dark:text-stone-300 truncate max-w-[180px]">
-                  {docForm.fileName}
-                </span>
-              )}
             </div>
+            {(docForm.fileUrl || docForm.fileName) && (
+              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/40">
+                <span className="text-xs text-stone-700 dark:text-stone-200 truncate">
+                  {docForm.fileName || 'Attached file ready'}
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => setDocForm((p) => ({ ...p, fileUrl: '', fileName: '' }))}
+                  className="h-8 w-8 text-stone-500 hover:text-red-600 shrink-0"
+                  aria-label="Remove attachment"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </Button>
+              </div>
+            )}
             <input
               id="doc-file"
               type="file"
@@ -921,11 +1428,24 @@ export function GalleryView({ snapshot, onRefresh, onRequireAuth }: GalleryViewP
           </div>
 
           <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 pt-2">
-            <Button variant="outline" onClick={() => setDocModal(false)} className="w-full sm:w-auto">
+            <Button
+              variant="outline"
+              onClick={() => {
+                setDocModal(false);
+                setEditingDoc(null);
+              }}
+              className="w-full sm:w-auto"
+            >
               {t('cancel')}
             </Button>
             <Button type="submit" disabled={submitting} className="w-full sm:w-auto">
-              {submitting ? t('saving') : t('save')}
+              {submitting
+                ? t('saving')
+                : editingDoc
+                  ? lang === 'mr'
+                    ? 'बदल जतन करा'
+                    : 'Update Document'
+                  : t('save')}
             </Button>
           </div>
         </form>

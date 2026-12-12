@@ -366,17 +366,17 @@ export function DashboardView({
       </motion.div>
 
       {/* Dynamic Year & Payment Filter Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
         <div className="flex items-center gap-2 text-xs font-medium text-stone-600 dark:text-stone-400">
-          <Calendar className="w-3.5 h-3.5 text-saffron-600 dark:text-amber-400" />
+          <Calendar className="w-3.5 h-3.5 text-saffron-600 dark:text-amber-400 shrink-0" />
           <span>{t('festivalYearLabel')}</span>
         </div>
-        <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+        <div className="grid grid-cols-2 sm:flex sm:items-center gap-2.5 w-full sm:w-auto">
           <Select
             aria-label="Filter by Year"
             value={selectedYear}
             onChange={(e) => setSelectedYear(e.target.value)}
-            className="w-36 h-9 text-xs font-mono"
+            className="w-full sm:w-36 h-11 sm:h-9 text-base sm:text-xs font-mono"
           >
             <option value="All">{t('allYearsFilter')}</option>
             {availableYears.map((yr) => (
@@ -389,7 +389,7 @@ export function DashboardView({
             aria-label="Filter by Payment Method"
             value={paymentFilter}
             onChange={(e) => setPaymentFilter(e.target.value as 'All' | PaymentMethod)}
-            className="w-40 h-9 text-xs"
+            className="w-full sm:w-40 h-11 sm:h-9 text-base sm:text-xs"
           >
             <option value="All">All Payments</option>
             {PAYMENT_METHOD_OPTIONS.map((pm) => (
@@ -422,19 +422,19 @@ export function DashboardView({
             }}
             className="cursor-pointer h-full"
           >
-            <CardContent className="p-3.5 sm:p-5">
-              <div className="flex items-center justify-between gap-2">
+            <CardContent className="p-3 sm:p-5">
+              <div className="flex items-center justify-between gap-1.5">
                 <span className="text-[11px] sm:text-xs font-medium text-stone-500 dark:text-stone-400 truncate">
                   {t('kpiMembers')}
                 </span>
-                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-orange-50 dark:bg-orange-500/15 text-saffron-600 dark:text-saffron-400 flex items-center justify-center shrink-0">
-                  <Users className="w-4 h-4" />
+                <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg bg-orange-50 dark:bg-orange-500/15 text-saffron-600 dark:text-saffron-400 flex items-center justify-center shrink-0">
+                  <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
               </div>
-              <div className="font-mono tabular-nums text-lg sm:text-2xl font-bold text-stone-900 dark:text-stone-50 mt-2 truncate">
+              <div className="font-mono tabular-nums text-base min-[400px]:text-lg sm:text-2xl font-bold text-stone-900 dark:text-stone-50 mt-2 truncate">
                 <AnimatedCounter value={metrics.totalMembers} format={formatNumber} />
               </div>
-              <p className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1.5 truncate">
+              <p className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1 truncate">
                 {metrics.activeMembers} {t('kpiActiveHonorary')}
               </p>
             </CardContent>
@@ -455,19 +455,19 @@ export function DashboardView({
             }}
             className="cursor-pointer h-full"
           >
-            <CardContent className="p-3.5 sm:p-5">
-              <div className="flex items-center justify-between gap-2">
+            <CardContent className="p-3 sm:p-5">
+              <div className="flex items-center justify-between gap-1.5">
                 <span className="text-[11px] sm:text-xs font-medium text-stone-500 dark:text-stone-400 truncate">
                   {t('kpiDonations')}
                 </span>
-                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                  <IndianRupee className="w-4 h-4" />
+                <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <IndianRupee className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
               </div>
-              <div className="font-mono tabular-nums text-lg sm:text-2xl font-bold text-emerald-700 dark:text-emerald-400 mt-2 truncate">
+              <div className="font-mono tabular-nums text-base min-[400px]:text-lg sm:text-2xl font-bold text-emerald-700 dark:text-emerald-400 mt-2 truncate">
                 <AnimatedCounter value={metrics.completedDonations} format={formatINR} />
               </div>
-              <p className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1.5 tabular-nums truncate">
+              <p className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1 tabular-nums truncate">
                 {formatINR(metrics.pendingDonations)} {t('kpiPendingClearance')}
               </p>
             </CardContent>
@@ -488,19 +488,19 @@ export function DashboardView({
             }}
             className="cursor-pointer h-full"
           >
-            <CardContent className="p-3.5 sm:p-5">
-              <div className="flex items-center justify-between gap-2">
+            <CardContent className="p-3 sm:p-5">
+              <div className="flex items-center justify-between gap-1.5">
                 <span className="text-[11px] sm:text-xs font-medium text-stone-500 dark:text-stone-400 truncate">
                   {t('kpiExpenses')}
                 </span>
-                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-red-50 dark:bg-red-500/15 text-vermilion-600 dark:text-red-400 flex items-center justify-center shrink-0">
-                  <Receipt className="w-4 h-4" />
+                <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg bg-red-50 dark:bg-red-500/15 text-vermilion-600 dark:text-red-400 flex items-center justify-center shrink-0">
+                  <Receipt className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
               </div>
-              <div className="font-mono tabular-nums text-lg sm:text-2xl font-bold text-vermilion-600 dark:text-red-400 mt-2 truncate">
+              <div className="font-mono tabular-nums text-base min-[400px]:text-lg sm:text-2xl font-bold text-vermilion-600 dark:text-red-400 mt-2 truncate">
                 <AnimatedCounter value={metrics.approvedExpenses} format={formatINR} />
               </div>
-              <p className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1.5 tabular-nums truncate">
+              <p className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1 tabular-nums truncate">
                 {metrics.pendingExpenseCount} {t('kpiPendingApproval')}
               </p>
             </CardContent>
@@ -521,16 +521,16 @@ export function DashboardView({
             }}
             className="cursor-pointer h-full"
           >
-            <CardContent className="p-3.5 sm:p-5">
-              <div className="flex items-center justify-between gap-2">
+            <CardContent className="p-3 sm:p-5">
+              <div className="flex items-center justify-between gap-1.5">
                 <span className="text-[11px] sm:text-xs font-medium text-stone-500 dark:text-stone-400 truncate">
                   {t('kpiBalance')}
                 </span>
-                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-amber-50 dark:bg-amber-500/15 text-marigold-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-                  <Wallet className="w-4 h-4" />
+                <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg bg-amber-50 dark:bg-amber-500/15 text-marigold-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
               </div>
-              <div className="font-mono tabular-nums text-lg sm:text-2xl font-bold text-stone-900 dark:text-stone-50 mt-2 truncate">
+              <div className="font-mono tabular-nums text-base min-[400px]:text-lg sm:text-2xl font-bold text-stone-900 dark:text-stone-50 mt-2 truncate">
                 <AnimatedCounter value={metrics.availableBalance} format={formatINR} />
               </div>
               <div className="mt-2">
@@ -614,7 +614,7 @@ export function DashboardView({
       </Card>
 
       {/* Bottom 3-Column Mandal Summary Feed */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
         {/* Recent Transactions */}
         <Card>
           <CardHeader>
@@ -633,9 +633,9 @@ export function DashboardView({
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.2, delay: idx * 0.03 }}
                   onClick={() => onNavigate(tx.kind === 'donation' ? 'donations' : 'expenses')}
-                  className="w-full text-left flex items-center justify-between gap-3 px-5 py-3.5 hover:bg-stone-50/90 dark:hover:bg-stone-900/50 transition-colors cursor-pointer"
+                  className="w-full text-left flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 min-h-[60px] hover:bg-stone-50/90 dark:hover:bg-stone-900/50 active:bg-stone-100/80 dark:active:bg-stone-800/60 transition-colors cursor-pointer"
                 >
-                  <div className="flex items-start gap-3 min-w-0">
+                  <div className="flex items-start gap-2.5 sm:gap-3 min-w-0">
                     <div
                       className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
                         tx.kind === 'donation'
@@ -694,7 +694,7 @@ export function DashboardView({
                   key={item.id}
                   type="button"
                   onClick={() => onNavigate(item.kind === 'expense' ? 'expenses' : 'donations')}
-                  className="w-full text-left px-5 py-3.5 hover:bg-stone-50/90 dark:hover:bg-stone-900/50 transition-colors flex items-center justify-between gap-3 cursor-pointer"
+                  className="w-full text-left px-4 sm:px-5 py-3.5 min-h-[60px] hover:bg-stone-50/90 dark:hover:bg-stone-900/50 active:bg-stone-100/80 dark:active:bg-stone-800/60 transition-colors flex items-center justify-between gap-3 cursor-pointer"
                 >
                   <div className="flex items-start gap-2.5 min-w-0">
                     <div className="w-7 h-7 rounded-lg bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0 mt-0.5">
@@ -715,7 +715,7 @@ export function DashboardView({
                 </button>
               ))}
               {pendingItems.length === 0 && (
-                <div className="px-5 py-8 text-center text-xs text-stone-500 dark:text-stone-400">
+                <div className="px-4 sm:px-5 py-8 text-center text-xs text-stone-500 dark:text-stone-400">
                   <CheckCircle2 className="w-5 h-5 mx-auto mb-2 text-emerald-600 dark:text-emerald-400 opacity-80" />
                   {t('noPendingApprovals')}
                 </div>
@@ -739,7 +739,7 @@ export function DashboardView({
                   key={member.id}
                   type="button"
                   onClick={() => onNavigate('members')}
-                  className="w-full text-left px-5 py-3.5 hover:bg-stone-50/90 dark:hover:bg-stone-900/50 transition-colors flex items-center justify-between gap-3 cursor-pointer"
+                  className="w-full text-left px-4 sm:px-5 py-3.5 min-h-[60px] hover:bg-stone-50/90 dark:hover:bg-stone-900/50 active:bg-stone-100/80 dark:active:bg-stone-800/60 transition-colors flex items-center justify-between gap-3 cursor-pointer"
                 >
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-stone-900 dark:text-stone-100 truncate">

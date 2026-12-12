@@ -401,7 +401,7 @@ export function DonationsView({
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.18 }}
-              className="rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#1B1714] px-5 py-4 shadow-2xs hover:shadow-md hover:border-saffron-300/80 dark:hover:border-amber-700/60 transition-all flex flex-col justify-between gap-3 min-w-0"
+              className="rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#1B1714] px-4 py-3.5 sm:px-5 sm:py-4 shadow-2xs sm:hover:shadow-md hover:border-saffron-300/80 dark:hover:border-amber-700/60 transition-all flex flex-col justify-between gap-2.5 sm:gap-3 min-w-0"
             >
               <div className="flex items-start justify-between gap-3 min-w-0">
                 <div className="min-w-0 flex-1">
@@ -427,7 +427,7 @@ export function DonationsView({
                   )}
                 </div>
                 <span
-                  className={`font-mono tabular-nums text-base font-bold shrink-0 ${
+                  className={`font-mono tabular-nums text-[15px] sm:text-base font-bold shrink-0 ${
                     d.status === 'Pending'
                       ? 'text-amber-700 dark:text-amber-400'
                       : 'text-emerald-700 dark:text-emerald-400'
@@ -437,17 +437,17 @@ export function DonationsView({
                 </span>
               </div>
 
-              <div className="flex items-center justify-between pt-2.5 border-t border-stone-100 dark:border-stone-800/80">
+              <div className="flex items-center justify-between pt-2 border-t border-stone-100 dark:border-stone-800/80">
                 <span className="text-[11px] font-mono text-stone-400 dark:text-stone-500 truncate">
                   {d.donorPhone || d.receiptNo}
                 </span>
-                <div className="flex items-center gap-1 shrink-0">
+                <div className="flex items-center gap-1 shrink-0 -mr-1">
                   <button
                     type="button"
                     onClick={() => setReceiptDonation(d)}
                     aria-label={`Receipt for ${d.donorName}`}
                     title="Receipt · पावती"
-                    className="h-9 w-9 rounded-xl inline-flex items-center justify-center text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 active:scale-95 transition-all cursor-pointer"
+                    className="h-11 w-11 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 active:scale-95 transition-all cursor-pointer"
                   >
                     <Printer className="w-4 h-4" />
                   </button>
@@ -457,7 +457,7 @@ export function DonationsView({
                       onClick={() => openEdit(d)}
                       aria-label={`Edit ${d.donorName}`}
                       title="Edit · संपादित करा"
-                      className="h-9 w-9 rounded-xl inline-flex items-center justify-center text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 active:scale-95 transition-all cursor-pointer"
+                      className="h-11 w-11 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 active:scale-95 transition-all cursor-pointer"
                     >
                       <Pencil className="w-4 h-4" />
                     </button>
@@ -468,7 +468,7 @@ export function DonationsView({
                       onClick={() => requestDelete(d)}
                       aria-label={`Delete ${d.donorName}`}
                       title="Delete · हटवा"
-                      className="h-9 w-9 rounded-xl inline-flex items-center justify-center text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 active:scale-95 transition-all cursor-pointer"
+                      className="h-11 w-11 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 active:scale-95 transition-all cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>

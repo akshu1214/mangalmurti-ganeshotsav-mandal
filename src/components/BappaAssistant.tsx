@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   Archive,
   ArchiveRestore,
+  ArrowLeft,
   ArrowRight,
   ArrowUpRight,
   Camera,
@@ -568,6 +569,7 @@ export function BappaAssistant({
   const [expanded, setExpanded] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const chatHistoryPushedRef = useRef(false);
 
   // Conversations & History State
   const [conversations, setConversations] = useState<AiConversation[]>([]);
@@ -753,6 +755,54 @@ export function BappaAssistant({
     setSpeakingMsgId(null);
     setSpeechPaused(false);
   }, []);
+
+  // Pressing the device or browser Back button while the chat window is open minimizes the chatbot
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    if (open) {
+      if (!chatHistoryPushedRef.current) {
+        try {
+          const currentState =
+            window.history.state && typeof window.history.state === 'object'
+              ? window.history.state
+              : {};
+          window.history.pushState({ ...currentState, __bappaChatOpen: true }, '');
+          chatHistoryPushedRef.current = true;
+        } catch {
+          // Ignore restricted history API environments
+        }
+      }
+
+      const handlePopState = () => {
+        if (!chatHistoryPushedRef.current) return;
+        chatHistoryPushedRef.current = false;
+        stopSpeechPlayback();
+        setMobileSidebarOpen(false);
+        setOpen(false);
+      };
+
+      window.addEventListener('popstate', handlePopState);
+      return () => {
+        window.removeEventListener('popstate', handlePopState);
+      };
+    }
+
+    if (chatHistoryPushedRef.current) {
+      chatHistoryPushedRef.current = false;
+      try {
+        if (
+          window.history.state &&
+          typeof window.history.state === 'object' &&
+          (window.history.state as { __bappaChatOpen?: boolean }).__bappaChatOpen
+        ) {
+          window.history.back();
+        }
+      } catch {
+        // Ignore restricted history API environments
+      }
+    }
+  }, [open, stopSpeechPlayback]);
 
   const handleToggleSpeech = (msg: AiMessage) => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
@@ -1151,7 +1201,9 @@ export function BappaAssistant({
             content:
               typeof assistantMessage.content === 'string' && assistantMessage.content.trim()
                 ? assistantMessage.content
-                : 'माफ कीजिए 🙏 मैं आपकी बात पूरी तरह समझ नहीं पाया। मैं Donations, Expenses, Members, Mandal Balance और Reports में मदद कर सकता हूँ। आप थोड़ा अलग तरीके से पूछ सकते हैं।',
+                : lang === 'mr'
+                  ? '🙏 खरं सांगायचं तर मला याचं उत्तर माहीत नाही. 🧡'
+                  : "🙏 Honestly, I don't know the answer to that! 🧡",
           };
           setStreamingText('');
           setMessages((prev) => [...prev, safeAssistantMsg]);
@@ -1934,8 +1986,23 @@ export function BappaAssistant({
             )}
           >
             {/* Top Header Bar */}
-            <header className="bg-gradient-to-r from-[#EA580C] via-[#F97316] to-[#F59E0B] px-3.5 sm:px-4 py-2.5 text-white flex items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-2 min-w-0">
+            <header className="bg-gradient-to-r from-[#EA580C] via-[#F97316] to-[#F59E0B] px-3 sm:px-4 py-2.5 pt-safe text-white flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                {/* Mobile Back button -> minimizes chatbot */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopSpeechPlayback();
+                    setMobileSidebarOpen(false);
+                    setOpen(false);
+                  }}
+                  aria-label="Back and minimize chat"
+                  title="Back / Minimize"
+                  className="sm:hidden p-2 rounded-xl hover:bg-white/20 transition-colors cursor-pointer shrink-0"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
+
                 {/* Sidebar toggle (mobile drawer / desktop collapse) */}
                 <button
                   type="button"

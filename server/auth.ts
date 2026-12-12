@@ -1,10 +1,25 @@
 import crypto from 'node:crypto';
 import type { RolePermissions, UserRole } from '../src/types/mandal.ts';
 
-const SESSION_SECRET =
-  process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim().length >= 16
-    ? process.env.SESSION_SECRET.trim()
-    : crypto.randomBytes(32).toString('hex');
+export const SESSION_COOKIE_NAME = 'mandal_session';
+export const SESSION_TTL_SECONDS = 12 * 60 * 60; // 12 hours
+
+const FALLBACK_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
+
+function getSessionSecret(): string {
+  const configured = process.env.SESSION_SECRET?.trim();
+  if (configured && configured.length >= 16) {
+    return configured;
+  }
+  const passcode = process.env.ADMIN_PASSCODE?.trim();
+  if (passcode) {
+    return crypto
+      .createHmac('sha256', 'mangalmurti-mandal-session-v1')
+      .update(passcode)
+      .digest('hex');
+  }
+  return FALLBACK_SESSION_SECRET;
+}
 
 const revokedTokens = new Set<string>();
 
@@ -48,12 +63,12 @@ export function signToken(userId: string, role: UserRole): string {
   const payload: TokenPayload = {
     userId,
     role,
-    exp: Date.now() + 12 * 60 * 60 * 1000, // 12 hours
+    exp: Date.now() + SESSION_TTL_SECONDS * 1000,
     jti: crypto.randomUUID(),
   };
   const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const sig = crypto
-    .createHmac('sha256', SESSION_SECRET)
+    .createHmac('sha256', getSessionSecret())
     .update(encoded)
     .digest('base64url');
   return `${encoded}.${sig}`;
@@ -69,7 +84,7 @@ export function verifyToken(token: string): TokenPayload | null {
   }
   const [encoded, providedSig] = parts;
   const expectedSig = crypto
-    .createHmac('sha256', SESSION_SECRET)
+    .createHmac('sha256', getSessionSecret())
     .update(encoded)
     .digest('base64url');
 
@@ -95,6 +110,36 @@ export function verifyToken(token: string): TokenPayload | null {
 
 export function revokeToken(token: string): void {
   revokedTokens.add(token);
+}
+
+export function parseSessionCookie(cookieHeader: string | undefined): string | null {
+  if (!cookieHeader) return null;
+  const pairs = cookieHeader.split(';');
+  for (const pair of pairs) {
+    const eqIdx = pair.indexOf('=');
+    if (eqIdx === -1) continue;
+    const name = pair.slice(0, eqIdx).trim();
+    if (name !== SESSION_COOKIE_NAME) continue;
+    const rawValue = pair.slice(eqIdx + 1).trim();
+    if (!rawValue) return null;
+    try {
+      return decodeURIComponent(rawValue);
+    } catch {
+      return rawValue;
+    }
+  }
+  return null;
+}
+
+export function buildSessionCookieHeader(
+  token: string,
+  maxAgeSeconds = SESSION_TTL_SECONDS,
+): string {
+  return `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=None; Partitioned; Path=/; Max-Age=${maxAgeSeconds}`;
+}
+
+export function buildClearSessionCookieHeader(): string {
+  return `${SESSION_COOKIE_NAME}=; HttpOnly; Secure; SameSite=None; Partitioned; Path=/; Max-Age=0`;
 }
 
 export function getPermissionsForRole(role: UserRole | null): RolePermissions {

@@ -117,6 +117,7 @@ const MODULE_LABELS: Record<AiRecordModule, { label: string; nav: NavSection }> 
   expense: { label: 'Expenses', nav: 'expenses' },
   member: { label: 'Members', nav: 'members' },
   event: { label: 'Events', nav: 'dashboard' },
+  gallery: { label: 'Gallery', nav: 'gallery' },
   document: { label: 'Documents', nav: 'gallery' },
 };
 
@@ -803,6 +804,39 @@ export function BappaAssistant({
       }
     }
   }, [open, stopSpeechPlayback]);
+
+  const handleNavigateFromChat = useCallback(
+    (target: NavSection) => {
+      const shouldCloseChat =
+        target === 'dashboard' ||
+        (typeof window !== 'undefined' && window.innerWidth < 768);
+      if (shouldCloseChat) {
+        chatHistoryPushedRef.current = false;
+        stopSpeechPlayback();
+        setMobileSidebarOpen(false);
+        setOpen(false);
+        onNavigate(target);
+        return;
+      }
+
+      onNavigate(target);
+      if (typeof window !== 'undefined' && open) {
+        try {
+          const st =
+            window.history.state && typeof window.history.state === 'object'
+              ? (window.history.state as { __bappaChatOpen?: boolean })
+              : {};
+          if (!st.__bappaChatOpen) {
+            window.history.pushState({ ...st, __bappaChatOpen: true }, '');
+            chatHistoryPushedRef.current = true;
+          }
+        } catch {
+          // Ignore restricted history API environments
+        }
+      }
+    },
+    [onNavigate, open, stopSpeechPlayback],
+  );
 
   const handleToggleSpeech = (msg: AiMessage) => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
@@ -2342,8 +2376,7 @@ export function BappaAssistant({
                                         <button
                                           type="button"
                                           onClick={() => {
-                                            onNavigate(msg.navigateTo!);
-                                            if (window.innerWidth < 768) setOpen(false);
+                                            handleNavigateFromChat(msg.navigateTo!);
                                           }}
                                           className="inline-flex items-center gap-1 font-semibold text-saffron-700 dark:text-amber-400 hover:underline cursor-pointer"
                                         >
@@ -2825,10 +2858,9 @@ export function BappaAssistant({
                                               <button
                                                 type="button"
                                                 onClick={() => {
-                                                  onNavigate(
+                                                  handleNavigateFromChat(
                                                     MODULE_LABELS[plan.module as AiRecordModule].nav,
                                                   );
-                                                  if (window.innerWidth < 768) setOpen(false);
                                                 }}
                                                 className="inline-flex items-center gap-1 font-semibold text-saffron-700 dark:text-amber-400 hover:underline cursor-pointer shrink-0"
                                               >
@@ -3211,8 +3243,7 @@ export function BappaAssistant({
                                         key={mod}
                                         type="button"
                                         onClick={() => {
-                                          onNavigate(MODULE_LABELS[mod].nav);
-                                          if (window.innerWidth < 768) setOpen(false);
+                                          handleNavigateFromChat(MODULE_LABELS[mod].nav);
                                         }}
                                         className="inline-flex items-center gap-1 font-semibold text-saffron-700 dark:text-amber-400 hover:underline cursor-pointer"
                                       >

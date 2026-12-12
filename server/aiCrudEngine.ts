@@ -24,7 +24,7 @@ import {
 } from './store.ts';
 import { checkRecordDuplicate, ensureFestivalYearExists } from './yearLedger.ts';
 
-const VALID_MODULES: AiRecordModule[] = ['donation', 'expense', 'member', 'document'];
+const VALID_MODULES: AiRecordModule[] = ['donation', 'expense', 'member', 'gallery', 'document'];
 const VALID_PAYMENT_METHODS: PaymentMethod[] = ['Cash', 'UPI', 'Bank Transfer', 'Cheque', 'Other'];
 const VALID_EVENT_TYPES: EventType[] = [
   'Aarti',
@@ -97,6 +97,7 @@ export function requiredPermissionFor(
   }
   if (module === 'member') return 'canManageMembers';
   if (module === 'event') return 'canManageEvents';
+  if (module === 'gallery') return 'canManageGallery';
   if (module === 'document') return 'canManageDocuments';
   if (op === 'delete') return 'canDeleteDonation';
   if (op === 'update') return 'canEditDonation';
@@ -125,6 +126,8 @@ function moduleDisplayName(mod: AiRecordModule | 'mixed'): string {
       return 'Members';
     case 'event':
       return 'Events';
+    case 'gallery':
+      return 'Gallery';
     case 'document':
       return 'Documents';
     default:
@@ -1418,6 +1421,35 @@ export function prepareDeleteActionPlan(
         });
       }
     }
+  } else if (mod === 'gallery') {
+    const matched = db.gallery.filter((g) => {
+      if (recordIds.length > 0 && !recordIds.includes(g.id)) return false;
+      if (year && g.year !== year) return false;
+      if (onlyPastYears && g.year >= currentYear) return false;
+      if (rawQuery) {
+        if (
+          !matchesSearchQuery(
+            [g.id, g.title, g.eventName, g.description, g.mediaType, g.uploadedBy, g.year],
+            rawQuery,
+          )
+        ) {
+          return false;
+        }
+      }
+      return true;
+    });
+    for (const g of matched) {
+      targetIds.push(g.id);
+      if (targets.length < 30) {
+        targets.push({
+          id: g.id,
+          module: 'gallery',
+          label: g.title,
+          sublabel: `${g.mediaType.toUpperCase()} · ${g.eventName} · ${g.year}`,
+          festivalYear: g.year,
+        });
+      }
+    }
   } else if (mod === 'document') {
     const matched = db.documents.filter((doc) => {
       if (recordIds.length > 0 && !recordIds.includes(doc.id)) return false;
@@ -2454,7 +2486,7 @@ export function executeAiActionPlan(
   const idSet = new Set(plan.targetIds);
   const modulesToCheck: AiRecordModule[] =
     plan.module === 'mixed'
-      ? ['donation', 'expense', 'member', 'event', 'document']
+      ? ['donation', 'expense', 'member', 'event', 'gallery', 'document']
       : [plan.module];
 
   let deletedCount = 0;
@@ -2496,6 +2528,15 @@ export function executeAiActionPlan(
         continue;
       }
       db.events = db.events.filter((ev) => !idSet.has(ev.id));
+      deletedCount += matching;
+    } else if (mod === 'gallery') {
+      const matching = db.gallery.filter((g) => idSet.has(g.id)).length;
+      if (matching === 0) continue;
+      if (!canExecuteForModule(perms, mod, 'delete')) {
+        skippedUnauthorized += matching;
+        continue;
+      }
+      db.gallery = db.gallery.filter((g) => !idSet.has(g.id));
       deletedCount += matching;
     } else if (mod === 'document') {
       const matching = db.documents.filter((doc) => idSet.has(doc.id)).length;

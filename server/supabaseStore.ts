@@ -74,7 +74,8 @@ export async function hydrateDatabaseFromSupabase(
     const url = `${cfg.baseUrl}/rest/v1/${cfg.table}?id=eq.${encodeURIComponent(STATE_ROW_ID)}&select=payload,updated_at&limit=1`;
     const res = await fetch(url, {
       method: 'GET',
-      headers: buildHeaders(cfg, { Accept: 'application/json' }),
+      headers: buildHeaders(cfg, { Accept: 'application/json', 'Cache-Control': 'no-cache' }),
+      cache: 'no-store',
       signal: controller.signal,
     });
 
@@ -125,7 +126,8 @@ export async function fetchLatestDatabaseFromSupabase(): Promise<MandalDatabase 
     const url = `${cfg.baseUrl}/rest/v1/${cfg.table}?id=eq.${encodeURIComponent(STATE_ROW_ID)}&select=payload&limit=1`;
     const res = await fetch(url, {
       method: 'GET',
-      headers: buildHeaders(cfg, { Accept: 'application/json' }),
+      headers: buildHeaders(cfg, { Accept: 'application/json', 'Cache-Control': 'no-cache' }),
+      cache: 'no-store',
       signal: controller.signal,
     });
     if (!res.ok) return null;
@@ -163,11 +165,13 @@ async function pushDatabaseToSupabase(db: MandalDatabase): Promise<void> {
         payload: db,
         updated_at: new Date().toISOString(),
       }),
+      cache: 'no-store',
       signal: controller.signal,
     });
 
     if (!res.ok) {
-      console.error(`Supabase sync failed (HTTP ${res.status}).`);
+      const errBody = await res.text().catch(() => '');
+      console.error(`Supabase sync failed (HTTP ${res.status}): ${errBody.slice(0, 300)}`);
     }
   } catch (err) {
     console.error(
@@ -207,6 +211,11 @@ export function queueSupabaseSync(db: MandalDatabase): void {
 
 export async function flushSupabaseSync(): Promise<void> {
   if (!isSupabaseConfigured()) return;
+  let guard = 0;
+  while ((pendingSnapshot !== null || inFlightWrites > 0) && guard < 10) {
+    guard += 1;
+    await syncChain;
+  }
   await syncChain;
 }
 

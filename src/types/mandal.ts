@@ -308,7 +308,7 @@ export interface RolePermissions {
   canViewSensitivePII: boolean;
 }
 
-export type AiRecordModule = 'donation' | 'expense' | 'member' | 'event' | 'document';
+export type AiRecordModule = 'donation' | 'expense' | 'member' | 'event' | 'gallery' | 'document';
 
 export interface AiAttachmentMeta {
   id: string;

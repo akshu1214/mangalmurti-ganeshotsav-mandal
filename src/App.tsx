@@ -1,4 +1,5 @@
 import {
+  ArrowLeft,
   BarChart3,
   Bell,
   CalendarRange,
@@ -17,7 +18,6 @@ import {
   RefreshCw,
   Shield,
   Sun,
-  KeyRound,
   Users,
   X,
 } from 'lucide-react';
@@ -75,10 +75,48 @@ const MOBILE_BOTTOM_TABS: {
   { id: 'expenses', labelKey: 'navExpenses', icon: Receipt },
 ];
 
+const VALID_NAV_SECTIONS: NavSection[] = [
+  'dashboard',
+  'members',
+  'donations',
+  'expenses',
+  'yearly',
+  'gallery',
+  'reports',
+  'admin',
+];
+
+interface MandalHistoryState {
+  __mandalSection?: NavSection;
+  __mandalRoot?: boolean;
+  __mandalDepth?: number;
+  __mandalMenuOpen?: boolean;
+  __bappaChatOpen?: boolean;
+}
+
+function isValidNavSection(value: unknown): value is NavSection {
+  return typeof value === 'string' && VALID_NAV_SECTIONS.includes(value as NavSection);
+}
+
+function getInitialSection(): NavSection {
+  if (typeof window === 'undefined') return 'dashboard';
+  try {
+    const st = window.history.state as MandalHistoryState | null;
+    if (st && isValidNavSection(st.__mandalSection)) {
+      return st.__mandalSection;
+    }
+  } catch {
+    // Ignore restricted history API environments
+  }
+  return 'dashboard';
+}
+
 export default function App() {
   const { lang, setLang, t, tRole } = useI18n();
-  const [section, setSection] = useState<NavSection>('dashboard');
+  const [section, setSection] = useState<NavSection>(getInitialSection);
+  const sectionRef = useRef<NavSection>(section);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const menuHistoryPushedRef = useRef(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const notifRef = useRef<HTMLDivElement | null>(null);
@@ -136,7 +174,174 @@ export default function App() {
     };
   }, [mobileMenuOpen]);
 
-  // Global keyboard navigation (Escape closes overlays, Alt+1..5 switches primary sections)
+  const navigateTo = useCallback((target: NavSection) => {
+    setNotificationsOpen(false);
+    const wasMenuOpen = menuHistoryPushedRef.current;
+    if (wasMenuOpen) {
+      menuHistoryPushedRef.current = false;
+    }
+    setMobileMenuOpen(false);
+
+    if (target === sectionRef.current) {
+      if (wasMenuOpen && typeof window !== 'undefined') {
+        try {
+          const st = window.history.state as MandalHistoryState | null;
+          if (st?.__mandalMenuOpen) {
+            window.history.back();
+          }
+        } catch {
+          // Ignore restricted history API environments
+        }
+      }
+      return;
+    }
+
+    sectionRef.current = target;
+    setSection(target);
+
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+      try {
+        const st =
+          window.history.state && typeof window.history.state === 'object'
+            ? (window.history.state as MandalHistoryState)
+            : {};
+        const currentDepth = typeof st.__mandalDepth === 'number' ? st.__mandalDepth : 0;
+        const menuOverlaySteps = st.__mandalMenuOpen ? 1 : 0;
+        const chatOverlayActive = Boolean(st.__bappaChatOpen);
+
+        if (target === 'dashboard') {
+          const stepsToRoot = currentDepth + menuOverlaySteps + (chatOverlayActive ? 1 : 0);
+          if (stepsToRoot > 0) {
+            window.history.go(-stepsToRoot);
+          } else {
+            window.history.replaceState(
+              { __mandalSection: 'dashboard', __mandalRoot: true, __mandalDepth: 0 },
+              '',
+            );
+          }
+        } else if (st.__mandalMenuOpen || chatOverlayActive) {
+          const nextDepth = currentDepth + 1;
+          window.history.replaceState(
+            { __mandalSection: target, __mandalDepth: nextDepth },
+            '',
+          );
+        } else {
+          const nextDepth = currentDepth + 1;
+          window.history.pushState(
+            { __mandalSection: target, __mandalDepth: nextDepth },
+            '',
+          );
+        }
+      } catch {
+        // Ignore restricted history API environments
+      }
+    }
+  }, []);
+
+  const handleHeaderBack = useCallback(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const st = window.history.state as MandalHistoryState | null;
+        if (typeof st?.__mandalDepth === 'number' && st.__mandalDepth > 0) {
+          window.history.back();
+          return;
+        }
+      } catch {
+        // Ignore restricted history API environments
+      }
+    }
+    navigateTo('dashboard');
+  }, [navigateTo]);
+
+  // Browser & device Back button navigation across all tabs -> previous tab -> Dashboard -> exit
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    try {
+      const existing =
+        window.history.state && typeof window.history.state === 'object'
+          ? (window.history.state as MandalHistoryState)
+          : {};
+      if (!isValidNavSection(existing.__mandalSection)) {
+        window.history.replaceState(
+          {
+            ...existing,
+            __mandalSection: sectionRef.current,
+            __mandalRoot: sectionRef.current === 'dashboard',
+            __mandalDepth: 0,
+          },
+          '',
+        );
+      }
+    } catch {
+      // Ignore restricted history API environments
+    }
+
+    const handlePopState = (event: PopStateEvent) => {
+      const st =
+        event.state && typeof event.state === 'object'
+          ? (event.state as MandalHistoryState)
+          : null;
+
+      setNotificationsOpen(false);
+
+      if (menuHistoryPushedRef.current && !st?.__mandalMenuOpen) {
+        menuHistoryPushedRef.current = false;
+        setMobileMenuOpen(false);
+      }
+
+      if (st && isValidNavSection(st.__mandalSection)) {
+        if (st.__mandalSection !== sectionRef.current) {
+          sectionRef.current = st.__mandalSection;
+          setSection(st.__mandalSection);
+          window.scrollTo({ top: 0, behavior: 'auto' });
+        }
+      } else if (sectionRef.current !== 'dashboard') {
+        sectionRef.current = 'dashboard';
+        setSection('dashboard');
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  // Pressing Back while mobile menu drawer is open closes the drawer first
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    if (mobileMenuOpen) {
+      if (!menuHistoryPushedRef.current) {
+        try {
+          const currentState =
+            window.history.state && typeof window.history.state === 'object'
+              ? (window.history.state as MandalHistoryState)
+              : {};
+          window.history.pushState({ ...currentState, __mandalMenuOpen: true }, '');
+          menuHistoryPushedRef.current = true;
+        } catch {
+          // Ignore restricted history API environments
+        }
+      }
+      return;
+    }
+
+    if (menuHistoryPushedRef.current) {
+      menuHistoryPushedRef.current = false;
+      try {
+        const st = window.history.state as MandalHistoryState | null;
+        if (st?.__mandalMenuOpen) {
+          window.history.back();
+        }
+      } catch {
+        // Ignore restricted history API environments
+      }
+    }
+  }, [mobileMenuOpen]);
+
+  // Global keyboard navigation (Escape closes overlays, Alt+1..6 switches primary sections)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -155,13 +360,13 @@ export default function App() {
         };
         if (shortcuts[e.key]) {
           e.preventDefault();
-          setSection(shortcuts[e.key]);
+          navigateTo(shortcuts[e.key]);
         }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [navigateTo]);
 
   const loadAll = useCallback(async () => {
     setError(null);
@@ -225,7 +430,9 @@ export default function App() {
     }
     setAuthToken(null);
     setCurrentUser(null);
-    setSection((prev) => (prev === 'admin' ? 'dashboard' : prev));
+    if (sectionRef.current === 'admin') {
+      navigateTo('dashboard');
+    }
     toast.success(t('signedOutToast'));
     await loadAll();
   };
@@ -247,15 +454,18 @@ export default function App() {
     setCreateSignals((prev) => (prev.expense === 0 ? prev : { ...prev, expense: 0 }));
   }, []);
 
-  const handleQuickAction = useCallback((action: 'donation' | 'expense' | 'member') => {
-    const targetMap: Record<typeof action, NavSection> = {
-      donation: 'donations',
-      expense: 'expenses',
-      member: 'members',
-    };
-    setSection(targetMap[action]);
-    setCreateSignals((prev) => ({ ...prev, [action]: Date.now() }));
-  }, []);
+  const handleQuickAction = useCallback(
+    (action: 'donation' | 'expense' | 'member') => {
+      const targetMap: Record<typeof action, NavSection> = {
+        donation: 'donations',
+        expense: 'expenses',
+        member: 'members',
+      };
+      navigateTo(targetMap[action]);
+      setCreateSignals((prev) => ({ ...prev, [action]: Date.now() }));
+    },
+    [navigateTo],
+  );
 
   const activeNavKey = NAV_ITEMS.find((n) => n.id === section)?.labelKey || 'navDashboard';
   const activeNavLabel = t(activeNavKey);
@@ -272,8 +482,7 @@ export default function App() {
         <button
           type="button"
           onClick={() => {
-            setSection('dashboard');
-            setMobileMenuOpen(false);
+            navigateTo('dashboard');
           }}
           className="flex items-center gap-3 text-left cursor-pointer min-w-0"
           title={t('appName')}
@@ -357,8 +566,7 @@ export default function App() {
                     type="button"
                     title={collapsed ? label : undefined}
                     onClick={() => {
-                      setSection(item.id);
-                      setMobileMenuOpen(false);
+                      navigateTo(item.id);
                     }}
                     className={cn(
                       'relative w-full flex items-center rounded-xl text-sm font-medium transition-colors whitespace-nowrap cursor-pointer',
@@ -519,14 +727,26 @@ export default function App() {
           <header className="sticky top-0 z-30 pt-safe bg-[#FFF3E3]/95 dark:bg-[#19120D]/95 backdrop-blur-md border-b border-[#EBBF8B] dark:border-amber-900/40 px-3 sm:px-6 transition-colors duration-200">
             <div className="h-14 sm:h-15 flex items-center justify-between gap-2 sm:gap-3">
             <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(true)}
-                className="lg:hidden h-11 w-11 -ml-1.5 flex items-center justify-center rounded-xl text-[#7C2D12] dark:text-amber-200 hover:bg-[#F7DCBC] dark:hover:bg-amber-900/30 active:scale-95 transition-transform cursor-pointer shrink-0"
-                aria-label="Open menu"
-              >
-                <Menu className="w-5 h-5" />
-              </button>
+              {section !== 'dashboard' ? (
+                <button
+                  type="button"
+                  onClick={handleHeaderBack}
+                  className="h-11 w-11 lg:h-9 lg:w-9 -ml-1.5 lg:ml-0 flex items-center justify-center rounded-xl lg:rounded-lg text-[#7C2D12] dark:text-amber-200 hover:bg-[#F7DCBC] dark:hover:bg-amber-900/30 active:scale-95 transition-transform cursor-pointer shrink-0"
+                  aria-label="Go back"
+                  title="Back"
+                >
+                  <ArrowLeft className="w-5 h-5 lg:w-4 lg:h-4" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(true)}
+                  className="lg:hidden h-11 w-11 -ml-1.5 flex items-center justify-center rounded-xl text-[#7C2D12] dark:text-amber-200 hover:bg-[#F7DCBC] dark:hover:bg-amber-900/30 active:scale-95 transition-transform cursor-pointer shrink-0"
+                  aria-label="Open menu"
+                >
+                  <Menu className="w-5 h-5" />
+                </button>
+              )}
               <div className="flex items-center gap-2 text-sm min-w-0">
                 <span className="font-display font-semibold text-[#B45309] dark:text-amber-400 hidden md:inline whitespace-nowrap">
                   {t('appName')}
@@ -619,8 +839,7 @@ export default function App() {
                               key={item.id}
                               type="button"
                               onClick={() => {
-                                setSection(item.section);
-                                setNotificationsOpen(false);
+                                navigateTo(item.section);
                               }}
                               className="w-full text-left px-4 py-3 hover:bg-stone-50 dark:hover:bg-stone-900/60 transition-colors flex items-start gap-2.5 cursor-pointer"
                             >
@@ -666,7 +885,7 @@ export default function App() {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => setSection('admin')}
+                  onClick={() => navigateTo('admin')}
                   className="h-10 sm:h-9 px-2.5 sm:px-3"
                 >
                   <Shield className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-saffron-600 dark:text-amber-400" />
@@ -759,7 +978,7 @@ export default function App() {
                     {section === 'dashboard' && (
                       <DashboardView
                         snapshot={snapshot}
-                        onNavigate={setSection}
+                        onNavigate={navigateTo}
                         onQuickAction={handleQuickAction}
                       />
                     )}
@@ -832,7 +1051,7 @@ export default function App() {
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setSection(tab.id)}
+                onClick={() => navigateTo(tab.id)}
                 className={cn(
                   'relative flex flex-col items-center justify-center min-h-[56px] py-1.5 gap-1 text-[10px] font-semibold transition-colors active:scale-95 cursor-pointer min-w-0',
                   active
@@ -867,7 +1086,7 @@ export default function App() {
           currentUser={currentUser}
           onRefresh={loadAll}
           onRequireAuth={handleRequireAuth}
-          onNavigate={setSection}
+          onNavigate={navigateTo}
         />
 
         {/* Sign In / Create Account / First-Run Super Admin Modal */}

@@ -53,6 +53,7 @@ export interface MandalDatabase {
   auditLogs: AuditLog[];
   aiConversations: AiConversation[];
   aiMessages: AiMessage[];
+  historicalSeedMigrated?: boolean;
 }
 
 function createDefaultFestivalYears(): FestivalYearConfig[] {
@@ -1958,6 +1959,7 @@ function createSeedDatabase(): MandalDatabase {
     ],
     aiConversations: [],
     aiMessages: [],
+    historicalSeedMigrated: true,
   };
 }
 
@@ -2008,21 +2010,9 @@ function ensureYearMigration(db: MandalDatabase): boolean {
     }
   }
 
-  // If existing database had no pre-2026 historical donations yet, seed 2022–2025 once
-  const hasPre2026Donations = db.donations.some((d) => d.festivalYear < 2026);
-  if (!hasPre2026Donations) {
-    const existingIds = new Set(db.donations.map((d) => d.id));
-    for (const seed of createHistoricalSeedDonations()) {
-      if (!existingIds.has(seed.id)) {
-        db.donations.push(seed);
-      }
-    }
-    const existingExpIds = new Set(db.expenses.map((e) => e.id));
-    for (const seedExp of createHistoricalSeedExpenses()) {
-      if (!existingExpIds.has(seedExp.id)) {
-        db.expenses.push(seedExp);
-      }
-    }
+  // Never re-seed deleted historical donations or expenses into an existing database
+  if (!db.historicalSeedMigrated) {
+    db.historicalSeedMigrated = true;
     dirty = true;
   }
 
@@ -2144,10 +2134,18 @@ export async function initDatabaseStorage(): Promise<void> {
 
 export async function syncDatabaseBeforeRequest(): Promise<void> {
   if (!isSupabaseConfigured()) return;
+  // Wait for any in-flight local mutation to finish writing before fetching remote state
+  if (hasPendingSupabaseSync()) {
+    await flushSupabaseSync();
+  }
   const remoteDb = await fetchLatestDatabaseFromSupabase();
   if (remoteDb) {
-    ensureYearMigration(remoteDb);
+    const migrated = ensureYearMigration(remoteDb);
     cachedDb = remoteDb;
+    if (migrated) {
+      queueSupabaseSync(remoteDb);
+      await flushSupabaseSync();
+    }
   }
 }
 

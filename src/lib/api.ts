@@ -40,7 +40,12 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set('Content-Type', 'application/json');
   }
 
-  const res = await fetch(path, { ...init, headers, credentials: 'include' });
+  const res = await fetch(path, {
+    ...init,
+    headers,
+    credentials: 'include',
+    cache: 'no-store',
+  });
   const text = await res.text();
   let json: Record<string, unknown> = {};
   if (text) {

@@ -567,7 +567,7 @@ const BAPPA_TOOL_DECLARATIONS: FunctionDeclaration[] = [
       properties: {
         module: {
           type: Type.STRING,
-          enum: ['donation', 'expense', 'member', 'document'],
+          enum: ['donation', 'expense', 'member', 'gallery', 'document'],
           description: 'Target database module.',
         },
         recordIds: {
@@ -833,14 +833,16 @@ export function parseNaturalDeleteCommand(rawMessage: string): ParsedNaturalDele
     module = 'expense';
   } else if (/\b(member|members|karyakarta|sadasya|mem-[a-z0-9-]+)\b|(मेम्बर|सदस्य|कार्यकर्ता)/i.test(combined)) {
     module = 'member';
+  } else if (/\b(gallery|photo|photos|image|images|video|videos|media|gal-[a-z0-9-]+)\b|(गॅलरी|फोटो|व्हिडिओ|तस्वीर)/i.test(combined)) {
+    module = 'gallery';
   } else if (/\b(document|documents|noc|permission|doc-[a-z0-9-]+)\b|(दस्तऐवज|डॉक्युमेंट)/i.test(combined)) {
     module = 'document';
   }
 
   if (!module) return null;
 
-  // Extract explicit record IDs (e.g., don-2025-3, don-7, exp-7, mem-1)
-  const idMatches = msg.match(/\b(?:don|exp|mem|evt|doc)-[a-z0-9-]+\b/gi) || [];
+  // Extract explicit record IDs (e.g., don-2025-3, don-7, exp-7, mem-1, gal-1)
+  const idMatches = msg.match(/\b(?:don|exp|mem|evt|gal|doc)-[a-z0-9-]+\b/gi) || [];
   const recordIds = Array.from(new Set(idMatches));
 
   // Extract explicit receipt number (e.g., RCP-2026-007, 25-003)

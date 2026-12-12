@@ -109,6 +109,41 @@ export async function hydrateDatabaseFromSupabase(
   }
 }
 
+/**
+ * Fetches the latest persisted Mandal database row from Supabase without seeding.
+ * Used on serverless platforms (e.g. Vercel) so warm instances always see writes
+ * committed by other serverless instances.
+ */
+export async function fetchLatestDatabaseFromSupabase(): Promise<MandalDatabase | null> {
+  const cfg = getSupabaseConfig();
+  if (!cfg) return null;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 7000);
+
+  try {
+    const url = `${cfg.baseUrl}/rest/v1/${cfg.table}?id=eq.${encodeURIComponent(STATE_ROW_ID)}&select=payload&limit=1`;
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: buildHeaders(cfg, { Accept: 'application/json' }),
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const rows = (await res.json()) as Array<{ payload?: MandalDatabase }>;
+    if (Array.isArray(rows) && rows.length > 0 && rows[0]?.payload) {
+      const payload = rows[0].payload;
+      if (Array.isArray(payload.members) && Array.isArray(payload.donations)) {
+        return payload;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 async function pushDatabaseToSupabase(db: MandalDatabase): Promise<void> {
   const cfg = getSupabaseConfig();
   if (!cfg) return;
@@ -147,15 +182,31 @@ async function pushDatabaseToSupabase(db: MandalDatabase): Promise<void> {
 // Serialized write queue so rapid back-to-back mutations always write the latest state in order
 let syncChain: Promise<void> = Promise.resolve();
 let pendingSnapshot: MandalDatabase | null = null;
+let inFlightWrites = 0;
+
+export function hasPendingSupabaseSync(): boolean {
+  return pendingSnapshot !== null || inFlightWrites > 0;
+}
 
 export function queueSupabaseSync(db: MandalDatabase): void {
   if (!isSupabaseConfigured()) return;
   pendingSnapshot = structuredClone(db);
+  inFlightWrites += 1;
 
-  syncChain = syncChain.then(async () => {
-    if (!pendingSnapshot) return;
-    const toWrite = pendingSnapshot;
-    pendingSnapshot = null;
-    await pushDatabaseToSupabase(toWrite);
-  });
+  syncChain = syncChain
+    .then(async () => {
+      if (!pendingSnapshot) return;
+      const toWrite = pendingSnapshot;
+      pendingSnapshot = null;
+      await pushDatabaseToSupabase(toWrite);
+    })
+    .finally(() => {
+      inFlightWrites = Math.max(0, inFlightWrites - 1);
+    });
 }
+
+export async function flushSupabaseSync(): Promise<void> {
+  if (!isSupabaseConfigured()) return;
+  await syncChain;
+}
+

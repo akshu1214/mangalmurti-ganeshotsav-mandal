@@ -27,15 +27,19 @@ import {
 } from './server/otp.ts';
 import {
   appendAuditLog,
+  flushDatabaseStorage,
   generateNextMemberCode,
   generateNextReceiptNo,
+  hasPendingDatabaseWrites,
   initDatabaseStorage,
   loadDatabase,
   nextId,
   saveDatabase,
   stripPasswordHash,
+  syncDatabaseBeforeRequest,
   type StoredUser,
 } from './server/store.ts';
+import { isSupabaseConfigured } from './server/supabaseStore.ts';
 import {
   buildPoliteFallbackReply,
   extractDocumentWithBappa,
@@ -513,12 +517,66 @@ function formatZodError(err: z.ZodError): string {
   return `${first.path.join('.') || 'Input'}: ${first.message}`;
 }
 
-async function startServer() {
+export interface CreateAppOptions {
+  serveFrontend?: boolean;
+  serverless?: boolean;
+}
+
+export async function createApp(options: CreateAppOptions = {}) {
+  const serveFrontend = options.serveFrontend ?? !process.env.VERCEL;
+  const isServerless = options.serverless ?? Boolean(process.env.VERCEL);
+
   await initDatabaseStorage();
 
   const app = express();
   app.disable('x-powered-by');
+  if (isServerless || process.env.NODE_ENV === 'production') {
+    app.set('trust proxy', 1);
+  }
   app.use(express.json({ limit: '16mb' }));
+
+  // On serverless platforms (e.g. Vercel), keep every instance synchronized with Supabase:
+  // 1. Refresh latest state before handling API routes
+  // 2. Flush any queued Supabase writes BEFORE closing the HTTP response
+  if (isServerless) {
+    app.use('/api', async (_req, res, next) => {
+      try {
+        await syncDatabaseBeforeRequest();
+      } catch (err) {
+        console.warn(
+          'Pre-request Supabase sync warning:',
+          err instanceof Error ? err.message : 'Unknown error',
+        );
+      }
+
+      const origEnd = res.end.bind(res);
+      let endCalled = false;
+      res.end = ((...args: Parameters<Response['end']>) => {
+        if (endCalled) return res;
+        endCalled = true;
+        if (!hasPendingDatabaseWrites()) {
+          return origEnd(...args);
+        }
+        void flushDatabaseStorage().finally(() => {
+          origEnd(...args);
+        });
+        return res;
+      }) as Response['end'];
+
+      next();
+    });
+  }
+
+  // --- Health & Deployment Check ---
+  app.get('/api/health', (_req, res) => {
+    res.json({
+      ok: true,
+      supabaseConfigured: isSupabaseConfigured(),
+      geminiConfigured: isGeminiConfigured(),
+      smsOtpConfigured: isSmsOtpConfigured(),
+      runtime: isServerless ? 'vercel-serverless' : 'node-server',
+    });
+  });
 
   // --- Authentication Routes ---
   app.get('/api/auth/status', attachOptionalAuth, (req: AuthedRequest, res) => {
@@ -2032,29 +2090,43 @@ async function startServer() {
     res.status(404).json({ error: 'API endpoint not found.' });
   });
 
-  // --- Frontend Serving (Vite dev middleware or built dist/) ---
-  if (process.env.NODE_ENV !== 'production') {
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
-    });
-    app.use(vite.middlewares);
-  } else {
-    const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
-    });
+  // --- Frontend Serving (Vite dev middleware or built dist/ when running standalone Node) ---
+  if (serveFrontend) {
+    if (process.env.NODE_ENV !== 'production') {
+      const { createServer: createViteServer } = await import('vite');
+      const vite = await createViteServer({
+        server: { middlewareMode: true },
+        appType: 'spa',
+      });
+      app.use(vite.middlewares);
+    } else {
+      const distDir = path.resolve(__dirname, 'dist');
+      app.use(express.static(distDir));
+      app.get('*', (_req, res) => {
+        res.sendFile(path.join(distDir, 'index.html'));
+      });
+    }
   }
 
+  return app;
+}
+
+async function startServer() {
+  const app = await createApp({ serveFrontend: true, serverless: false });
   const PORT = Number(process.env.PORT) || 3000;
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`UtsavMandala server listening on http://localhost:${PORT} (0.0.0.0:${PORT})`);
   });
 }
 
-startServer().catch((error) => {
-  console.error('Fatal server startup error:', error);
-  process.exit(1);
-});
+const isDirectEntry =
+  !process.env.VERCEL &&
+  Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]) === path.resolve(__filename);
+
+if (isDirectEntry) {
+  startServer().catch((error) => {
+    console.error('Fatal server startup error:', error);
+    process.exit(1);
+  });
+}

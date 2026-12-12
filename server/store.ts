@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type {
   AiConversation,
@@ -21,6 +22,9 @@ import type {
   Volunteer,
 } from '../src/types/mandal.ts';
 import {
+  fetchLatestDatabaseFromSupabase,
+  flushSupabaseSync,
+  hasPendingSupabaseSync,
   hydrateDatabaseFromSupabase,
   isSupabaseConfigured,
   queueSupabaseSync,
@@ -637,7 +641,10 @@ function createHistoricalSeedExpenses(): Expense[] {
   ];
 }
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const IS_VERCEL = Boolean(process.env.VERCEL);
+const DATA_DIR = IS_VERCEL
+  ? path.join(os.tmpdir(), 'mangalmurti-mandal-data')
+  : path.resolve(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'mandal-db.json');
 
 function createSeedDatabase(): MandalDatabase {
@@ -2098,12 +2105,23 @@ export function loadDatabase(): MandalDatabase {
 }
 
 function writeLocalDatabaseFile(db: MandalDatabase): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    const tempPath = `${DB_FILE}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+    fs.writeFileSync(tempPath, JSON.stringify(db, null, 2), 'utf8');
+    fs.renameSync(tempPath, DB_FILE);
+  } catch (err) {
+    if (!IS_VERCEL) {
+      throw err;
+    }
+    // On serverless containers, /tmp cache failure is non-fatal when Supabase is primary storage
+    console.warn(
+      'Non-fatal serverless tmp cache write skipped:',
+      err instanceof Error ? err.message : 'Unknown error',
+    );
   }
-  const tempPath = `${DB_FILE}.${crypto.randomBytes(6).toString('hex')}.tmp`;
-  fs.writeFileSync(tempPath, JSON.stringify(db, null, 2), 'utf8');
-  fs.renameSync(tempPath, DB_FILE);
 }
 
 export async function initDatabaseStorage(): Promise<void> {
@@ -2117,8 +2135,26 @@ export async function initDatabaseStorage(): Promise<void> {
     writeLocalDatabaseFile(remoteDb);
     if (migrated) {
       queueSupabaseSync(remoteDb);
+      await flushSupabaseSync();
     }
   }
+}
+
+export async function syncDatabaseBeforeRequest(): Promise<void> {
+  if (!isSupabaseConfigured()) return;
+  const remoteDb = await fetchLatestDatabaseFromSupabase();
+  if (remoteDb) {
+    ensureYearMigration(remoteDb);
+    cachedDb = remoteDb;
+  }
+}
+
+export function hasPendingDatabaseWrites(): boolean {
+  return hasPendingSupabaseSync();
+}
+
+export async function flushDatabaseStorage(): Promise<void> {
+  await flushSupabaseSync();
 }
 
 export function saveDatabase(db: MandalDatabase): void {

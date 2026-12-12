@@ -56,6 +56,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 export interface AuthStatusResponse {
   hasAdmin: boolean;
   envAdminConfigured: boolean;
+  emailOtpConfigured?: boolean;
   smsOtpConfigured?: boolean;
   authenticated: boolean;
   user: AuthUser | null;
@@ -90,20 +91,22 @@ export interface BappaExtractedRecord {
 export const api = {
   getAuthStatus: () => request<AuthStatusResponse>('/api/auth/status'),
   bootstrapAdmin: (payload: {
-    name: string;
-    email: string;
-    phone?: string;
     password: string;
+    name?: string;
+    email?: string;
+    phone?: string;
     designation?: string;
   }) =>
     request<AuthLoginResponse>('/api/auth/bootstrap', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  sendResetOtp: (payload: { phone: string; email?: string }) =>
+  sendResetOtp: (payload: { channel: 'email' | 'sms'; email?: string; phone?: string }) =>
     request<{
       ok: boolean;
-      maskedPhone: string;
+      channel: 'email' | 'sms';
+      maskedDestination: string;
+      maskedPhone?: string;
       expiresInSeconds: number;
       resendCooldownSeconds: number;
     }>('/api/auth/forgot-password/send-otp', {
@@ -111,8 +114,9 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   resetPasswordWithOtp: (payload: {
-    phone: string;
+    channel: 'email' | 'sms';
     email?: string;
+    phone?: string;
     otp: string;
     newPassword: string;
   }) =>
@@ -120,7 +124,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  login: (payload: { email: string; password: string }) =>
+  login: (payload: { password: string; email?: string }) =>
     request<AuthLoginResponse>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify(payload),

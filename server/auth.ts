@@ -98,109 +98,48 @@ export function revokeToken(token: string): void {
 }
 
 export function getPermissionsForRole(role: UserRole | null): RolePermissions {
-  switch (role) {
-    case 'Super Admin':
-      return {
-        canManageMembers: true,
-        canRecordDonation: true,
-        canEditDonation: true,
-        canDeleteDonation: true,
-        canSubmitExpense: true,
-        canApproveExpense: true,
-        canDeleteExpense: true,
-        canManageEvents: true,
-        canManageInventory: true,
-        canManageTasks: true,
-        canManageVisitors: true,
-        canManageGallery: true,
-        canManageDocuments: true,
-        canViewAuditLogs: true,
-        canManageUsers: true,
-        canManageSettings: true,
-        canViewSensitivePII: true,
-      };
-    case 'Treasurer':
-      return {
-        canManageMembers: false,
-        canRecordDonation: true,
-        canEditDonation: true,
-        canDeleteDonation: true,
-        canSubmitExpense: true,
-        canApproveExpense: true,
-        canDeleteExpense: true,
-        canManageEvents: false,
-        canManageInventory: false,
-        canManageTasks: true,
-        canManageVisitors: false,
-        canManageGallery: false,
-        canManageDocuments: true,
-        canViewAuditLogs: true,
-        canManageUsers: false,
-        canManageSettings: false,
-        canViewSensitivePII: true,
-      };
-    case 'Secretary':
-      return {
-        canManageMembers: true,
-        canRecordDonation: true,
-        canEditDonation: false,
-        canDeleteDonation: false,
-        canSubmitExpense: true,
-        canApproveExpense: false,
-        canDeleteExpense: false,
-        canManageEvents: true,
-        canManageInventory: true,
-        canManageTasks: true,
-        canManageVisitors: true,
-        canManageGallery: true,
-        canManageDocuments: true,
-        canViewAuditLogs: false,
-        canManageUsers: false,
-        canManageSettings: false,
-        canViewSensitivePII: true,
-      };
-    case 'Committee Member':
-      return {
-        canManageMembers: false,
-        canRecordDonation: true,
-        canEditDonation: false,
-        canDeleteDonation: false,
-        canSubmitExpense: true,
-        canApproveExpense: false,
-        canDeleteExpense: false,
-        canManageEvents: false,
-        canManageInventory: true,
-        canManageTasks: true,
-        canManageVisitors: true,
-        canManageGallery: true,
-        canManageDocuments: false,
-        canViewAuditLogs: false,
-        canManageUsers: false,
-        canManageSettings: false,
-        canViewSensitivePII: true,
-      };
-    case 'Viewer':
-    default:
-      return {
-        canManageMembers: false,
-        canRecordDonation: false,
-        canEditDonation: false,
-        canDeleteDonation: false,
-        canSubmitExpense: false,
-        canApproveExpense: false,
-        canDeleteExpense: false,
-        canManageEvents: false,
-        canManageInventory: false,
-        canManageTasks: false,
-        canManageVisitors: false,
-        canManageGallery: false,
-        canManageDocuments: false,
-        canViewAuditLogs: false,
-        canManageUsers: false,
-        canManageSettings: false,
-        canViewSensitivePII: false,
-      };
+  if (role === 'Super Admin') {
+    return {
+      canManageMembers: true,
+      canRecordDonation: true,
+      canEditDonation: true,
+      canDeleteDonation: true,
+      canSubmitExpense: true,
+      canApproveExpense: true,
+      canDeleteExpense: true,
+      canManageEvents: true,
+      canManageInventory: true,
+      canManageTasks: true,
+      canManageVisitors: true,
+      canManageGallery: true,
+      canManageDocuments: true,
+      canViewAuditLogs: true,
+      canManageUsers: true,
+      canManageSettings: true,
+      canViewSensitivePII: true,
+    };
   }
+
+  // Visitors and non-admin roles are strictly view-only
+  return {
+    canManageMembers: false,
+    canRecordDonation: false,
+    canEditDonation: false,
+    canDeleteDonation: false,
+    canSubmitExpense: false,
+    canApproveExpense: false,
+    canDeleteExpense: false,
+    canManageEvents: false,
+    canManageInventory: false,
+    canManageTasks: false,
+    canManageVisitors: false,
+    canManageGallery: false,
+    canManageDocuments: false,
+    canViewAuditLogs: false,
+    canManageUsers: false,
+    canManageSettings: false,
+    canViewSensitivePII: false,
+  };
 }
 
 export function maskPhone(phone: string): string {

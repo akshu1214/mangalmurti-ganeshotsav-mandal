@@ -298,25 +298,35 @@ export function DashboardView({
               {t('heroDesc')}
             </p>
 
-            {/* Quick Actions */}
-            <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 mt-4 sm:mt-5">
-              <Button variant="primary" size="sm" onClick={() => onQuickAction('donation')}>
-                <Plus className="w-3.5 h-3.5" />
-                {t('quickRecordDonation')}
-              </Button>
-              <Button variant="gold" size="sm" onClick={() => onQuickAction('expense')}>
-                <Plus className="w-3.5 h-3.5" />
-                {t('quickAddExpense')}
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className="bg-white/10 text-white border-white/25 hover:bg-white/20 dark:bg-white/10 dark:text-white dark:border-white/25 dark:hover:bg-white/20"
-                onClick={() => onQuickAction('member')}
-              >
-                {t('quickAddMember')}
-              </Button>
-            </div>
+            {/* Quick Actions (Admin only) */}
+            {(snapshot.permissions.canRecordDonation ||
+              snapshot.permissions.canSubmitExpense ||
+              snapshot.permissions.canManageMembers) && (
+              <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 mt-4 sm:mt-5">
+                {snapshot.permissions.canRecordDonation && (
+                  <Button variant="primary" size="sm" onClick={() => onQuickAction('donation')}>
+                    <Plus className="w-3.5 h-3.5" />
+                    {t('quickRecordDonation')}
+                  </Button>
+                )}
+                {snapshot.permissions.canSubmitExpense && (
+                  <Button variant="gold" size="sm" onClick={() => onQuickAction('expense')}>
+                    <Plus className="w-3.5 h-3.5" />
+                    {t('quickAddExpense')}
+                  </Button>
+                )}
+                {snapshot.permissions.canManageMembers && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="bg-white/10 text-white border-white/25 hover:bg-white/20 dark:bg-white/10 dark:text-white dark:border-white/25 dark:hover:bg-white/20"
+                    onClick={() => onQuickAction('member')}
+                  >
+                    {t('quickAddMember')}
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Ganeshotsav Countdown Widget */}

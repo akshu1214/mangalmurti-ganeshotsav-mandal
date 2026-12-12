@@ -443,13 +443,11 @@ function CuteBappaMascot({
  * Lovely, warm, welcoming greeting hero shown when opening a fresh conversation.
  */
 function BappaWelcomeHero({
+  canEdit,
   onSelectPrompt,
-  onUploadClick,
-  onVoiceClick,
 }: {
+  canEdit: boolean;
   onSelectPrompt: (prompt: string) => void;
-  onUploadClick: () => void;
-  onVoiceClick: () => void;
 }) {
   const reduceMotion = useReducedMotion();
 
@@ -466,10 +464,15 @@ function BappaWelcomeHero({
       label: 'Show all donations above ₹5,000',
       sub: 'English · Live ledger lookup',
     },
-    {
-      label: 'Add ₹5,000 donation from Rahul Patil in 2026',
-      sub: 'Smart draft · Review before saving',
-    },
+    canEdit
+      ? {
+          label: 'Add ₹5,000 donation from Rahul Patil in 2026',
+          sub: 'Smart draft · Review before saving',
+        }
+      : {
+          label: 'Show current Mandal balance and summary',
+          sub: 'English · Read-only financial overview',
+        },
   ];
 
   return (
@@ -520,35 +523,14 @@ function BappaWelcomeHero({
           <CuteBappaMascot size="lg" interactive />
         </div>
 
-        {/* Friendly Greeting Headline & Warm Message */}
-        <div className="relative max-w-lg mx-auto space-y-2">
+        {/* Friendly Short Greeting */}
+        <div className="relative max-w-lg mx-auto space-y-1.5">
           <p className="text-xs font-medium text-[#B85114] dark:text-amber-300/90">
             Mangalmurti Ganeshotsav Mandal · Prakashnagar, Sangli
           </p>
           <p className="text-[15px] sm:text-base font-medium leading-relaxed text-[#431E0C] dark:text-amber-50">
-            Hey there! 🧡🙏 I&apos;m Bappa, your little Mandal helper! Ask me anything, upload a
-            file, or just talk to me. I&apos;m always here to help! ✨
+            Hey there! 🧡🙏 I&apos;m Bappa, your Mandal helper! ✨
           </p>
-        </div>
-
-        {/* Quick Action Triggers (Upload / Voice) */}
-        <div className="relative mt-4 flex flex-wrap items-center justify-center gap-2">
-          <button
-            type="button"
-            onClick={onUploadClick}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-white/85 dark:bg-stone-900/75 hover:bg-white dark:hover:bg-stone-900 border border-[#F0C295] dark:border-amber-800/60 px-3.5 py-2 text-xs font-semibold text-[#7C2D12] dark:text-amber-200 shadow-2xs hover:-translate-y-0.5 transition-all cursor-pointer whitespace-nowrap"
-          >
-            <Upload className="w-3.5 h-3.5 text-saffron-600 dark:text-amber-400" />
-            Upload Bill / Excel / PDF
-          </button>
-          <button
-            type="button"
-            onClick={onVoiceClick}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-white/85 dark:bg-stone-900/75 hover:bg-white dark:hover:bg-stone-900 border border-[#F0C295] dark:border-amber-800/60 px-3.5 py-2 text-xs font-semibold text-[#7C2D12] dark:text-amber-200 shadow-2xs hover:-translate-y-0.5 transition-all cursor-pointer whitespace-nowrap"
-          >
-            <Mic className="w-3.5 h-3.5 text-saffron-600 dark:text-amber-400" />
-            Talk in मराठी / हिन्दी / EN
-          </button>
         </div>
       </div>
 
@@ -2121,9 +2103,8 @@ export function BappaAssistant({
                     </div>
                   ) : messages.length === 0 && !streaming ? (
                     <BappaWelcomeHero
+                      canEdit={currentUser?.role === 'Super Admin'}
                       onSelectPrompt={(prompt) => void sendMessage(prompt)}
-                      onUploadClick={() => fileInputRef.current?.click()}
-                      onVoiceClick={toggleVoiceInput}
                     />
                   ) : (
                     <>
@@ -3301,27 +3282,31 @@ export function BappaAssistant({
 
                     <div className="flex items-center justify-between gap-2 pt-1.5 mt-1 border-t border-[#E6D8C0]/70 dark:border-stone-800/80">
                       <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => fileInputRef.current?.click()}
-                          disabled={streaming}
-                          title="Upload PDF, Word, Excel, CSV, or Image"
-                          aria-label="Upload file"
-                          className="h-9 w-9 rounded-xl inline-flex items-center justify-center text-stone-600 dark:text-stone-300 hover:bg-[#EBDDC6] dark:hover:bg-stone-800 transition-colors cursor-pointer disabled:opacity-50"
-                        >
-                          <Paperclip className="w-4 h-4" />
-                        </button>
+                        {currentUser?.role === 'Super Admin' && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => fileInputRef.current?.click()}
+                              disabled={streaming}
+                              title="Upload PDF, Word, Excel, CSV, or Image"
+                              aria-label="Upload file"
+                              className="h-9 w-9 rounded-xl inline-flex items-center justify-center text-stone-600 dark:text-stone-300 hover:bg-[#EBDDC6] dark:hover:bg-stone-800 transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                              <Paperclip className="w-4 h-4" />
+                            </button>
 
-                        <button
-                          type="button"
-                          onClick={() => cameraInputRef.current?.click()}
-                          disabled={streaming}
-                          title="Scan receipt or register with camera"
-                          aria-label="Capture photo with camera"
-                          className="h-9 w-9 rounded-xl inline-flex items-center justify-center text-stone-600 dark:text-stone-300 hover:bg-[#EBDDC6] dark:hover:bg-stone-800 transition-colors cursor-pointer disabled:opacity-50"
-                        >
-                          <Camera className="w-4 h-4" />
-                        </button>
+                            <button
+                              type="button"
+                              onClick={() => cameraInputRef.current?.click()}
+                              disabled={streaming}
+                              title="Scan receipt or register with camera"
+                              aria-label="Capture photo with camera"
+                              className="h-9 w-9 rounded-xl inline-flex items-center justify-center text-stone-600 dark:text-stone-300 hover:bg-[#EBDDC6] dark:hover:bg-stone-800 transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                              <Camera className="w-4 h-4" />
+                            </button>
+                          </>
+                        )}
 
                         {/* Voice Input Language Toggle + Mic */}
                         <div className="inline-flex items-center rounded-xl bg-[#ECE0CA] dark:bg-stone-800/80 p-0.5">

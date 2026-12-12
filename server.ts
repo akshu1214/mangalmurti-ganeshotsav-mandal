@@ -20,8 +20,10 @@ import {
   clearOtpChallenge,
   createOtpChallenge,
   formatIndianE164,
+  isEmailOtpConfigured,
   isSmsOtpConfigured,
   normalizeIndianPhone10,
+  sendEmailOtp,
   sendSmsOtp,
   verifyOtpChallenge,
 } from './server/otp.ts';
@@ -131,32 +133,107 @@ const safeUrlSchema = z
   .refine((val) => isSafeMediaUrl(val), { message: 'Unsupported or unsafe media URL' });
 
 const bootstrapSchema = z.object({
-  name: strictRequiredName('Full name', 80),
-  email: z.string().trim().email().max(120),
+  name: strictOptionalName('Full name', 80),
+  email: z.string().trim().email().max(120).optional().or(z.literal('')),
   phone: strictOptionalPhone,
-  password: z.string().min(8).max(128),
+  password: z.string().min(8, 'Password must be at least 8 characters').max(128),
   designation: strictOptionalName('Designation', 80),
 });
 
-const sendResetOtpSchema = z.object({
-  phone: strictRequiredPhone,
-  email: z.string().trim().email().max(120).optional().or(z.literal('')),
-});
+const sendResetOtpSchema = z
+  .object({
+    channel: z.enum(['email', 'sms']).optional(),
+    phone: strictOptionalPhone,
+    email: z.string().trim().email().max(120).optional().or(z.literal('')),
+  })
+  .superRefine((data, ctx) => {
+    const channel = data.channel ?? (data.phone && !data.email ? 'sms' : 'email');
+    if (channel === 'email' && !data.email) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['email'],
+        message: 'Enter your registered account email address',
+      });
+    }
+    if (channel === 'sms' && !data.phone) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['phone'],
+        message: 'Enter a valid 10-digit Indian mobile number',
+      });
+    }
+  });
 
-const resetPasswordWithOtpSchema = z.object({
-  phone: strictRequiredPhone,
-  email: z.string().trim().email().max(120).optional().or(z.literal('')),
-  otp: z
-    .string()
-    .trim()
-    .regex(/^\d{6}$/, 'Enter a valid 6-digit OTP code'),
-  newPassword: z.string().min(8, 'New password must be at least 8 characters').max(128),
-});
+const resetPasswordWithOtpSchema = z
+  .object({
+    channel: z.enum(['email', 'sms']).optional(),
+    phone: strictOptionalPhone,
+    email: z.string().trim().email().max(120).optional().or(z.literal('')),
+    otp: z
+      .string()
+      .trim()
+      .regex(/^\d{6}$/, 'Enter a valid 6-digit OTP code'),
+    newPassword: z.string().min(8, 'New password must be at least 8 characters').max(128),
+  })
+  .superRefine((data, ctx) => {
+    const channel = data.channel ?? (data.phone && !data.email ? 'sms' : 'email');
+    if (channel === 'email' && !data.email) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['email'],
+        message: 'Enter your registered account email address',
+      });
+    }
+    if (channel === 'sms' && !data.phone) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['phone'],
+        message: 'Enter a valid 10-digit Indian mobile number',
+      });
+    }
+  });
 
 const loginSchema = z.object({
-  email: z.string().trim().min(3).max(120),
-  password: z.string().min(1).max(128),
+  email: z.string().trim().max(120).optional().default(''),
+  password: z.string().min(1, 'Password is required').max(128),
 });
+
+const LOGIN_WINDOW_MS = 5 * 60 * 1000; // 5 minutes
+const LOGIN_MAX_FAILURES = 10;
+const loginFailuresByIp = new Map<string, { count: number; resetAt: number }>();
+
+function getClientIpKey(req: Request): string {
+  const fwd = req.headers['x-forwarded-for'];
+  const raw = Array.isArray(fwd) ? fwd[0] : typeof fwd === 'string' ? fwd.split(',')[0] : req.ip;
+  return (raw || 'unknown').trim();
+}
+
+function checkLoginRateLimit(ipKey: string): { allowed: true } | { allowed: false; retryAfterSec: number } {
+  const now = Date.now();
+  const entry = loginFailuresByIp.get(ipKey);
+  if (!entry || entry.resetAt <= now) {
+    loginFailuresByIp.delete(ipKey);
+    return { allowed: true };
+  }
+  if (entry.count >= LOGIN_MAX_FAILURES) {
+    return { allowed: false, retryAfterSec: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)) };
+  }
+  return { allowed: true };
+}
+
+function recordLoginFailure(ipKey: string): void {
+  const now = Date.now();
+  const entry = loginFailuresByIp.get(ipKey);
+  if (!entry || entry.resetAt <= now) {
+    loginFailuresByIp.set(ipKey, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
+  } else {
+    entry.count += 1;
+  }
+}
+
+function clearLoginFailures(ipKey: string): void {
+  loginFailuresByIp.delete(ipKey);
+}
 
 const settingsSchema = z.object({
   mandalName: z.string().trim().min(2).max(120),
@@ -573,6 +650,7 @@ export async function createApp(options: CreateAppOptions = {}) {
       ok: true,
       supabaseConfigured: isSupabaseConfigured(),
       geminiConfigured: isGeminiConfigured(),
+      emailOtpConfigured: isEmailOtpConfigured(),
       smsOtpConfigured: isSmsOtpConfigured(),
       runtime: isServerless ? 'vercel-serverless' : 'node-server',
     });
@@ -587,6 +665,7 @@ export async function createApp(options: CreateAppOptions = {}) {
     res.json({
       hasAdmin,
       envAdminConfigured,
+      emailOtpConfigured: isEmailOtpConfigured(),
       smsOtpConfigured: isSmsOtpConfigured(),
       authenticated: Boolean(user),
       user,
@@ -616,15 +695,16 @@ export async function createApp(options: CreateAppOptions = {}) {
       return;
     }
 
-    const emailLower = parsed.data.email.toLowerCase();
+    const emailLower = (parsed.data.email || 'admin@mandal.local').toLowerCase();
+    const adminName = parsed.data.name || 'Mandal Super Admin';
     const phone10 = normalizeIndianPhone10(parsed.data.phone);
     const newUser: StoredUser = {
       id: nextId('usr'),
-      name: parsed.data.name,
+      name: adminName,
       email: emailLower,
       phone: phone10.length === 10 ? formatIndianE164(phone10) : undefined,
       role: 'Super Admin',
-      designation: parsed.data.designation || 'Mandal Administrator',
+      designation: parsed.data.designation || 'Mandal Adhyaksha',
       active: true,
       passwordHash: hashPassword(parsed.data.password),
       createdAt: new Date().toISOString(),
@@ -636,7 +716,7 @@ export async function createApp(options: CreateAppOptions = {}) {
       actorRole: newUser.role,
       action: 'AUTH',
       module: 'Security',
-      summary: `Initial Super Admin account claimed (${emailLower})`,
+      summary: `Initial Super Admin password claimed (${emailLower})`,
     });
     saveDatabase(db);
 
@@ -692,7 +772,84 @@ export async function createApp(options: CreateAppOptions = {}) {
       return;
     }
 
+    const channel =
+      parsed.data.channel ?? (parsed.data.phone && !parsed.data.email ? 'sms' : 'email');
     const db = loadDatabase();
+    if (!Array.isArray(db.otpChallenges)) {
+      db.otpChallenges = [];
+    }
+
+    if (channel === 'email') {
+      const emailLower = (parsed.data.email || '').trim().toLowerCase();
+      const user = db.users.find((u) => u.active && u.email.toLowerCase() === emailLower);
+      if (!user) {
+        res.status(404).json({
+          error:
+            'No active committee account matches this email address. Please verify the email or contact your Super Admin.',
+        });
+        return;
+      }
+
+      if (!isEmailOtpConfigured()) {
+        res.status(503).json({
+          error:
+            'Free Email OTP is not configured yet. Add GMAIL_USER and GMAIL_APP_PASSWORD (free Gmail App Password) in your environment variables.',
+          emailNotConfigured: true,
+        });
+        return;
+      }
+
+      const challenge = createOtpChallenge(db.otpChallenges, user.id, 'email', user.email.toLowerCase());
+      if (!challenge.ok) {
+        res.status(429).json({
+          error: challenge.error,
+          retryAfterSeconds: challenge.retryAfterSeconds,
+        });
+        return;
+      }
+
+      saveDatabase(db);
+
+      try {
+        await sendEmailOtp({
+          toEmail: user.email,
+          userName: user.name,
+          otp: challenge.otp,
+          mandalName: db.settings.mandalName || 'Mangalmurti Mandal',
+        });
+      } catch (err) {
+        clearOtpChallenge(db.otpChallenges, user.id, 'email');
+        saveDatabase(db);
+        res.status(502).json({
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Unable to send Email OTP right now. Please try again shortly.',
+        });
+        return;
+      }
+
+      const maskedDestination = maskEmail(user.email);
+      appendAuditLog(db, {
+        actorName: user.name,
+        actorRole: user.role,
+        action: 'AUTH',
+        module: 'Security',
+        summary: `Password reset OTP sent via Email to ${maskedDestination}`,
+      });
+      saveDatabase(db);
+
+      res.json({
+        ok: true,
+        channel: 'email',
+        maskedDestination,
+        expiresInSeconds: challenge.expiresInSeconds,
+        resendCooldownSeconds: challenge.resendCooldownSeconds,
+      });
+      return;
+    }
+
+    // SMS OTP channel
     const phone10 = normalizeIndianPhone10(parsed.data.phone);
     const user = findUserForRegisteredPhone(db, phone10, parsed.data.email || undefined);
     if (!user) {
@@ -706,13 +863,13 @@ export async function createApp(options: CreateAppOptions = {}) {
     if (!isSmsOtpConfigured()) {
       res.status(503).json({
         error:
-          'SMS OTP service is not configured yet. Add TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_FROM_NUMBER (or FAST2SMS_API_KEY) in Secrets to send live SMS OTPs.',
+          'SMS OTP service is not configured yet. Switch to Free Email OTP or configure Twilio / Fast2SMS keys in your environment variables.',
         smsNotConfigured: true,
       });
       return;
     }
 
-    const challenge = createOtpChallenge(user.id, phone10);
+    const challenge = createOtpChallenge(db.otpChallenges, user.id, 'sms', phone10);
     if (!challenge.ok) {
       res.status(429).json({
         error: challenge.error,
@@ -721,10 +878,13 @@ export async function createApp(options: CreateAppOptions = {}) {
       return;
     }
 
+    saveDatabase(db);
+
     try {
       await sendSmsOtp(phone10, challenge.otp, db.settings.mandalName || 'Mangalmurti Mandal');
     } catch (err) {
-      clearOtpChallenge(user.id);
+      clearOtpChallenge(db.otpChallenges, user.id, 'sms');
+      saveDatabase(db);
       res.status(502).json({
         error:
           err instanceof Error
@@ -734,18 +894,21 @@ export async function createApp(options: CreateAppOptions = {}) {
       return;
     }
 
+    const maskedDestination = maskPhone(phone10);
     appendAuditLog(db, {
       actorName: user.name,
       actorRole: user.role,
       action: 'AUTH',
       module: 'Security',
-      summary: `Password reset OTP sent via SMS to ${maskPhone(phone10)}`,
+      summary: `Password reset OTP sent via SMS to ${maskedDestination}`,
     });
     saveDatabase(db);
 
     res.json({
       ok: true,
-      maskedPhone: maskPhone(phone10),
+      channel: 'sms',
+      maskedDestination,
+      maskedPhone: maskedDestination,
       expiresInSeconds: challenge.expiresInSeconds,
       resendCooldownSeconds: challenge.resendCooldownSeconds,
     });
@@ -758,32 +921,63 @@ export async function createApp(options: CreateAppOptions = {}) {
       return;
     }
 
+    const channel =
+      parsed.data.channel ?? (parsed.data.phone && !parsed.data.email ? 'sms' : 'email');
     const db = loadDatabase();
-    const phone10 = normalizeIndianPhone10(parsed.data.phone);
-    const user = findUserForRegisteredPhone(db, phone10, parsed.data.email || undefined);
+    if (!Array.isArray(db.otpChallenges)) {
+      db.otpChallenges = [];
+    }
+
+    let user: StoredUser | null = null;
+    let target = '';
+    let maskedDestination = '';
+
+    if (channel === 'email') {
+      const emailLower = (parsed.data.email || '').trim().toLowerCase();
+      user = db.users.find((u) => u.active && u.email.toLowerCase() === emailLower) ?? null;
+      if (user) {
+        target = user.email.toLowerCase();
+        maskedDestination = maskEmail(user.email);
+      }
+    } else {
+      const phone10 = normalizeIndianPhone10(parsed.data.phone);
+      user = findUserForRegisteredPhone(db, phone10, parsed.data.email || undefined);
+      if (user) {
+        target = phone10;
+        maskedDestination = maskPhone(phone10);
+      }
+    }
+
     if (!user) {
       res.status(400).json({
-        error: 'Invalid mobile number or OTP verification failed.',
+        error:
+          channel === 'email'
+            ? 'Invalid email address or OTP verification failed.'
+            : 'Invalid mobile number or OTP verification failed.',
       });
       return;
     }
 
-    const check = verifyOtpChallenge(user.id, phone10, parsed.data.otp);
+    const check = verifyOtpChallenge(db.otpChallenges, user.id, channel, target, parsed.data.otp);
     if (!check.ok) {
+      saveDatabase(db);
       res.status(400).json({ error: check.error });
       return;
     }
 
     user.passwordHash = hashPassword(parsed.data.newPassword);
-    if (!user.phone) {
-      user.phone = formatIndianE164(phone10);
+    if (channel === 'sms' && !user.phone && target) {
+      user.phone = formatIndianE164(target);
     }
     appendAuditLog(db, {
       actorName: user.name,
       actorRole: user.role,
       action: 'AUTH',
       module: 'Security',
-      summary: `Password reset verified via mobile OTP (${maskPhone(phone10)})`,
+      summary:
+        channel === 'email'
+          ? `Password reset verified via email OTP (${maskedDestination})`
+          : `Password reset verified via mobile OTP (${maskedDestination})`,
     });
     saveDatabase(db);
 
@@ -795,6 +989,15 @@ export async function createApp(options: CreateAppOptions = {}) {
   });
 
   app.post('/api/auth/login', (req, res) => {
+    const ipKey = getClientIpKey(req);
+    const rateCheck = checkLoginRateLimit(ipKey);
+    if (!rateCheck.allowed) {
+      res.status(429).json({
+        error: `Too many failed sign-in attempts. Please try again in ${rateCheck.retryAfterSec} seconds.`,
+      });
+      return;
+    }
+
     const parsed = loginSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: formatZodError(parsed.error) });
@@ -803,10 +1006,11 @@ export async function createApp(options: CreateAppOptions = {}) {
 
     const db = loadDatabase();
     const envPasscode = process.env.ADMIN_PASSCODE?.trim();
-    const emailInput = parsed.data.email.toLowerCase();
+    const emailInput = (parsed.data.email || '').trim().toLowerCase();
 
-    // Optional server-side env passcode override
+    // Optional server-side env passcode override (password-only or with email)
     if (envPasscode && verifyPlainPasscodeTimingSafe(parsed.data.password, envPasscode)) {
+      clearLoginFailures(ipKey);
       const envUser: StoredUser = {
         id: 'env-super-admin',
         name: 'Mandal Super Admin',
@@ -835,27 +1039,45 @@ export async function createApp(options: CreateAppOptions = {}) {
       return;
     }
 
-    const user = db.users.find((u) => u.email.toLowerCase() === emailInput);
-    if (!user || !user.active || !verifyPassword(parsed.data.password, user.passwordHash)) {
-      res.status(401).json({ error: 'Invalid email or password.' });
+    let matchedUser: StoredUser | undefined;
+    if (emailInput) {
+      const candidate = db.users.find((u) => u.active && u.email.toLowerCase() === emailInput);
+      if (candidate && verifyPassword(parsed.data.password, candidate.passwordHash)) {
+        matchedUser = candidate;
+      }
+    } else {
+      // Password-only sign-in: check active Super Admin accounts first, then other active committee users
+      const activeUsers = [
+        ...db.users.filter((u) => u.active && u.role === 'Super Admin'),
+        ...db.users.filter((u) => u.active && u.role !== 'Super Admin'),
+      ];
+      matchedUser = activeUsers.find((u) => verifyPassword(parsed.data.password, u.passwordHash));
+    }
+
+    if (!matchedUser) {
+      recordLoginFailure(ipKey);
+      res.status(401).json({
+        error: emailInput ? 'Invalid email or password.' : 'Incorrect password. Please try again.',
+      });
       return;
     }
 
-    user.lastLoginAt = new Date().toISOString();
+    clearLoginFailures(ipKey);
+    matchedUser.lastLoginAt = new Date().toISOString();
     appendAuditLog(db, {
-      actorName: user.name,
-      actorRole: user.role,
+      actorName: matchedUser.name,
+      actorRole: matchedUser.role,
       action: 'AUTH',
       module: 'Security',
-      summary: `${user.name} (${user.role}) signed in`,
+      summary: `${matchedUser.name} (${matchedUser.role}) signed in`,
     });
     saveDatabase(db);
 
-    const token = signToken(user.id, user.role);
+    const token = signToken(matchedUser.id, matchedUser.role);
     res.json({
       token,
-      user: stripPasswordHash(user),
-      permissions: getPermissionsForRole(user.role),
+      user: stripPasswordHash(matchedUser),
+      permissions: getPermissionsForRole(matchedUser.role),
     });
   });
 
@@ -965,7 +1187,7 @@ export async function createApp(options: CreateAppOptions = {}) {
       summary: 'Downloaded full Mandal database JSON backup',
     });
     saveDatabase(db);
-    const { users: _users, ...exportable } = db;
+    const { users: _users, otpChallenges: _otpChallenges, ...exportable } = db;
     res.json({
       exportedAt: new Date().toISOString(),
       exportedBy: req.authUser!.name,
@@ -2028,8 +2250,8 @@ export async function createApp(options: CreateAppOptions = {}) {
     }
   });
 
-  // Legacy single-shot extract endpoint (kept for backwards compatibility)
-  app.post('/api/bappa-assistant/extract', attachOptionalAuth, async (req: AuthedRequest, res) => {
+  // Legacy single-shot extract endpoint (Admin only)
+  app.post('/api/bappa-assistant/extract', requirePermission('canRecordDonation'), async (req: AuthedRequest, res) => {
     const parsed = assistantExtractSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: formatZodError(parsed.error) });

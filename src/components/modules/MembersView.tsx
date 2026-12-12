@@ -258,13 +258,15 @@ export function MembersView({
           </p>
         </div>
 
-        <Button
-          onClick={openAdd}
-          className="w-full sm:w-auto rounded-xl px-5 h-11 bg-saffron-600 hover:bg-saffron-700 text-white shadow-sm"
-        >
-          <Plus className="w-4 h-4 shrink-0" />
-          <span>Add member · सदस्य जोडा</span>
-        </Button>
+        {permissions.canManageMembers && (
+          <Button
+            onClick={openAdd}
+            className="w-full sm:w-auto rounded-xl px-5 h-11 bg-saffron-600 hover:bg-saffron-700 text-white shadow-sm"
+          >
+            <Plus className="w-4 h-4 shrink-0" />
+            <span>Add member · सदस्य जोडा</span>
+          </Button>
+        )}
       </div>
 
       {/* Search + Year Filter */}
@@ -299,12 +301,18 @@ export function MembersView({
           <EmptyState
             icon={<Users className="w-5 h-5" />}
             title="No members found · सदस्य आढळले नाहीत"
-            description="Tap 'Add member' to add a Mandal member in seconds."
+            description={
+              permissions.canManageMembers
+                ? "Tap 'Add member' to add a Mandal member in seconds."
+                : 'No members match the current search or year filter.'
+            }
             action={
-              <Button onClick={openAdd} className="rounded-xl">
-                <Plus className="w-4 h-4" />
-                Add member · सदस्य जोडा
-              </Button>
+              permissions.canManageMembers ? (
+                <Button onClick={openAdd} className="rounded-xl">
+                  <Plus className="w-4 h-4" />
+                  Add member · सदस्य जोडा
+                </Button>
+              ) : undefined
             }
           />
         </div>
@@ -337,26 +345,28 @@ export function MembersView({
                   )}
                 </div>
 
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => openEdit(m)}
-                    aria-label={`Edit ${m.name}`}
-                    title="Edit · संपादित करा"
-                    className="h-9 w-9 rounded-xl inline-flex items-center justify-center text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 active:scale-95 transition-all cursor-pointer"
-                  >
-                    <Pencil className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => requestDelete(m)}
-                    aria-label={`Delete ${m.name}`}
-                    title="Delete · हटवा"
-                    className="h-9 w-9 rounded-xl inline-flex items-center justify-center text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 active:scale-95 transition-all cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
+                {permissions.canManageMembers && (
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openEdit(m)}
+                      aria-label={`Edit ${m.name}`}
+                      title="Edit · संपादित करा"
+                      className="h-9 w-9 rounded-xl inline-flex items-center justify-center text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 active:scale-95 transition-all cursor-pointer"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => requestDelete(m)}
+                      aria-label={`Delete ${m.name}`}
+                      title="Delete · हटवा"
+                      className="h-9 w-9 rounded-xl inline-flex items-center justify-center text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 active:scale-95 transition-all cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
               </motion.div>
             );
           })}

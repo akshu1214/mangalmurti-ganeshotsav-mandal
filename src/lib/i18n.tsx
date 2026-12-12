@@ -63,15 +63,15 @@ const TRANSLATIONS = {
     navAdmin: 'Admin & Security',
 
     // Auth Modal
-    authClaimTitle: 'Claim Super Admin Account',
+    authClaimTitle: 'Set Admin Sign-In Password',
     authClaimSub:
-      'First-run setup: create the primary Super Admin account to manage finances, roles, and records.',
+      'First-run setup: choose your Mandal admin password to manage finances, roles, and records.',
     authLoginSub:
-      'Sign in with your assigned Mandal role to record donations, approve expenses, or edit records.',
+      'Enter your Mandal password to record donations, approve expenses, or edit records.',
     authClaimInfo:
-      'This one-time setup locks automatically once claimed. You can then create Treasurer, Secretary, Committee Member, and Viewer accounts under Admin & Security.',
+      'Choose a password (min 8 characters) — no email or mobile number required. Once saved, sign in anytime with just your password.',
     authLoginInfo:
-      'Protected by server-side scrypt password hashing and role-based access control.',
+      'Enter your password only — no email or phone number needed. Protected by server-side password hashing.',
     adminFullName: 'Administrator Full Name *',
     committeeDesignation: 'Committee Designation *',
     emailAddress: 'Email Address *',
@@ -83,14 +83,18 @@ const TRANSLATIONS = {
     resetPassword: 'Reset Password',
     resetPasswordOtp: 'Reset Password (OTP)',
     forgotPasswordPrompt: 'Forgot your password?',
-    authResetTitle: 'Reset Password via Mobile OTP',
+    authResetTitle: 'Reset Password via OTP',
     authResetSub:
-      'Receive a 6-digit OTP on your registered mobile number to set a new password.',
+      'Receive a 6-digit OTP on your registered email (free) or mobile number to set a new password.',
     authResetInfo:
-      'Enter your registered 10-digit mobile number. A one-time 6-digit OTP will be sent via SMS (valid for 10 minutes).',
+      'Enter your registered account email for a free 6-digit Email OTP (valid for 10 minutes), or switch to Mobile SMS.',
+    emailOtpTab: 'Email OTP (Free)',
+    smsOtpTab: 'Mobile SMS',
+    registeredEmailLabel: 'Registered Account Email *',
     mobileNumberLabel: 'Registered Mobile Number *',
-    optionalMobileLabel: 'Mobile Number (for OTP password reset)',
+    optionalMobileLabel: 'Mobile Number (for SMS OTP reset)',
     optionalEmailLabel: 'Account Email (optional)',
+    sendEmailOtpBtn: 'Send OTP to Email',
     sendOtpBtn: 'Send OTP to Mobile',
     sendingOtp: 'Sending OTP...',
     resendOtpBtn: 'Resend OTP',
@@ -100,6 +104,8 @@ const TRANSLATIONS = {
     verifyAndResetBtn: 'Verify OTP & Reset Password',
     resettingPassword: 'Resetting password...',
     backToSignIn: 'Back to Sign In',
+    changeEmailBtn: 'Change Email',
+    changeNumberBtn: 'Change Number',
 
     // Dashboard
     heroDesc:
@@ -450,15 +456,15 @@ const TRANSLATIONS = {
     navAdmin: 'प्रशासन व सुरक्षा',
 
     // Auth Modal
-    authClaimTitle: 'मुख्य प्रशासक खाते तयार करा',
+    authClaimTitle: 'प्रशासक पासवर्ड सेट करा',
     authClaimSub:
-      'प्रारंभिक सेटअप: अर्थव्यवहार, भूमिका आणि नोंदी व्यवस्थापित करण्यासाठी मुख्य प्रशासक खाते तयार करा.',
+      'प्रारंभिक सेटअप: अर्थव्यवहार, भूमिका आणि नोंदी व्यवस्थापित करण्यासाठी तुमचा मंडळ प्रशासक पासवर्ड निवडा.',
     authLoginSub:
-      'देणग्या नोंदवण्यासाठी, खर्च मंजूर करण्यासाठी किंवा नोंदी अद्यतनित करण्यासाठी तुमच्या समिती खात्याने साइन इन करा.',
+      'देणग्या नोंदवण्यासाठी, खर्च मंजूर करण्यासाठी किंवा नोंदी बदलण्यासाठी फक्त तुमचा पासवर्ड टाका.',
     authClaimInfo:
-      'हे एकदाच करता येणारे सेटअप पूर्ण झाल्यावर सुरक्षितपणे लॉक होते. त्यानंतर तुम्ही प्रशासन व सुरक्षा विभागातून खजिनदार, सचिव, समिती सदस्य व प्रेक्षक खाती तयार करू शकता.',
+      'किमान ८ अक्षरांचा पासवर्ड निवडा — ईमेल किंवा मोबाईल नंबरची आवश्यकता नाही. सेट केल्यानंतर कधीही फक्त पासवर्डने साइन इन करा.',
     authLoginInfo:
-      'सर्व्हर-साइड scrypt पासवर्ड एन्क्रिप्शन आणि भूमिका-आधारित प्रवेश नियंत्रणाने सुरक्षित.',
+      'फक्त पासवर्ड टाका — ईमेल किंवा फोन नंबर आवश्यक नाही. सर्व्हर-साइड पासवर्ड एन्क्रिप्शनने सुरक्षित.',
     adminFullName: 'प्रशासकाचे पूर्ण नाव *',
     committeeDesignation: 'समिती पदनाम *',
     emailAddress: 'ईमेल पत्ता *',
@@ -470,14 +476,18 @@ const TRANSLATIONS = {
     resetPassword: 'पासवर्ड बदला',
     resetPasswordOtp: 'पासवर्ड बदला (OTP)',
     forgotPasswordPrompt: 'पासवर्ड विसरलात का?',
-    authResetTitle: 'मोबाईल OTP द्वारे पासवर्ड बदला',
+    authResetTitle: 'OTP द्वारे पासवर्ड बदला',
     authResetSub:
-      'नवीन पासवर्ड सेट करण्यासाठी तुमच्या नोंदणीकृत मोबाईल नंबरवर ६-अंकी OTP मिळवा.',
+      'नवीन पासवर्ड सेट करण्यासाठी तुमच्या नोंदणीकृत ईमेलवर (मोफत) किंवा मोबाईल नंबरवर ६-अंकी OTP मिळवा.',
     authResetInfo:
-      'तुमचा नोंदणीकृत १०-अंकी मोबाईल नंबर टाका. SMS द्वारे ६-अंकी OTP पाठवला जाईल (१० मिनिटांसाठी वैध).',
+      'मोफत ६-अंकी ईमेल OTP साठी तुमचा नोंदणीकृत ईमेल टाका (१० मिनिटांसाठी वैध), किंवा मोबाईल SMS निवडा.',
+    emailOtpTab: 'ईमेल OTP (मोफत)',
+    smsOtpTab: 'मोबाईल SMS',
+    registeredEmailLabel: 'नोंदणीकृत खात्याचा ईमेल *',
     mobileNumberLabel: 'नोंदणीकृत मोबाईल नंबर *',
-    optionalMobileLabel: 'मोबाईल नंबर (OTP पासवर्ड रीसेटसाठी)',
+    optionalMobileLabel: 'मोबाईल नंबर (SMS OTP रीसेटसाठी)',
     optionalEmailLabel: 'खात्याचा ईमेल (ऐच्छिक)',
+    sendEmailOtpBtn: 'ईमेलवर OTP पाठवा',
     sendOtpBtn: 'मोबाईलवर OTP पाठवा',
     sendingOtp: 'OTP पाठवत आहे...',
     resendOtpBtn: 'OTP पुन्हा पाठवा',
@@ -487,6 +497,8 @@ const TRANSLATIONS = {
     verifyAndResetBtn: 'OTP तपासा व पासवर्ड बदला',
     resettingPassword: 'पासवर्ड बदलत आहे...',
     backToSignIn: 'साइन इन वर परत जा',
+    changeEmailBtn: 'ईमेल बदला',
+    changeNumberBtn: 'नंबर बदला',
 
     // Dashboard
     heroDesc:

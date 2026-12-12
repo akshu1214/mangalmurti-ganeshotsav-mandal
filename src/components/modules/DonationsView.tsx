@@ -318,13 +318,15 @@ export function DonationsView({
             <Download className="w-4 h-4 shrink-0" />
             <span>Export Donations</span>
           </Button>
-          <Button
-            onClick={openAdd}
-            className="w-full sm:w-auto rounded-xl px-5 h-11 bg-saffron-600 hover:bg-saffron-700 text-white shadow-sm"
-          >
-            <Plus className="w-4 h-4 shrink-0" />
-            <span>Add donation · देणगी जोडा</span>
-          </Button>
+          {permissions.canRecordDonation && (
+            <Button
+              onClick={openAdd}
+              className="w-full sm:w-auto rounded-xl px-5 h-11 bg-saffron-600 hover:bg-saffron-700 text-white shadow-sm"
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              <span>Add donation · देणगी जोडा</span>
+            </Button>
+          )}
         </div>
       </div>
 
@@ -375,12 +377,18 @@ export function DonationsView({
           <EmptyState
             icon={<HeartHandshake className="w-5 h-5" />}
             title="No donations found · देणगी आढळली नाही"
-            description="Tap 'Add donation' to quickly record a devotee contribution."
+            description={
+              permissions.canRecordDonation
+                ? "Tap 'Add donation' to quickly record a devotee contribution."
+                : 'No donations match the current search or filter.'
+            }
             action={
-              <Button onClick={openAdd} className="rounded-xl">
-                <Plus className="w-4 h-4" />
-                Add donation · देणगी जोडा
-              </Button>
+              permissions.canRecordDonation ? (
+                <Button onClick={openAdd} className="rounded-xl">
+                  <Plus className="w-4 h-4" />
+                  Add donation · देणगी जोडा
+                </Button>
+              ) : undefined
             }
           />
         </div>
@@ -443,24 +451,28 @@ export function DonationsView({
                   >
                     <Printer className="w-4 h-4" />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => openEdit(d)}
-                    aria-label={`Edit ${d.donorName}`}
-                    title="Edit · संपादित करा"
-                    className="h-9 w-9 rounded-xl inline-flex items-center justify-center text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 active:scale-95 transition-all cursor-pointer"
-                  >
-                    <Pencil className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => requestDelete(d)}
-                    aria-label={`Delete ${d.donorName}`}
-                    title="Delete · हटवा"
-                    className="h-9 w-9 rounded-xl inline-flex items-center justify-center text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 active:scale-95 transition-all cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  {permissions.canEditDonation && (
+                    <button
+                      type="button"
+                      onClick={() => openEdit(d)}
+                      aria-label={`Edit ${d.donorName}`}
+                      title="Edit · संपादित करा"
+                      className="h-9 w-9 rounded-xl inline-flex items-center justify-center text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 active:scale-95 transition-all cursor-pointer"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                  )}
+                  {permissions.canDeleteDonation && (
+                    <button
+                      type="button"
+                      onClick={() => requestDelete(d)}
+                      aria-label={`Delete ${d.donorName}`}
+                      title="Delete · हटवा"
+                      className="h-9 w-9 rounded-xl inline-flex items-center justify-center text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 active:scale-95 transition-all cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
               </div>
             </motion.div>

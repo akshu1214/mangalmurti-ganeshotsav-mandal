@@ -286,37 +286,35 @@ export function GalleryView({ snapshot, onRefresh, onRequireAuth }: GalleryViewP
             {t('gallerySub')}
           </p>
         </div>
-        <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
-          <Button
-            variant="outline"
-            onClick={() => {
-              if (!permissions.canManageDocuments) {
-                onRequireAuth();
-                return;
-              }
-              setDocErrors({});
-              setDocModal(true);
-            }}
-            className="w-full sm:w-auto"
-          >
-            <FileText className="w-4 h-4 shrink-0" />
-            <span className="truncate">{t('addDocumentBtn')}</span>
-          </Button>
-          <Button
-            onClick={() => {
-              if (!permissions.canManageGallery) {
-                onRequireAuth();
-                return;
-              }
-              setMediaErrors({});
-              setMediaModal(true);
-            }}
-            className="w-full sm:w-auto"
-          >
-            <Plus className="w-4 h-4 shrink-0" />
-            <span className="truncate">{t('uploadMediaBtn')}</span>
-          </Button>
-        </div>
+        {(permissions.canManageDocuments || permissions.canManageGallery) && (
+          <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
+            {permissions.canManageDocuments && (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setDocErrors({});
+                  setDocModal(true);
+                }}
+                className="w-full sm:w-auto"
+              >
+                <FileText className="w-4 h-4 shrink-0" />
+                <span className="truncate">{t('addDocumentBtn')}</span>
+              </Button>
+            )}
+            {permissions.canManageGallery && (
+              <Button
+                onClick={() => {
+                  setMediaErrors({});
+                  setMediaModal(true);
+                }}
+                className="w-full sm:w-auto"
+              >
+                <Plus className="w-4 h-4 shrink-0" />
+                <span className="truncate">{t('uploadMediaBtn')}</span>
+              </Button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Controls */}

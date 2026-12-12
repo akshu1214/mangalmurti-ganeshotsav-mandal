@@ -21,6 +21,7 @@ import type {
   VisitorLog,
   Volunteer,
 } from '../src/types/mandal.ts';
+import type { StoredOtpChallenge } from './otp.ts';
 import {
   fetchLatestDatabaseFromSupabase,
   flushSupabaseSync,
@@ -36,6 +37,7 @@ export interface StoredUser extends AuthUser {
 
 export interface MandalDatabase {
   users: StoredUser[];
+  otpChallenges?: StoredOtpChallenge[];
   settings: MandalSettings;
   festivalYears: FestivalYearConfig[];
   members: Member[];

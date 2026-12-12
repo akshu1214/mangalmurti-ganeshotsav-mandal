@@ -536,36 +536,30 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              if (!permissions.canRecordDonation) {
-                onRequireAuth();
-                return;
-              }
-              setNewYearStr(String((latestYear || 2026) + 1));
-              setYearError(null);
-              setAddYearOpen(true);
-            }}
-          >
-            <Plus className="w-4 h-4" />
-            {lang === 'mr' ? 'वर्ष जोडा' : 'Add Year'}
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              if (!permissions.canRecordDonation) {
-                onRequireAuth();
-                return;
-              }
-              setImportModalOpen(true);
-            }}
-          >
-            <Upload className="w-4 h-4" />
-            {lang === 'mr' ? 'ऐतिहासिक आयात' : 'Import File'}
-          </Button>
+          {permissions.canRecordDonation && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setNewYearStr(String((latestYear || 2026) + 1));
+                setYearError(null);
+                setAddYearOpen(true);
+              }}
+            >
+              <Plus className="w-4 h-4" />
+              {lang === 'mr' ? 'वर्ष जोडा' : 'Add Year'}
+            </Button>
+          )}
+          {permissions.canRecordDonation && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setImportModalOpen(true)}
+            >
+              <Upload className="w-4 h-4" />
+              {lang === 'mr' ? 'ऐतिहासिक आयात' : 'Import File'}
+            </Button>
+          )}
           <Button variant="outline" size="sm" onClick={handleExportExcel}>
             <FileSpreadsheet className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
             Excel
@@ -725,14 +719,16 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
               <CardContent className="p-4">
                 <div className="flex items-center justify-between text-xs text-stone-500">
                   <span>{lang === 'mr' ? 'प्रारंभिक शिल्लक' : 'Opening Balance'}</span>
-                  <button
-                    type="button"
-                    onClick={openOpeningEditor}
-                    className="p-1 rounded hover:bg-stone-100 dark:hover:bg-stone-800 text-stone-500 hover:text-saffron-600 cursor-pointer"
-                    title={lang === 'mr' ? 'प्रारंभिक शिल्लक संपादित करा' : 'Edit opening balance'}
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                  </button>
+                  {permissions.canApproveExpense && (
+                    <button
+                      type="button"
+                      onClick={openOpeningEditor}
+                      className="p-1 rounded hover:bg-stone-100 dark:hover:bg-stone-800 text-stone-500 hover:text-saffron-600 cursor-pointer"
+                      title={lang === 'mr' ? 'प्रारंभिक शिल्लक संपादित करा' : 'Edit opening balance'}
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
                 <div className="mt-1.5 text-xl font-bold font-mono text-stone-900 dark:text-stone-100 tabular-nums">
                   {formatINR(activeLedger.openingBalance)}

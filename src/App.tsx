@@ -215,6 +215,7 @@ export default function App() {
     }
     setAuthToken(null);
     setCurrentUser(null);
+    setSection((prev) => (prev === 'admin' ? 'dashboard' : prev));
     toast.success(t('signedOutToast'));
     await loadAll();
   };
@@ -330,7 +331,12 @@ export default function App() {
               </div>
             )}
             <div className="space-y-0.5">
-              {NAV_ITEMS.filter((item) => item.groupKey === groupKey).map((item) => {
+              {NAV_ITEMS.filter(
+                (item) =>
+                  item.groupKey === groupKey &&
+                  (item.id !== 'admin' ||
+                    Boolean(snapshot?.permissions.canManageSettings || snapshot?.permissions.canManageUsers)),
+              ).map((item) => {
                 const Icon = item.icon;
                 const active = section === item.id;
                 const label = t(item.labelKey);
@@ -426,18 +432,6 @@ export default function App() {
                   ? t('setupSuperAdmin')
                   : t('committeeSignIn'))}
             </Button>
-            {!(authStatus && !authStatus.hasAdmin && !authStatus.envAdminConfigured) && (
-              <Button
-                variant="outline"
-                size={collapsed ? 'icon' : 'sm'}
-                className={collapsed ? 'mx-auto' : 'w-full'}
-                onClick={() => handleRequireAuth('reset')}
-                title={t('resetPasswordOtp')}
-              >
-                <KeyRound className="w-3.5 h-3.5" />
-                {!collapsed && t('resetPasswordOtp')}
-              </Button>
-            )}
           </div>
         )}
       </div>
@@ -682,15 +676,6 @@ export default function App() {
                     : t('readOnlyDescLogin')}
                 </span>
                 <div className="flex items-center gap-3 whitespace-nowrap">
-                  {!(authStatus && !authStatus.hasAdmin && !authStatus.envAdminConfigured) && (
-                    <button
-                      type="button"
-                      onClick={() => handleRequireAuth('reset')}
-                      className="font-semibold text-stone-700 dark:text-stone-200 hover:text-saffron-700 dark:hover:text-amber-300 hover:underline cursor-pointer"
-                    >
-                      {t('resetPasswordOtp')}
-                    </button>
-                  )}
                   <button
                     type="button"
                     onClick={() => handleRequireAuth('login')}

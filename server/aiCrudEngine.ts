@@ -1244,10 +1244,125 @@ export function prepareDeleteActionPlan(
       data: { prepared: false, unsupportedModule: true, message: 'This section is not available on the website.' },
     };
   }
+  const isAllModulesDelete = args.module === 'all' || args.module === 'mixed';
   const mod: AiRecordModule = VALID_MODULES.includes(args.module as AiRecordModule)
     ? (args.module as AiRecordModule)
     : 'donation';
   const currentYear = Number(todayYmd.slice(0, 4)) || new Date().getFullYear();
+
+  if (isAllModulesDelete) {
+    const allTargetIds: string[] = [];
+    const allTargets: AiActionTargetPreview[] = [];
+    for (const d of db.donations) {
+      allTargetIds.push(d.id);
+      if (allTargets.length < 30) {
+        allTargets.push({
+          id: d.id,
+          module: 'donation',
+          label: `${d.donorName} · ${formatINRSimple(d.amount)}`,
+          sublabel: `Donation · ${d.receiptNo} · ${d.festivalYear}`,
+          festivalYear: d.festivalYear,
+          amount: d.amount,
+        });
+      }
+    }
+    for (const e of db.expenses) {
+      allTargetIds.push(e.id);
+      if (allTargets.length < 30) {
+        allTargets.push({
+          id: e.id,
+          module: 'expense',
+          label: `${e.title} · ${formatINRSimple(e.amount)}`,
+          sublabel: `Expense · ${e.date} · ${e.festivalYear}`,
+          festivalYear: e.festivalYear,
+          amount: e.amount,
+        });
+      }
+    }
+    for (const m of db.members) {
+      allTargetIds.push(m.id);
+      if (allTargets.length < 30) {
+        allTargets.push({
+          id: m.id,
+          module: 'member',
+          label: `${m.name} (${m.memberCode})`,
+          sublabel: `Member · ${m.role}`,
+        });
+      }
+    }
+    for (const g of db.gallery) {
+      allTargetIds.push(g.id);
+      if (allTargets.length < 30) {
+        allTargets.push({
+          id: g.id,
+          module: 'gallery',
+          label: g.title,
+          sublabel: `Gallery · ${g.mediaType} · ${g.year}`,
+          festivalYear: g.year,
+        });
+      }
+    }
+    for (const doc of db.documents) {
+      allTargetIds.push(doc.id);
+      if (allTargets.length < 30) {
+        allTargets.push({
+          id: doc.id,
+          module: 'document',
+          label: doc.title,
+          sublabel: `Document · ${doc.documentNo} · ${doc.year}`,
+          festivalYear: doc.year,
+        });
+      }
+    }
+
+    if (allTargetIds.length === 0) {
+      return {
+        label: 'Database is already empty',
+        data: {
+          prepared: false,
+          matchedCount: 0,
+          message: 'There are currently no donations, expenses, members, gallery items, or documents in the database.',
+        },
+      };
+    }
+
+    const hasPerm = isAuthenticated && Boolean(perms.canManageSettings);
+    const plan: AiActionPlan = {
+      id: nextId('plan'),
+      operation: 'bulk_delete',
+      module: 'mixed',
+      isDestructive: true,
+      isBulk: true,
+      title: `Permanently Delete All ${allTargetIds.length} Records`,
+      warningMessage: `⚠️ Permanently delete ALL ${allTargetIds.length} records (Donations, Expenses, Members, Gallery, Documents, and Historical Years)? User accounts & settings will be preserved. This action cannot be undone.`,
+      criteriaSummary: `ALL Mandal Records · ${allTargetIds.length} total`,
+      affectedCount: allTargetIds.length,
+      targets: allTargets,
+      targetIds: allTargetIds,
+      permissionRequired: 'canManageSettings',
+      hasPermission: hasPerm,
+      permissionReason: !isAuthenticated
+        ? 'Sign in as Super Admin to permanently erase all records.'
+        : !hasPerm
+          ? 'Only Super Admin can permanently delete all Mandal records.'
+          : undefined,
+      status: 'pending',
+    };
+    return {
+      label: `Prepared permanent deletion of all ${allTargetIds.length} records`,
+      plan,
+      data: {
+        prepared: true,
+        actionPlanId: plan.id,
+        awaitingUserConfirmation: true,
+        isDestructive: true,
+        isBulk: true,
+        affectedCount: allTargetIds.length,
+        hasPermission: hasPerm,
+        preview: allTargets.slice(0, 8),
+      },
+    };
+  }
 
   const recordIds = Array.isArray(args.recordIds)
     ? args.recordIds.map((x) => String(x).trim()).filter(Boolean)
@@ -2565,6 +2680,30 @@ export function executeAiActionPlan(
       skippedDuplicates: 0,
       skippedUnauthorized,
     };
+  }
+
+  // If a bulk delete emptied all donations & expenses, also clear empty historical years so no phantom opening balance remains
+  if (
+    plan.operation === 'bulk_delete' &&
+    db.donations.length === 0 &&
+    db.expenses.length === 0
+  ) {
+    db.festivalYears = [
+      {
+        year: currentYear,
+        openingBalance: 0,
+        useAutoCarryForward: true,
+        notes: `Ganeshotsav ${currentYear} financial year`,
+        createdAt: new Date().toISOString(),
+      },
+    ];
+    if (plan.module === 'mixed') {
+      db.events = [];
+      db.inventory = [];
+      db.tasks = [];
+      db.visitors = [];
+      db.volunteers = [];
+    }
   }
 
   const summary = `Permanently deleted ${deletedCount} ${moduleDisplayName(plan.module).toLowerCase()} record(s) from the database.`;

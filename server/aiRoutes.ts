@@ -525,6 +525,60 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
     },
   );
 
+  router.delete(
+    '/years/:year',
+    deps.requirePermission('canManageSettings'),
+    (req: AiAuthedRequest, res: Response) => {
+      const yearNum = Number.parseInt(String(req.params.year), 10);
+      if (!Number.isInteger(yearNum) || yearNum < 1980 || yearNum > 2100) {
+        res.status(400).json({ error: 'Invalid festival year.' });
+        return;
+      }
+
+      const db = loadDatabase();
+      const deletedDonations = db.donations.filter((d) => d.festivalYear === yearNum).length;
+      const deletedExpenses = db.expenses.filter((e) => e.festivalYear === yearNum).length;
+      const hadYearConfig = db.festivalYears.some((y) => y.year === yearNum);
+
+      if (!hadYearConfig && deletedDonations === 0 && deletedExpenses === 0) {
+        res.status(404).json({ error: `No records or ledger found for year ${yearNum}.` });
+        return;
+      }
+
+      db.donations = db.donations.filter((d) => d.festivalYear !== yearNum);
+      db.expenses = db.expenses.filter((e) => e.festivalYear !== yearNum);
+      db.festivalYears = db.festivalYears.filter((y) => y.year !== yearNum);
+
+      const currentYear = new Date().getFullYear();
+      if (db.festivalYears.length === 0 || (yearNum === currentYear && !db.festivalYears.some((y) => y.year === currentYear))) {
+        db.festivalYears.push({
+          year: currentYear,
+          openingBalance: 0,
+          useAutoCarryForward: true,
+          notes: `Ganeshotsav ${currentYear} financial year`,
+          createdAt: new Date().toISOString(),
+        });
+        db.festivalYears.sort((a, b) => a.year - b.year);
+      }
+
+      appendAuditLog(db, {
+        actorName: req.authUser!.name,
+        actorRole: req.authUser!.role,
+        action: 'DELETE',
+        module: 'Year-Wise Ledger',
+        summary: `Permanently deleted festival year ${yearNum} (${deletedDonations} donation(s) & ${deletedExpenses} expense(s) removed)`,
+      });
+      saveDatabase(db);
+
+      res.json({
+        ok: true,
+        year: yearNum,
+        deletedDonations,
+        deletedExpenses,
+      });
+    },
+  );
+
   router.post(
     '/yearly/import',
     deps.requirePermission('canRecordDonation'),

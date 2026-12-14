@@ -83,6 +83,18 @@ export interface AuthLoginResponse {
   permissions: RolePermissions;
 }
 
+export interface HealthStatusResponse {
+  ok: boolean;
+  supabaseConfigured: boolean;
+  supabaseHydrated?: boolean;
+  storageMode?: 'supabase' | 'ephemeral-tmp' | 'local-file';
+  storageWarning?: string | null;
+  geminiConfigured: boolean;
+  emailOtpConfigured: boolean;
+  smsOtpConfigured: boolean;
+  runtime: string;
+}
+
 export interface BappaChatMessage {
   role: 'user' | 'assistant';
   text: string;
@@ -145,10 +157,20 @@ export const api = {
     }),
   logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
 
+  getHealth: () => request<HealthStatusResponse>('/api/health'),
   getSnapshot: () => request<MandalSnapshot>('/api/snapshot'),
   updateSettings: (payload: unknown) =>
     request('/api/settings', { method: 'PUT', body: JSON.stringify(payload) }),
   downloadBackup: () => request<Record<string, unknown>>('/api/backup'),
+  purgeAllData: () =>
+    request<{
+      ok: boolean;
+      totalDeleted: number;
+      deletedCounts: Record<string, number>;
+    }>('/api/admin/purge-all-data', {
+      method: 'POST',
+      body: JSON.stringify({ confirm: 'DELETE_ALL_DATA' }),
+    }),
 
   // Members
   createMember: (payload: unknown) =>
@@ -259,6 +281,13 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),
+  deleteFestivalYear: (year: number) =>
+    request<{
+      ok: boolean;
+      year: number;
+      deletedDonations: number;
+      deletedExpenses: number;
+    }>(`/api/years/${year}`, { method: 'DELETE' }),
   importYearlyRecords: (payload: {
     fileName: string;
     dataUrl: string;

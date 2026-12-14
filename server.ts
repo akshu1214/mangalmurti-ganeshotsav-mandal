@@ -35,10 +35,13 @@ import {
   flushDatabaseStorage,
   generateNextMemberCode,
   generateNextReceiptNo,
+  getStorageDiagnostics,
   hasPendingDatabaseWrites,
   initDatabaseStorage,
+  invalidateDatabaseCache,
   loadDatabase,
   nextId,
+  purgeAllBusinessData,
   saveDatabase,
   stripPasswordHash,
   syncDatabaseBeforeRequest,
@@ -690,20 +693,59 @@ export async function createApp(options: CreateAppOptions = {}) {
     next();
   });
 
-  // On serverless platforms (e.g. Vercel), keep every instance synchronized with Supabase:
-  // 1. Refresh latest state before handling API routes
-  // 2. Flush any queued Supabase writes BEFORE closing the HTTP response
-  if (isServerless) {
-    app.use('/api', async (_req, res, next) => {
-      try {
-        await syncDatabaseBeforeRequest();
-      } catch (err) {
-        console.warn(
-          'Pre-request Supabase sync warning:',
-          err instanceof Error ? err.message : 'Unknown error',
-        );
+  // Whenever Supabase is configured (both Vercel serverless and standalone Node):
+  // 1. Sync latest state from Supabase BEFORE every API route (blocking mutations if Supabase is unreachable)
+  // 2. Flush queued Supabase writes BEFORE sending the HTTP response — if Supabase rejects the write,
+  //    invalidate local cache and return HTTP 503 instead of falsely reporting success.
+  if (isSupabaseConfigured()) {
+    app.use('/api', async (req, res, next) => {
+      if (req.path === '/health') {
+        next();
+        return;
       }
 
+      const method = req.method.toUpperCase();
+      const isMutation = method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS';
+
+      try {
+        await syncDatabaseBeforeRequest(isMutation);
+      } catch (err) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'Unable to reach Supabase database. Please verify connection and retry.';
+        res.status(503).json({ error: message });
+        return;
+      }
+
+      // Intercept res.json so queued DB mutations are flushed and verified BEFORE headers/status are sent
+      const origJson = res.json.bind(res);
+      res.json = ((body?: unknown) => {
+        if (!hasPendingDatabaseWrites()) {
+          return origJson(body);
+        }
+        void flushDatabaseStorage()
+          .then(() => {
+            if (!res.headersSent) {
+              origJson(body);
+            }
+          })
+          .catch((flushErr) => {
+            invalidateDatabaseCache();
+            const message =
+              flushErr instanceof Error
+                ? flushErr.message
+                : 'Database persistence failed. No changes were committed.';
+            console.error('Supabase write flush error:', message);
+            if (!res.headersSent) {
+              res.status(503);
+              origJson({ error: message });
+            }
+          });
+        return res;
+      }) as Response['json'];
+
+      // Also intercept res.end for streaming routes (SSE) that do not call res.json
       const origEnd = res.end.bind(res);
       let endCalled = false;
       res.end = ((...args: Parameters<Response['end']>) => {
@@ -712,9 +754,17 @@ export async function createApp(options: CreateAppOptions = {}) {
         if (!hasPendingDatabaseWrites()) {
           return origEnd(...args);
         }
-        void flushDatabaseStorage().finally(() => {
-          origEnd(...args);
-        });
+        void flushDatabaseStorage()
+          .catch((flushErr) => {
+            invalidateDatabaseCache();
+            console.error(
+              'Supabase stream flush error:',
+              flushErr instanceof Error ? flushErr.message : 'Unknown error',
+            );
+          })
+          .finally(() => {
+            origEnd(...args);
+          });
         return res;
       }) as Response['end'];
 
@@ -724,9 +774,18 @@ export async function createApp(options: CreateAppOptions = {}) {
 
   // --- Health & Deployment Check ---
   app.get('/api/health', (_req, res) => {
+    const storage = getStorageDiagnostics();
     res.json({
       ok: true,
-      supabaseConfigured: isSupabaseConfigured(),
+      supabaseConfigured: storage.supabaseConfigured,
+      supabaseHydrated: storage.supabaseHydrated,
+      storageMode: storage.storageMode,
+      storageWarning:
+        storage.storageMode === 'ephemeral-tmp'
+          ? 'Vercel is running without SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY. Temporary /tmp storage resets after inactivity.'
+          : storage.supabaseConfigured && !storage.supabaseHydrated
+            ? 'Supabase is configured but currently unreachable. Verify SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, and public.mandal_state table.'
+            : null,
       geminiConfigured: isGeminiConfigured(),
       emailOtpConfigured: isEmailOtpConfigured(),
       smsOtpConfigured: isSmsOtpConfigured(),
@@ -1271,6 +1330,46 @@ export async function createApp(options: CreateAppOptions = {}) {
       exportedAt: new Date().toISOString(),
       exportedBy: req.authUser!.name,
       data: exportable,
+    });
+  });
+
+  // --- Permanent Bulk Data Deletion (Super Admin only; preserves users, auth, settings & schema) ---
+  app.post('/api/admin/purge-all-data', requirePermission('canManageSettings'), (req: AuthedRequest, res) => {
+    const confirm = typeof req.body?.confirm === 'string' ? req.body.confirm.trim() : '';
+    if (confirm !== 'DELETE_ALL_DATA') {
+      res.status(400).json({
+        error: 'Confirmation required. Send { "confirm": "DELETE_ALL_DATA" } to permanently erase all records.',
+      });
+      return;
+    }
+
+    const db = loadDatabase();
+    const deletedCounts = purgeAllBusinessData(db);
+    const totalDeleted =
+      deletedCounts.donations +
+      deletedCounts.expenses +
+      deletedCounts.members +
+      deletedCounts.gallery +
+      deletedCounts.documents +
+      deletedCounts.events +
+      deletedCounts.inventory +
+      deletedCounts.tasks +
+      deletedCounts.visitors +
+      deletedCounts.volunteers;
+
+    appendAuditLog(db, {
+      actorName: req.authUser!.name,
+      actorRole: req.authUser!.role,
+      action: 'DELETE',
+      module: 'Database',
+      summary: `Permanently purged all business records (${totalDeleted} records cleared across Donations, Expenses, Members, Gallery, Documents, and Historical Years; auth & settings preserved)`,
+    });
+    saveDatabase(db);
+
+    res.json({
+      ok: true,
+      totalDeleted,
+      deletedCounts,
     });
   });
 
@@ -2391,6 +2490,18 @@ export async function createApp(options: CreateAppOptions = {}) {
   // Catch-all for unknown /api routes
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'API endpoint not found.' });
+  });
+
+  // Centralized JSON error handler for /api so DB/sync errors never leak HTML stack traces
+  app.use('/api', (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    const message =
+      err instanceof Error && err.message
+        ? err.message
+        : 'An unexpected server error occurred.';
+    const status = message.toLowerCase().includes('supabase') ? 503 : 500;
+    if (!res.headersSent) {
+      res.status(status).json({ error: message });
+    }
   });
 
   // --- Frontend Serving (Vite dev middleware or built dist/ when running standalone Node) ---

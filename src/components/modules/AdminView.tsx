@@ -1,7 +1,7 @@
-import { Check, DatabaseBackup, Lock, Shield, UserCog } from 'lucide-react';
+import { AlertTriangle, Check, DatabaseBackup, Lock, Shield, Trash2, UserCog } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { api } from '../../lib/api';
+import { api, type HealthStatusResponse } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 import { formatDateTime } from '../../lib/utils';
 import {
@@ -19,6 +19,7 @@ import {
   CardTitle,
   Input,
   Label,
+  Modal,
   SegmentedTabs,
 } from '../ui/primitives';
 
@@ -49,10 +50,65 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
   const [settingsErrors, setSettingsErrors] = useState<Record<string, string>>({});
   const [savingSettings, setSavingSettings] = useState(false);
 
+  const [health, setHealth] = useState<HealthStatusResponse | null>(null);
+  const [purgeModalOpen, setPurgeModalOpen] = useState(false);
+  const [purgeConfirmText, setPurgeConfirmText] = useState('');
+  const [purging, setPurging] = useState(false);
+
   useEffect(() => {
     setSettingsForm(settings);
     setBudgetStr(String(settings.annualBudget));
   }, [settings]);
+
+  useEffect(() => {
+    if (!permissions.canManageSettings) return;
+    let active = true;
+    api
+      .getHealth()
+      .then((res) => {
+        if (active) setHealth(res);
+      })
+      .catch(() => {
+        // Ignore transient health check error
+      });
+    return () => {
+      active = false;
+    };
+  }, [permissions.canManageSettings]);
+
+  const totalBusinessRecords =
+    snapshot.donations.length +
+    snapshot.expenses.length +
+    snapshot.members.length +
+    snapshot.gallery.length +
+    snapshot.documents.length;
+
+  const handlePurgeAllData = async () => {
+    if (!permissions.canManageSettings) {
+      onRequireAuth();
+      return;
+    }
+    if (purgeConfirmText.trim().toUpperCase() !== 'DELETE ALL') {
+      toast.error('Please type DELETE ALL to confirm permanent deletion.');
+      return;
+    }
+    setPurging(true);
+    try {
+      const res = await api.purgeAllData();
+      toast.success(
+        lang === 'mr'
+          ? `सर्व ${res.totalDeleted} नोंदी कायमस्वरूपी हटवल्या गेल्या.`
+          : `Permanently deleted ${res.totalDeleted} record(s) from the database.`,
+      );
+      setPurgeModalOpen(false);
+      setPurgeConfirmText('');
+      await onRefresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Permanent deletion failed');
+    } finally {
+      setPurging(false);
+    }
+  };
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -159,178 +215,237 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
       />
 
       {tab === 'settings' && (
-        <Card>
-          <CardHeader>
-            <div>
-              <CardTitle>{t('mandalProfileTitle')}</CardTitle>
-              <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
-                {lang === 'mr'
-                  ? 'देणगी पावत्या, उलटगणती आणि आर्थिक अहवालांमध्ये वापरली जाणारी माहिती'
-                  : 'Used across donation receipts, countdown widget, and financial reports'}
-              </p>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handleSaveSettings} noValidate className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <Label htmlFor="s-name">Mandal Name</Label>
-                  <Input
-                    id="s-name"
-                    value={settingsForm.mandalName}
-                    onChange={(e) => {
-                      setSettingsForm({ ...settingsForm, mandalName: e.target.value });
-                      if (settingsErrors.mandalName) setSettingsErrors((p) => ({ ...p, mandalName: '' }));
-                    }}
-                    disabled={!permissions.canManageSettings}
-                  />
-                  {settingsErrors.mandalName && (
-                    <p className="text-xs text-red-600 dark:text-red-400 mt-1">
-                      {settingsErrors.mandalName}
-                    </p>
-                  )}
-                </div>
-                <div>
-                  <Label htmlFor="s-reg">Trust Registration Number</Label>
-                  <Input
-                    id="s-reg"
-                    value={settingsForm.registrationNumber}
-                    onChange={(e) =>
-                      setSettingsForm({ ...settingsForm, registrationNumber: e.target.value })
-                    }
-                    disabled={!permissions.canManageSettings}
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <Label htmlFor="s-tag">Tagline</Label>
-                  <Input
-                    id="s-tag"
-                    value={settingsForm.tagline}
-                    onChange={(e) => setSettingsForm({ ...settingsForm, tagline: e.target.value })}
-                    disabled={!permissions.canManageSettings}
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <Label htmlFor="s-addr">Mandal Office / Mandap Address</Label>
-                  <Input
-                    id="s-addr"
-                    value={settingsForm.address}
-                    onChange={(e) => setSettingsForm({ ...settingsForm, address: e.target.value })}
-                    disabled={!permissions.canManageSettings}
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="s-fest">Upcoming Festival Title</Label>
-                  <Input
-                    id="s-fest"
-                    value={settingsForm.festivalName}
-                    onChange={(e) =>
-                      setSettingsForm({ ...settingsForm, festivalName: e.target.value })
-                    }
-                    disabled={!permissions.canManageSettings}
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="s-budget">Annual Festival Budget (₹, numbers only)</Label>
-                  <Input
-                    id="s-budget"
-                    type="text"
-                    inputMode="numeric"
-                    value={budgetStr}
-                    onChange={(e) => {
-                      const clean = sanitizeNumberInput(e.target.value, 10);
-                      setBudgetStr(clean);
-                      setSettingsForm({
-                        ...settingsForm,
-                        annualBudget: Number(clean) || 0,
-                      });
-                      if (settingsErrors.annualBudget) {
-                        setSettingsErrors((p) => ({ ...p, annualBudget: '' }));
-                      }
-                    }}
-                    disabled={!permissions.canManageSettings}
-                  />
-                  {settingsErrors.annualBudget && (
-                    <p className="text-xs text-red-600 dark:text-red-400 mt-1">
-                      {settingsErrors.annualBudget}
-                    </p>
-                  )}
-                </div>
-                <div>
-                  <Label htmlFor="s-start">Festival Start Date (Countdown Target)</Label>
-                  <Input
-                    id="s-start"
-                    type="date"
-                    value={settingsForm.festivalStartDate}
-                    onChange={(e) =>
-                      setSettingsForm({ ...settingsForm, festivalStartDate: e.target.value })
-                    }
-                    disabled={!permissions.canManageSettings}
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="s-end">Visarjan End Date</Label>
-                  <Input
-                    id="s-end"
-                    type="date"
-                    value={settingsForm.festivalEndDate}
-                    onChange={(e) =>
-                      setSettingsForm({ ...settingsForm, festivalEndDate: e.target.value })
-                    }
-                    disabled={!permissions.canManageSettings}
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="s-phone">Contact Phone (digits only)</Label>
-                  <Input
-                    id="s-phone"
-                    type="tel"
-                    inputMode="tel"
-                    value={settingsForm.contactPhone}
-                    onChange={(e) => {
-                      setSettingsForm({
-                        ...settingsForm,
-                        contactPhone: sanitizePhoneInput(e.target.value),
-                      });
-                      if (settingsErrors.contactPhone) {
-                        setSettingsErrors((p) => ({ ...p, contactPhone: '' }));
-                      }
-                    }}
-                    disabled={!permissions.canManageSettings}
-                  />
-                  {settingsErrors.contactPhone && (
-                    <p className="text-xs text-red-600 dark:text-red-400 mt-1">
-                      {settingsErrors.contactPhone}
-                    </p>
-                  )}
-                </div>
-                <div>
-                  <Label htmlFor="s-upi">Official Mandal UPI ID</Label>
-                  <Input
-                    id="s-upi"
-                    value={settingsForm.upiId}
-                    onChange={(e) => setSettingsForm({ ...settingsForm, upiId: e.target.value })}
-                    disabled={!permissions.canManageSettings}
-                  />
-                </div>
+        <div className="space-y-5">
+          {permissions.canManageSettings && health?.storageWarning && (
+            <div className="flex items-start gap-3 p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300/80 dark:border-amber-800/70 text-xs text-amber-950 dark:text-amber-200">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+              <div className="space-y-1">
+                <p className="font-semibold">Database Persistence Notice</p>
+                <p className="leading-relaxed">{health.storageWarning}</p>
               </div>
+            </div>
+          )}
 
-              {permissions.canManageSettings ? (
-                <div className="flex justify-end pt-2">
-                  <Button type="submit" disabled={savingSettings} className="w-full sm:w-auto">
-                    {savingSettings ? t('saving') : t('saveSettingsBtn')}
-                  </Button>
-                </div>
-              ) : (
-                <p className="text-xs text-stone-500">
+          <Card>
+            <CardHeader>
+              <div>
+                <CardTitle>{t('mandalProfileTitle')}</CardTitle>
+                <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
                   {lang === 'mr'
-                    ? 'मंडळ सेटिंग्ज बदलण्यासाठी मुख्य प्रशासक म्हणून साइन इन करा.'
-                    : 'Sign in as Super Admin to edit Mandal configuration.'}
+                    ? 'देणगी पावत्या, उलटगणती आणि आर्थिक अहवालांमध्ये वापरली जाणारी माहिती'
+                    : 'Used across donation receipts, countdown widget, and financial reports'}
                 </p>
-              )}
-            </form>
-          </CardContent>
-        </Card>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handleSaveSettings} noValidate className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <Label htmlFor="s-name">Mandal Name</Label>
+                    <Input
+                      id="s-name"
+                      value={settingsForm.mandalName}
+                      onChange={(e) => {
+                        setSettingsForm({ ...settingsForm, mandalName: e.target.value });
+                        if (settingsErrors.mandalName) setSettingsErrors((p) => ({ ...p, mandalName: '' }));
+                      }}
+                      disabled={!permissions.canManageSettings}
+                    />
+                    {settingsErrors.mandalName && (
+                      <p className="text-xs text-red-600 dark:text-red-400 mt-1">
+                        {settingsErrors.mandalName}
+                      </p>
+                    )}
+                  </div>
+                  <div>
+                    <Label htmlFor="s-reg">Trust Registration Number</Label>
+                    <Input
+                      id="s-reg"
+                      value={settingsForm.registrationNumber}
+                      onChange={(e) =>
+                        setSettingsForm({ ...settingsForm, registrationNumber: e.target.value })
+                      }
+                      disabled={!permissions.canManageSettings}
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <Label htmlFor="s-tag">Tagline</Label>
+                    <Input
+                      id="s-tag"
+                      value={settingsForm.tagline}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, tagline: e.target.value })}
+                      disabled={!permissions.canManageSettings}
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <Label htmlFor="s-addr">Mandal Office / Mandap Address</Label>
+                    <Input
+                      id="s-addr"
+                      value={settingsForm.address}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, address: e.target.value })}
+                      disabled={!permissions.canManageSettings}
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="s-fest">Upcoming Festival Title</Label>
+                    <Input
+                      id="s-fest"
+                      value={settingsForm.festivalName}
+                      onChange={(e) =>
+                        setSettingsForm({ ...settingsForm, festivalName: e.target.value })
+                      }
+                      disabled={!permissions.canManageSettings}
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="s-budget">Annual Festival Budget (₹, numbers only)</Label>
+                    <Input
+                      id="s-budget"
+                      type="text"
+                      inputMode="numeric"
+                      value={budgetStr}
+                      onChange={(e) => {
+                        const clean = sanitizeNumberInput(e.target.value, 10);
+                        setBudgetStr(clean);
+                        setSettingsForm({
+                          ...settingsForm,
+                          annualBudget: Number(clean) || 0,
+                        });
+                        if (settingsErrors.annualBudget) {
+                          setSettingsErrors((p) => ({ ...p, annualBudget: '' }));
+                        }
+                      }}
+                      disabled={!permissions.canManageSettings}
+                    />
+                    {settingsErrors.annualBudget && (
+                      <p className="text-xs text-red-600 dark:text-red-400 mt-1">
+                        {settingsErrors.annualBudget}
+                      </p>
+                    )}
+                  </div>
+                  <div>
+                    <Label htmlFor="s-start">Festival Start Date (Countdown Target)</Label>
+                    <Input
+                      id="s-start"
+                      type="date"
+                      value={settingsForm.festivalStartDate}
+                      onChange={(e) =>
+                        setSettingsForm({ ...settingsForm, festivalStartDate: e.target.value })
+                      }
+                      disabled={!permissions.canManageSettings}
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="s-end">Visarjan End Date</Label>
+                    <Input
+                      id="s-end"
+                      type="date"
+                      value={settingsForm.festivalEndDate}
+                      onChange={(e) =>
+                        setSettingsForm({ ...settingsForm, festivalEndDate: e.target.value })
+                      }
+                      disabled={!permissions.canManageSettings}
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="s-phone">Contact Phone (digits only)</Label>
+                    <Input
+                      id="s-phone"
+                      type="tel"
+                      inputMode="tel"
+                      value={settingsForm.contactPhone}
+                      onChange={(e) => {
+                        setSettingsForm({
+                          ...settingsForm,
+                          contactPhone: sanitizePhoneInput(e.target.value),
+                        });
+                        if (settingsErrors.contactPhone) {
+                          setSettingsErrors((p) => ({ ...p, contactPhone: '' }));
+                        }
+                      }}
+                      disabled={!permissions.canManageSettings}
+                    />
+                    {settingsErrors.contactPhone && (
+                      <p className="text-xs text-red-600 dark:text-red-400 mt-1">
+                        {settingsErrors.contactPhone}
+                      </p>
+                    )}
+                  </div>
+                  <div>
+                    <Label htmlFor="s-upi">Official Mandal UPI ID</Label>
+                    <Input
+                      id="s-upi"
+                      value={settingsForm.upiId}
+                      onChange={(e) => setSettingsForm({ ...settingsForm, upiId: e.target.value })}
+                      disabled={!permissions.canManageSettings}
+                    />
+                  </div>
+                </div>
+
+                {permissions.canManageSettings ? (
+                  <div className="flex justify-end pt-2">
+                    <Button type="submit" disabled={savingSettings} className="w-full sm:w-auto">
+                      {savingSettings ? t('saving') : t('saveSettingsBtn')}
+                    </Button>
+                  </div>
+                ) : (
+                  <p className="text-xs text-stone-500">
+                    {lang === 'mr'
+                      ? 'मंडळ सेटिंग्ज बदलण्यासाठी मुख्य प्रशासक म्हणून साइन इन करा.'
+                      : 'Sign in as Super Admin to edit Mandal configuration.'}
+                  </p>
+                )}
+              </form>
+            </CardContent>
+          </Card>
+
+          {permissions.canManageSettings && (
+            <Card className="border-red-200/80 dark:border-red-900/50">
+              <CardHeader>
+                <div>
+                  <CardTitle className="text-red-700 dark:text-red-400">
+                    {lang === 'mr' ? 'कायमस्वरूपी डेटा व्यवस्थापन' : 'Permanent Data Management'}
+                  </CardTitle>
+                  <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+                    {lang === 'mr'
+                      ? 'सर्व देणग्या, खर्च, सदस्य, गॅलरी, कागदपत्रे आणि ऐतिहासिक वर्षे कायमस्वरूपी हटवा. प्रशासक खाते आणि मंडळ सेटिंग्ज सुरक्षित राहतील.'
+                      : 'Permanently erase all Donations, Expenses, Members, Gallery items, Documents, and Historical Years from the database. Admin login, settings, and tables stay intact.'}
+                  </p>
+                </div>
+              </CardHeader>
+              <CardContent className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="text-xs text-stone-600 dark:text-stone-400 space-y-1">
+                  <p>
+                    {lang === 'mr' ? 'सध्याच्या नोंदी:' : 'Current records in database:'}{' '}
+                    <span className="font-mono font-semibold text-stone-900 dark:text-stone-100">
+                      {snapshot.donations.length} donations · {snapshot.expenses.length} expenses ·{' '}
+                      {snapshot.members.length} members · {snapshot.gallery.length} gallery ·{' '}
+                      {snapshot.documents.length} documents
+                    </span>
+                  </p>
+                  <p>
+                    {lang === 'mr'
+                      ? 'एकदा हटवलेला डेटा कधीही आपोआप परत येणार नाही.'
+                      : 'Deleted data is permanently removed at the database level and will never auto-restore.'}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  onClick={() => {
+                    setPurgeConfirmText('');
+                    setPurgeModalOpen(true);
+                  }}
+                  disabled={totalBusinessRecords === 0 && snapshot.festivalYears.length <= 1}
+                  className="w-full sm:w-auto shrink-0"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  {lang === 'mr' ? 'सर्व डेटा कायमस्वरूपी हटवा' : 'Delete All Records'}
+                </Button>
+              </CardContent>
+            </Card>
+          )}
+        </div>
       )}
 
       {tab === 'access' && (
@@ -480,6 +595,59 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
           )}
         </Card>
       )}
+      <Modal
+        open={purgeModalOpen}
+        onClose={() => {
+          if (!purging) setPurgeModalOpen(false);
+        }}
+        title={lang === 'mr' ? 'सर्व डेटा कायमस्वरूपी हटवायचा का?' : 'Permanently Delete All Records?'}
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-stone-600 dark:text-stone-400 leading-relaxed">
+            {lang === 'mr'
+              ? 'ही क्रिया पूर्ववत करता येत नाही. प्रशासक लॉगिन, सेटिंग्ज आणि डेटाबेस रचना सुरक्षित राहील.'
+              : 'This permanently erases all business records from the database and cannot be undone. Admin login, Mandal settings, and tables are preserved.'}
+          </p>
+          <div className="rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 p-3 text-xs text-red-800 dark:text-red-300 space-y-1">
+            <p className="font-semibold">Records to be permanently erased:</p>
+            <p className="font-mono">
+              {snapshot.donations.length} Donations · {snapshot.expenses.length} Expenses ·{' '}
+              {snapshot.members.length} Members · {snapshot.gallery.length} Gallery ·{' '}
+              {snapshot.documents.length} Documents · Historical Year Ledgers
+            </p>
+          </div>
+          <div>
+            <Label htmlFor="purge-confirm-input">
+              Type <span className="font-mono font-bold text-red-600">DELETE ALL</span> to confirm
+            </Label>
+            <Input
+              id="purge-confirm-input"
+              value={purgeConfirmText}
+              onChange={(e) => setPurgeConfirmText(e.target.value)}
+              placeholder="DELETE ALL"
+              autoComplete="off"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-1">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setPurgeModalOpen(false)}
+              disabled={purging}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={handlePurgeAllData}
+              disabled={purging || purgeConfirmText.trim().toUpperCase() !== 'DELETE ALL'}
+            >
+              {purging ? 'Deleting...' : 'Permanently Delete All'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

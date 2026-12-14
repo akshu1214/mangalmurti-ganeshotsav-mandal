@@ -567,8 +567,8 @@ const BAPPA_TOOL_DECLARATIONS: FunctionDeclaration[] = [
       properties: {
         module: {
           type: Type.STRING,
-          enum: ['donation', 'expense', 'member', 'gallery', 'document'],
-          description: 'Target database module.',
+          enum: ['donation', 'expense', 'member', 'gallery', 'document', 'all'],
+          description: 'Target database module (use "all" when the user asks to delete ALL data across all modules).',
         },
         recordIds: {
           type: Type.ARRAY,

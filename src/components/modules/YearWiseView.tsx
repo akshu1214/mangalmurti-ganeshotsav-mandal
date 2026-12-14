@@ -16,6 +16,7 @@ import {
   Loader2,
   Plus,
   Search,
+  Trash2,
   TrendingUp,
   Upload,
   Users,
@@ -264,6 +265,34 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
   const [editAutoCarry, setEditAutoCarry] = useState(true);
   const [editOpeningVal, setEditOpeningVal] = useState('');
   const [editYearNotes, setEditYearNotes] = useState('');
+
+  // Permanent Delete Year Modal
+  const [deletingYear, setDeletingYear] = useState<number | null>(null);
+  const [deletingYearBusy, setDeletingYearBusy] = useState(false);
+
+  const handleDeleteYear = async () => {
+    if (deletingYear === null) return;
+    if (!permissions.canManageSettings) {
+      onRequireAuth();
+      return;
+    }
+    setDeletingYearBusy(true);
+    try {
+      const res = await api.deleteFestivalYear(deletingYear);
+      toast.success(
+        lang === 'mr'
+          ? `वर्ष ${res.year} कायमस्वरूपी हटवले (${res.deletedDonations} देणग्या, ${res.deletedExpenses} खर्च).`
+          : `Permanently deleted ${res.year} ledger (${res.deletedDonations} donations, ${res.deletedExpenses} expenses removed).`,
+      );
+      setDeletingYear(null);
+      setSelectedYear(currentYear);
+      await onRefresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to delete festival year');
+    } finally {
+      setDeletingYearBusy(false);
+    }
+  };
 
   // Historical Import Modal (Excel, CSV, Word, PDF)
   const [importModalOpen, setImportModalOpen] = useState(false);
@@ -558,6 +587,17 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
             >
               <Upload className="w-4 h-4" />
               {lang === 'mr' ? 'ऐतिहासिक आयात' : 'Import File'}
+            </Button>
+          )}
+          {permissions.canManageSettings && activeLedger && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="text-red-600 dark:text-red-400 border-red-200 dark:border-red-900/50 hover:bg-red-50 dark:hover:bg-red-950/30"
+              onClick={() => setDeletingYear(activeLedger.year)}
+            >
+              <Trash2 className="w-4 h-4" />
+              {lang === 'mr' ? `${activeLedger.year} हटवा` : `Delete ${activeLedger.year}`}
             </Button>
           )}
           <Button variant="outline" size="sm" onClick={handleExportExcel}>
@@ -1509,6 +1549,54 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
             >
               {importCommitting && <Loader2 className="w-4 h-4 animate-spin" />}
               {lang === 'mr' ? 'वैध नोंदी आयात करा' : 'Import Valid Records'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Permanent Delete Year Modal */}
+      <Modal
+        open={deletingYear !== null}
+        onClose={() => {
+          if (!deletingYearBusy) setDeletingYear(null);
+        }}
+        title={
+          lang === 'mr'
+            ? `वर्ष ${deletingYear ?? ''} कायमस्वरूपी हटवायचे का?`
+            : `Permanently Delete Year ${deletingYear ?? ''}?`
+        }
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-stone-600 dark:text-stone-400 leading-relaxed">
+            {lang === 'mr'
+              ? 'या वर्षातील सर्व देणग्या, खर्च आणि हिशोब नोंदी डेटाबेसमधून कायमस्वरूपी हटवल्या जातील.'
+              : 'All donations, expenses, and opening balance settings for this year will be permanently deleted from the database.'}
+          </p>
+          <div className="rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 p-3 text-xs text-red-800 dark:text-red-300">
+            This action cannot be undone. Deleted historical records will never be restored automatically.
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDeletingYear(null)}
+              disabled={deletingYearBusy}
+            >
+              {lang === 'mr' ? 'रद्द करा' : 'Cancel'}
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={handleDeleteYear}
+              disabled={deletingYearBusy}
+            >
+              {deletingYearBusy
+                ? lang === 'mr'
+                  ? 'हटवत आहे...'
+                  : 'Deleting...'
+                : lang === 'mr'
+                  ? 'कायमस्वरूपी हटवा'
+                  : 'Permanently Delete'}
             </Button>
           </div>
         </div>

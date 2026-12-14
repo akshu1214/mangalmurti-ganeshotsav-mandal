@@ -274,22 +274,22 @@ export function MembersView({
   return (
     <div className="space-y-5 sm:space-y-6">
       {/* Minimal Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4">
         <div className="min-w-0">
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#5A1818] dark:text-stone-50">
+          <h1 className="text-[26px] sm:text-3xl font-bold tracking-tight leading-tight text-[#5A1818] dark:text-stone-50">
             Members
           </h1>
-          <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400 mt-0.5">
-            मंडळ सदस्य · {members.length}
+          <p className="text-base sm:text-sm text-stone-600 dark:text-stone-400 mt-1">
+            मंडळ सदस्य · <span className="font-mono font-semibold text-stone-900 dark:text-stone-100">{members.length}</span>
           </p>
         </div>
 
         {permissions.canManageMembers && (
           <Button
             onClick={openAdd}
-            className="w-full sm:w-auto rounded-xl px-5 h-11 bg-saffron-600 hover:bg-saffron-700 text-white shadow-sm"
+            className="w-full sm:w-auto rounded-xl px-5 bg-saffron-600 hover:bg-saffron-700 text-white shadow-sm"
           >
-            <Plus className="w-4 h-4 shrink-0" />
+            <Plus className="w-5 h-5 sm:w-4 sm:h-4 shrink-0" />
             <span>Add member · सदस्य जोडा</span>
           </Button>
         )}
@@ -355,14 +355,14 @@ export function MembersView({
             return (
               <div
                 key={m.id}
-                className="group rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#1B1714] px-4 py-3.5 sm:px-5 sm:py-4 shadow-2xs sm:hover:shadow-md hover:border-saffron-300/80 dark:hover:border-amber-700/60 transition-colors flex items-center justify-between gap-3 min-w-0"
+                className="group rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#1B1714] px-4 py-4 sm:px-5 sm:py-4 shadow-2xs sm:hover:shadow-md hover:border-saffron-300/80 dark:hover:border-amber-700/60 transition-colors flex items-center justify-between gap-3 min-w-0"
               >
                 <div className="min-w-0 flex-1">
-                  <p className="text-[15px] font-semibold text-stone-900 dark:text-stone-50 truncate">
+                  <p className="text-[19px] sm:text-[15px] font-semibold leading-snug text-stone-900 dark:text-stone-50 truncate">
                     {m.name}
                   </p>
                   {subParts.length > 0 && (
-                    <p className="text-xs text-stone-500 dark:text-stone-400 truncate mt-0.5">
+                    <p className="text-[15px] sm:text-xs text-stone-600 dark:text-stone-400 truncate mt-1 leading-snug">
                       {subParts.join(' · ')}
                     </p>
                   )}
@@ -375,18 +375,18 @@ export function MembersView({
                       onClick={() => openEdit(m)}
                       aria-label={`Edit ${m.name}`}
                       title="Edit · संपादित करा"
-                      className="h-11 w-11 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 active:scale-95 transition-all cursor-pointer"
+                      className="h-12 w-12 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 active:scale-95 transition-all cursor-pointer"
                     >
-                      <Pencil className="w-4 h-4" />
+                      <Pencil className="w-5 h-5 sm:w-4 sm:h-4" />
                     </button>
                     <button
                       type="button"
                       onClick={() => requestDelete(m)}
                       aria-label={`Delete ${m.name}`}
                       title="Delete · हटवा"
-                      className="h-11 w-11 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 active:scale-95 transition-all cursor-pointer"
+                      className="h-12 w-12 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 active:scale-95 transition-all cursor-pointer"
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <Trash2 className="w-5 h-5 sm:w-4 sm:h-4" />
                     </button>
                   </div>
                 )}
@@ -450,7 +450,7 @@ export function MembersView({
               className={`rounded-xl ${fieldRing(form.name, form.name ? liveValidation.nameErr : errors.name || null)}`}
             />
             {(errors.name || (form.name && liveValidation.nameErr)) && (
-              <p className="text-xs text-red-600 dark:text-red-400 mt-1">
+              <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5">
                 {errors.name || liveValidation.nameErr}
               </p>
             )}
@@ -471,7 +471,7 @@ export function MembersView({
               className={`rounded-xl font-mono ${fieldRing(form.phone, form.phone ? liveValidation.phoneErr : errors.phone || null)}`}
             />
             {(errors.phone || (form.phone && liveValidation.phoneErr)) && (
-              <p className="text-xs text-red-600 dark:text-red-400 mt-1">
+              <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5">
                 {errors.phone || liveValidation.phoneErr}
               </p>
             )}
@@ -490,7 +490,7 @@ export function MembersView({
               className={`rounded-xl ${fieldRing(form.role, form.role ? liveValidation.roleErr : errors.role || null)}`}
             />
             {(errors.role || (form.role && liveValidation.roleErr)) && (
-              <p className="text-xs text-red-600 dark:text-red-400 mt-1">
+              <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5">
                 {errors.role || liveValidation.roleErr}
               </p>
             )}

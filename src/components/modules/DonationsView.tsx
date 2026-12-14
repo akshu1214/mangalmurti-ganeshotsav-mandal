@@ -309,25 +309,33 @@ export function DonationsView({
   return (
     <div className="space-y-5 sm:space-y-6">
       {/* Minimal Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4">
         <div className="min-w-0">
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#5A1818] dark:text-stone-50">
+          <h1 className="text-[26px] sm:text-3xl font-bold tracking-tight leading-tight text-[#5A1818] dark:text-stone-50">
             Donations
           </h1>
-          <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400 mt-0.5 tabular-nums">
-            देणगी नोंदी · {filtered.length} ·{' '}
-            <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">
-              {formatINR(totalCollected)}
-            </span>
-            {pendingStats.count > 0 && (
-              <>
+          <div className="mt-1 space-y-1 sm:space-y-0">
+            <p className="text-base sm:text-sm text-stone-600 dark:text-stone-400 tabular-nums leading-relaxed">
+              देणगी नोंदी · {filtered.length}
+              <span className="hidden sm:inline">
                 {' '}·{' '}
-                <span className="font-mono font-semibold text-amber-700 dark:text-amber-400">
-                  {pendingStats.count} Pending ({formatINR(pendingStats.amount)})
+                <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">
+                  {formatINR(totalCollected)}
                 </span>
-              </>
-            )}
-          </p>
+              </span>
+              {pendingStats.count > 0 && (
+                <span className="block sm:inline text-[15px] sm:text-sm mt-0.5 sm:mt-0">
+                  <span className="hidden sm:inline"> · </span>
+                  <span className="font-mono font-semibold text-amber-700 dark:text-amber-400">
+                    {pendingStats.count} Pending ({formatINR(pendingStats.amount)})
+                  </span>
+                </span>
+              )}
+            </p>
+            <div className="sm:hidden font-mono tabular-nums text-[28px] font-bold leading-tight text-emerald-700 dark:text-emerald-400">
+              {formatINR(totalCollected)}
+            </div>
+          </div>
         </div>
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
@@ -335,17 +343,17 @@ export function DonationsView({
             type="button"
             variant="outline"
             onClick={() => setExportModalOpen(true)}
-            className="w-full sm:w-auto rounded-xl px-4 h-11"
+            className="w-full sm:w-auto rounded-xl px-4"
           >
-            <Download className="w-4 h-4 shrink-0" />
+            <Download className="w-5 h-5 sm:w-4 sm:h-4 shrink-0" />
             <span>Export Donations</span>
           </Button>
           {permissions.canRecordDonation && (
             <Button
               onClick={openAdd}
-              className="w-full sm:w-auto rounded-xl px-5 h-11 bg-saffron-600 hover:bg-saffron-700 text-white shadow-sm"
+              className="w-full sm:w-auto rounded-xl px-5 bg-saffron-600 hover:bg-saffron-700 text-white shadow-sm"
             >
-              <Plus className="w-4 h-4 shrink-0" />
+              <Plus className="w-5 h-5 sm:w-4 sm:h-4 shrink-0" />
               <span>Add donation · देणगी जोडा</span>
             </Button>
           )}
@@ -420,33 +428,33 @@ export function DonationsView({
           {pagedDonations.map((d) => (
             <div
               key={d.id}
-              className="rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#1B1714] px-4 py-3.5 sm:px-5 sm:py-4 shadow-2xs sm:hover:shadow-md hover:border-saffron-300/80 dark:hover:border-amber-700/60 transition-colors flex flex-col justify-between gap-2.5 sm:gap-3 min-w-0"
+              className="rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#1B1714] px-4 py-4 sm:px-5 sm:py-4 shadow-2xs sm:hover:shadow-md hover:border-saffron-300/80 dark:hover:border-amber-700/60 transition-colors flex flex-col justify-between gap-3 min-w-0"
             >
               <div className="flex items-start justify-between gap-3 min-w-0">
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <p className="text-[15px] font-semibold text-stone-900 dark:text-stone-50 truncate">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+                    <p className="text-[19px] sm:text-[15px] font-semibold leading-snug text-stone-900 dark:text-stone-50 truncate">
                       {d.donorName}
                     </p>
                     {d.status === 'Pending' && (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-400 shrink-0">
-                        <Clock className="w-3 h-3" />
+                      <span className="inline-flex items-center gap-1 text-sm sm:text-[11px] font-semibold text-amber-700 dark:text-amber-400 shrink-0">
+                        <Clock className="w-4 h-4 sm:w-3 sm:h-3" />
                         Pending
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 truncate">
+                  <p className="text-[15px] sm:text-xs text-stone-600 dark:text-stone-400 mt-1 truncate leading-snug">
                     {formatDate(d.date)} · {d.paymentMethod}
                     {d.receiptNo ? ` · ${d.receiptNo}` : ''}
                   </p>
                   {d.notes && (
-                    <p className="text-xs text-stone-500 dark:text-stone-400 mt-1 line-clamp-1">
+                    <p className="text-[15px] sm:text-xs text-stone-600 dark:text-stone-400 mt-1 line-clamp-2 sm:line-clamp-1 leading-relaxed">
                       {d.notes}
                     </p>
                   )}
                 </div>
                 <span
-                  className={`font-mono tabular-nums text-[15px] sm:text-base font-bold shrink-0 ${
+                  className={`font-mono tabular-nums text-[22px] sm:text-base font-bold shrink-0 leading-tight ${
                     d.status === 'Pending'
                       ? 'text-amber-700 dark:text-amber-400'
                       : 'text-emerald-700 dark:text-emerald-400'
@@ -456,8 +464,8 @@ export function DonationsView({
                 </span>
               </div>
 
-              <div className="flex items-center justify-between pt-2 border-t border-stone-100 dark:border-stone-800/80">
-                <span className="text-[11px] font-mono text-stone-400 dark:text-stone-500 truncate">
+              <div className="flex items-center justify-between pt-2.5 border-t border-stone-100 dark:border-stone-800/80">
+                <span className="text-sm sm:text-[11px] font-mono text-stone-500 dark:text-stone-400 truncate">
                   {d.donorPhone || d.receiptNo}
                 </span>
                 <div className="flex items-center gap-1 shrink-0 -mr-1">
@@ -466,9 +474,9 @@ export function DonationsView({
                     onClick={() => setReceiptDonation(d)}
                     aria-label={`Receipt for ${d.donorName}`}
                     title="Receipt · पावती"
-                    className="h-11 w-11 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 active:scale-95 transition-all cursor-pointer"
+                    className="h-12 w-12 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 active:scale-95 transition-all cursor-pointer"
                   >
-                    <Printer className="w-4 h-4" />
+                    <Printer className="w-5 h-5 sm:w-4 sm:h-4" />
                   </button>
                   {permissions.canEditDonation && (
                     <button
@@ -476,9 +484,9 @@ export function DonationsView({
                       onClick={() => openEdit(d)}
                       aria-label={`Edit ${d.donorName}`}
                       title="Edit · संपादित करा"
-                      className="h-11 w-11 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 active:scale-95 transition-all cursor-pointer"
+                      className="h-12 w-12 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 active:scale-95 transition-all cursor-pointer"
                     >
-                      <Pencil className="w-4 h-4" />
+                      <Pencil className="w-5 h-5 sm:w-4 sm:h-4" />
                     </button>
                   )}
                   {permissions.canDeleteDonation && (
@@ -487,9 +495,9 @@ export function DonationsView({
                       onClick={() => requestDelete(d)}
                       aria-label={`Delete ${d.donorName}`}
                       title="Delete · हटवा"
-                      className="h-11 w-11 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 active:scale-95 transition-all cursor-pointer"
+                      className="h-12 w-12 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 active:scale-95 transition-all cursor-pointer"
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <Trash2 className="w-5 h-5 sm:w-4 sm:h-4" />
                     </button>
                   )}
                 </div>
@@ -563,7 +571,7 @@ export function DonationsView({
               }`}
             />
             {errors.donorName && (
-              <p className="text-xs text-red-600 dark:text-red-400 mt-1">{errors.donorName}</p>
+              <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5">{errors.donorName}</p>
             )}
           </div>
 
@@ -593,7 +601,7 @@ export function DonationsView({
                 }`}
               />
               {errors.donorPhone && (
-                <p className="text-xs text-red-600 dark:text-red-400 mt-1">{errors.donorPhone}</p>
+                <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5">{errors.donorPhone}</p>
               )}
             </div>
 
@@ -623,7 +631,7 @@ export function DonationsView({
                 }`}
               />
               {errors.amount && (
-                <p className="text-xs text-red-600 dark:text-red-400 mt-1">{errors.amount}</p>
+                <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5">{errors.amount}</p>
               )}
             </div>
           </div>
@@ -666,7 +674,7 @@ export function DonationsView({
                 className={`rounded-xl ${errors.date ? 'border-red-500' : ''}`}
               />
               {errors.date && (
-                <p className="text-xs text-red-600 dark:text-red-400 mt-1">{errors.date}</p>
+                <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5">{errors.date}</p>
               )}
             </div>
           </div>
@@ -695,7 +703,7 @@ export function DonationsView({
                 className={`rounded-xl font-mono ${errors.receiptNo ? 'border-red-500' : ''}`}
               />
               {errors.receiptNo && (
-                <p className="text-xs text-red-600 dark:text-red-400 mt-1">{errors.receiptNo}</p>
+                <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5">{errors.receiptNo}</p>
               )}
             </div>
 
@@ -729,18 +737,18 @@ export function DonationsView({
           </div>
 
           {/* Pending / Completed Donation Status Action */}
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50/80 dark:bg-stone-900/50 px-3.5 py-2.5">
-            <div className="flex items-center gap-2 text-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50/80 dark:bg-stone-900/50 px-4 py-3">
+            <div className="flex items-center gap-2 text-base sm:text-xs">
               {form.status === 'Pending' ? (
                 <>
-                  <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <Clock className="w-5 h-5 sm:w-4 sm:h-4 text-amber-600 dark:text-amber-400 shrink-0" />
                   <span className="font-semibold text-amber-800 dark:text-amber-300">
                     Pending Donation · प्रलंबित देणगी
                   </span>
                 </>
               ) : (
                 <>
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <CheckCircle2 className="w-5 h-5 sm:w-4 sm:h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   <span className="font-semibold text-emerald-800 dark:text-emerald-300">
                     Completed Donation · पूर्ण देणगी
                   </span>
@@ -755,7 +763,7 @@ export function DonationsView({
                   status: prev.status === 'Pending' ? 'Completed' : 'Pending',
                 }))
               }
-              className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-0 sm:h-9 px-3.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+              className={`inline-flex items-center justify-center gap-2 min-h-[48px] sm:min-h-0 sm:h-9 px-4 sm:px-3.5 rounded-xl text-base sm:text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
                 form.status === 'Pending'
                   ? 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50'
                   : 'border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50'
@@ -763,12 +771,12 @@ export function DonationsView({
             >
               {form.status === 'Pending' ? (
                 <>
-                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <CheckCircle2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
                   <span>Remove Pending · प्रलंबित काढा</span>
                 </>
               ) : (
                 <>
-                  <Clock className="w-3.5 h-3.5 shrink-0" />
+                  <Clock className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
                   <span>Set Pending · प्रलंबित करा</span>
                 </>
               )}
@@ -787,16 +795,16 @@ export function DonationsView({
       >
         {receiptDonation && (
           <div className="space-y-4">
-            <div className="rounded-2xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/40 dark:bg-amber-950/15 p-5 space-y-3">
-              <div className="text-center border-b border-amber-200/80 dark:border-amber-900/50 pb-3">
-                <p className="text-base font-bold text-[#5A1818] dark:text-amber-300">
+            <div className="rounded-2xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/40 dark:bg-amber-950/15 p-5 space-y-3.5">
+              <div className="text-center border-b border-amber-200/80 dark:border-amber-900/50 pb-3.5">
+                <p className="text-[19px] sm:text-base font-bold leading-snug text-[#5A1818] dark:text-amber-300">
                   {settings.mandalName}
                 </p>
-                <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+                <p className="text-[15px] sm:text-xs text-stone-600 dark:text-stone-400 mt-1">
                   {settings.address}
                 </p>
               </div>
-              <div className="grid grid-cols-2 gap-2.5 text-xs">
+              <div className="grid grid-cols-2 gap-3 text-[15px] sm:text-xs">
                 <div>
                   <span className="text-stone-500 block">Receipt No.</span>
                   <span className="font-mono font-semibold text-stone-900 dark:text-stone-100">
@@ -822,9 +830,9 @@ export function DonationsView({
                   </span>
                 </div>
               </div>
-              <div className="rounded-xl bg-white dark:bg-[#1B1714] border border-amber-200/70 dark:border-stone-800 px-4 py-3 flex items-center justify-between">
-                <span className="text-xs text-stone-500">Amount · रक्कम</span>
-                <span className="font-mono tabular-nums text-xl font-bold text-emerald-700 dark:text-emerald-400">
+              <div className="rounded-xl bg-white dark:bg-[#1B1714] border border-amber-200/70 dark:border-stone-800 px-4 py-3.5 flex items-center justify-between gap-2">
+                <span className="text-base sm:text-xs text-stone-600 dark:text-stone-400">Amount · रक्कम</span>
+                <span className="font-mono tabular-nums text-[26px] sm:text-xl font-bold text-emerald-700 dark:text-emerald-400">
                   {formatINR(receiptDonation.amount)}
                 </span>
               </div>

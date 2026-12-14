@@ -115,7 +115,7 @@ export function AuthModal({
             priority
             className="w-11 h-11 rounded-lg object-cover object-center shrink-0 border border-amber-200 dark:border-stone-700"
           />
-          <div className="text-xs text-stone-700 dark:text-stone-300 leading-relaxed">
+          <div className="text-base sm:text-xs text-stone-700 dark:text-stone-300 leading-relaxed">
             {infoText}
           </div>
         </div>
@@ -145,13 +145,13 @@ export function AuthModal({
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
-                className="absolute right-0.5 top-1/2 -translate-y-1/2 h-11 w-11 sm:h-9 sm:w-9 inline-flex items-center justify-center rounded-lg text-stone-500 hover:text-stone-700 dark:text-stone-400 dark:hover:text-stone-200 cursor-pointer"
+                className="absolute right-0.5 top-1/2 -translate-y-1/2 h-12 w-12 sm:h-9 sm:w-9 inline-flex items-center justify-center rounded-lg text-stone-500 hover:text-stone-700 dark:text-stone-400 dark:hover:text-stone-200 cursor-pointer"
               >
-                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                {showPassword ? <EyeOff className="w-5 h-5 sm:w-4 sm:h-4" /> : <Eye className="w-5 h-5 sm:w-4 sm:h-4" />}
               </button>
             </div>
             {touched.password && errors.password && (
-              <p className="text-xs text-red-600 dark:text-red-400 mt-1">{errors.password}</p>
+              <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5 leading-snug">{errors.password}</p>
             )}
           </div>
 
@@ -173,7 +173,7 @@ export function AuthModal({
                 }
               />
               {touched.confirmPassword && errors.confirmPassword && (
-                <p className="text-xs text-red-600 dark:text-red-400 mt-1">
+                <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5 leading-snug">
                   {errors.confirmPassword}
                 </p>
               )}

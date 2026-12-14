@@ -354,25 +354,25 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
 
   return (
     <div className="space-y-5 sm:space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4">
         <div className="min-w-0">
-          <h1 className="text-xl sm:text-2xl font-bold text-stone-900 dark:text-stone-50">
+          <h1 className="text-[26px] sm:text-2xl font-bold leading-tight text-stone-900 dark:text-stone-50">
             {t('reportsTitle')}
           </h1>
-          <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400 mt-0.5">
+          <p className="text-base sm:text-sm text-stone-500 dark:text-stone-400 mt-1 leading-relaxed">
             {t('reportsSub')}
           </p>
         </div>
 
-        <div className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
+        <div className="grid grid-cols-1 min-[400px]:grid-cols-3 sm:flex sm:flex-wrap items-center gap-2.5 sm:gap-2 w-full sm:w-auto">
           <Button
             variant="outline"
             size="sm"
             disabled={exportingKind !== null}
             onClick={() => void handleExport('csv')}
-            className="px-2 sm:px-3"
+            className="px-3"
           >
-            <Download className="w-3.5 h-3.5 shrink-0" />
+            <Download className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
             <span className="truncate">{t('exportCsv')}</span>
           </Button>
           <Button
@@ -380,18 +380,18 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
             size="sm"
             disabled={exportingKind !== null}
             onClick={() => void handleExport('excel')}
-            className="px-2 sm:px-3"
+            className="px-3"
           >
-            <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
+            <FileSpreadsheet className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
             <span className="truncate">{t('exportExcel')}</span>
           </Button>
           <Button
             size="sm"
             disabled={exportingKind !== null}
             onClick={() => void handleExport('pdf')}
-            className="px-2 sm:px-3"
+            className="px-3"
           >
-            <FileText className="w-3.5 h-3.5 shrink-0" />
+            <FileText className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
             <span className="truncate">{t('exportPdf')}</span>
           </Button>
         </div>
@@ -468,7 +468,7 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
                 <option value="pdf">PDF (.pdf)</option>
               </Select>
             </div>
-            <p className="text-xs text-stone-500 dark:text-stone-400 leading-relaxed pb-1">
+            <p className="text-[15px] sm:text-xs text-stone-500 dark:text-stone-400 leading-relaxed pb-1">
               Download separate, formatted reports with totals from actual database records for the selected year and date range.
             </p>
           </div>
@@ -518,57 +518,57 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
       />
 
       {/* Financial Summary Strip (No Extra Graphs) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
         <Card>
-          <CardContent className="p-3.5 sm:p-4">
-            <p className="text-[11px] sm:text-xs font-medium text-stone-500 dark:text-stone-400 truncate">
+          <CardContent className="p-4">
+            <p className="text-base sm:text-xs font-medium text-stone-500 dark:text-stone-400">
               {t('totalCollectedIncome')}
             </p>
-            <p className="font-mono tabular-nums text-base sm:text-xl font-bold text-emerald-700 dark:text-emerald-400 mt-1 truncate">
+            <p className="font-mono tabular-nums text-[28px] min-[375px]:text-[30px] sm:text-xl font-bold text-emerald-700 dark:text-emerald-400 mt-1 leading-tight">
               {formatINR(totalIncome)}
             </p>
-            <p className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1 truncate">
+            <p className="text-[15px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1.5 sm:mt-1">
               {filteredDonations.length} {t('kpiReceipts')}
             </p>
           </CardContent>
         </Card>
         <Card>
-          <CardContent className="p-3.5 sm:p-4">
-            <p className="text-[11px] sm:text-xs font-medium text-stone-500 dark:text-stone-400 truncate">
+          <CardContent className="p-4">
+            <p className="text-base sm:text-xs font-medium text-stone-500 dark:text-stone-400">
               {t('approvedExpensesLabel')}
             </p>
-            <p className="font-mono tabular-nums text-base sm:text-xl font-bold text-vermilion-600 dark:text-red-400 mt-1 truncate">
+            <p className="font-mono tabular-nums text-[28px] min-[375px]:text-[30px] sm:text-xl font-bold text-vermilion-600 dark:text-red-400 mt-1 leading-tight">
               {formatINR(totalExpense)}
             </p>
-            <p className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1 truncate">
+            <p className="text-[15px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1.5 sm:mt-1">
               {filteredExpenses.length} {t('navExpenses')}
             </p>
           </CardContent>
         </Card>
         <Card>
-          <CardContent className="p-3.5 sm:p-4">
-            <p className="text-[11px] sm:text-xs font-medium text-stone-500 dark:text-stone-400 truncate">
+          <CardContent className="p-4">
+            <p className="text-base sm:text-xs font-medium text-stone-500 dark:text-stone-400">
               {t('remainingBalanceLabel')}
             </p>
-            <p className="font-mono tabular-nums text-base sm:text-xl font-bold text-stone-900 dark:text-stone-50 mt-1 truncate">
+            <p className="font-mono tabular-nums text-[28px] min-[375px]:text-[30px] sm:text-xl font-bold text-stone-900 dark:text-stone-50 mt-1 leading-tight">
               {formatINR(totalIncome - totalExpense)}
             </p>
-            <p className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1 truncate">
+            <p className="text-[15px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1.5 sm:mt-1">
               {monthlySummary.length} {lang === 'mr' ? 'महिने' : 'months'}
             </p>
           </CardContent>
         </Card>
-        <Card className="col-span-2 lg:col-span-1">
-          <CardContent className="p-3.5 sm:p-4">
-            <p className="text-[11px] sm:text-xs font-medium text-stone-500 dark:text-stone-400 mb-2">
+        <Card className="sm:col-span-2 lg:col-span-1">
+          <CardContent className="p-4">
+            <p className="text-base sm:text-xs font-medium text-stone-500 dark:text-stone-400 mb-2.5 sm:mb-2">
               {t('chartPaymentMethods')}
             </p>
-            <div className="space-y-1">
+            <div className="space-y-2 sm:space-y-1">
               {paymentMethodData.length === 0 ? (
-                <p className="text-xs text-stone-400">—</p>
+                <p className="text-base sm:text-xs text-stone-400">—</p>
               ) : (
                 paymentMethodData.map((item) => (
-                  <div key={item.name} className="flex items-center justify-between gap-2 text-xs">
+                  <div key={item.name} className="flex items-center justify-between gap-2 text-[15px] sm:text-xs">
                     <span className="text-stone-600 dark:text-stone-300 truncate">{item.name}</span>
                     <span className="font-mono tabular-nums font-semibold text-stone-900 dark:text-stone-100 shrink-0">
                       {formatINR(item.value)}
@@ -585,13 +585,13 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
       <Card>
         <CardHeader>
           <div className="min-w-0">
-            <CardTitle>
+            <CardTitle className="text-[20px] sm:text-base">
               {tab === 'financial' && t('tabFinancial')}
               {tab === 'donations' && t('tabDonationReport')}
               {tab === 'expenses' && t('tabExpenseReport')}
               {tab === 'members' && t('tabMemberReport')}
             </CardTitle>
-            <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 tabular-nums break-words">
+            <p className="text-[15px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1 tabular-nums leading-relaxed break-words">
               {t('totalCollectedIncome')}: {formatINR(totalIncome)} · {t('approvedExpensesLabel')}:{' '}
               {formatINR(totalExpense)} · {t('remainingBalanceLabel')}:{' '}
               {formatINR(totalIncome - totalExpense)}
@@ -603,29 +603,29 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
         <div className="md:hidden divide-y divide-stone-200/70 dark:divide-stone-800/80">
           {tab === 'financial' &&
             (pagedMonthly.length === 0 ? (
-              <p className="p-6 text-center text-xs text-stone-500">
+              <p className="p-6 text-center text-base text-stone-500">
                 {lang === 'mr' ? 'निवडलेल्या कालावधीत नोंदी नाहीत.' : 'No financial entries in this range.'}
               </p>
             ) : (
               pagedMonthly.map((r) => (
-                <div key={r.period} className="p-4 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono tabular-nums text-sm font-semibold text-stone-900 dark:text-stone-100">
+                <div key={r.period} className="p-4 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono tabular-nums text-[18px] font-semibold text-stone-900 dark:text-stone-100">
                       {r.period}
                     </span>
-                    <span className="font-mono tabular-nums text-sm font-bold text-stone-900 dark:text-stone-50">
+                    <span className="font-mono tabular-nums text-[20px] font-bold text-stone-900 dark:text-stone-50">
                       {formatINR(r.net)}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between text-xs">
+                  <div className="flex items-center justify-between text-[15px]">
                     <span className="text-stone-500">{t('kpiDonations')}</span>
-                    <span className="font-mono tabular-nums text-emerald-700 dark:text-emerald-400 font-medium">
+                    <span className="font-mono tabular-nums text-emerald-700 dark:text-emerald-400 font-semibold">
                       +{formatINR(r.income)}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between text-xs">
+                  <div className="flex items-center justify-between text-[15px]">
                     <span className="text-stone-500">{t('approvedExpensesLabel')}</span>
-                    <span className="font-mono tabular-nums text-vermilion-600 dark:text-red-400 font-medium">
+                    <span className="font-mono tabular-nums text-vermilion-600 dark:text-red-400 font-semibold">
                       -{formatINR(r.expense)}
                     </span>
                   </div>
@@ -635,26 +635,26 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
 
           {tab === 'donations' &&
             (pagedDonations.length === 0 ? (
-              <p className="p-6 text-center text-xs text-stone-500">
+              <p className="p-6 text-center text-base text-stone-500">
                 {lang === 'mr' ? 'कोणतीही देणगी आढळली नाही.' : 'No donations match the filters.'}
               </p>
             ) : (
               pagedDonations.map((d) => (
-                <div key={d.id} className="p-4 space-y-1.5">
-                  <div className="flex items-start justify-between gap-2">
+                <div key={d.id} className="p-4 space-y-2">
+                  <div className="flex items-start justify-between gap-2.5">
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
+                      <p className="text-[19px] font-semibold text-stone-900 dark:text-stone-100 leading-snug break-words">
                         {d.donorName}
                       </p>
-                      <p className="text-[11px] font-mono text-stone-500">
+                      <p className="text-[15px] font-mono text-stone-500 mt-0.5">
                         {d.receiptNo} · {formatDate(d.date)}
                       </p>
                     </div>
-                    <span className="font-mono tabular-nums text-sm font-bold text-emerald-700 dark:text-emerald-400 shrink-0">
+                    <span className="font-mono tabular-nums text-[20px] font-bold text-emerald-700 dark:text-emerald-400 shrink-0">
                       {formatINR(d.amount)}
                     </span>
                   </div>
-                  <p className="text-xs text-stone-500 dark:text-stone-400">
+                  <p className="text-[15px] text-stone-500 dark:text-stone-400">
                     {d.paymentMethod} · {d.festivalYear || d.date.slice(0, 4)}
                   </p>
                 </div>
@@ -663,30 +663,30 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
 
           {tab === 'expenses' &&
             (pagedExpenses.length === 0 ? (
-              <p className="p-6 text-center text-xs text-stone-500">
+              <p className="p-6 text-center text-base text-stone-500">
                 {lang === 'mr' ? 'कोणताही खर्च आढळला नाही.' : 'No expenses match the filters.'}
               </p>
             ) : (
               pagedExpenses.map((e) => (
-                <div key={e.id} className="p-4 space-y-1.5">
-                  <div className="flex items-start justify-between gap-2">
+                <div key={e.id} className="p-4 space-y-2">
+                  <div className="flex items-start justify-between gap-2.5">
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+                      <p className="text-[19px] font-semibold text-stone-900 dark:text-stone-100 leading-snug break-words">
                         {e.title}
                       </p>
-                      <p className="text-[11px] text-stone-500">
+                      <p className="text-[15px] text-stone-500 mt-0.5">
                         {e.vendorName} · {formatDate(e.date)}
                       </p>
                     </div>
-                    <span className="font-mono tabular-nums text-sm font-bold text-vermilion-600 dark:text-red-400 shrink-0">
+                    <span className="font-mono tabular-nums text-[20px] font-bold text-vermilion-600 dark:text-red-400 shrink-0">
                       {formatINR(e.amount)}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between text-xs text-stone-500">
+                  <div className="flex items-center justify-between gap-2 text-[15px] text-stone-500">
                     <span>
                       {e.paymentMethod} · {e.festivalYear || e.date.slice(0, 4)}
                     </span>
-                    <span className="font-medium text-stone-700 dark:text-stone-300">
+                    <span className="font-semibold text-stone-700 dark:text-stone-300">
                       {tStatus(e.status)}
                     </span>
                   </div>
@@ -696,26 +696,26 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
 
           {tab === 'members' &&
             (pagedMembers.length === 0 ? (
-              <p className="p-6 text-center text-xs text-stone-500">
+              <p className="p-6 text-center text-base text-stone-500">
                 {lang === 'mr' ? 'कोणताही सदस्य आढळला नाही.' : 'No members recorded.'}
               </p>
             ) : (
               pagedMembers.map((m) => (
-                <div key={m.id} className="p-4 space-y-1">
+                <div key={m.id} className="p-4 space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
+                    <span className="text-[19px] font-semibold text-stone-900 dark:text-stone-100 leading-snug truncate">
                       {m.name}
                     </span>
-                    <span className="font-mono text-[11px] text-saffron-700 dark:text-amber-400 shrink-0">
+                    <span className="font-mono text-[15px] font-semibold text-saffron-700 dark:text-amber-400 shrink-0">
                       {m.memberCode}
                     </span>
                   </div>
-                  <p className="text-xs text-stone-600 dark:text-stone-300">
+                  <p className="text-[15px] text-stone-600 dark:text-stone-300">
                     {m.designation} · {m.role}
                   </p>
-                  <div className="flex items-center justify-between text-[11px] text-stone-500 pt-0.5">
+                  <div className="flex items-center justify-between text-[15px] text-stone-500 pt-0.5">
                     <span className="font-mono">{formatDate(m.joiningDate)}</span>
-                    <span>{tStatus(m.status)}</span>
+                    <span className="font-medium">{tStatus(m.status)}</span>
                   </div>
                 </div>
               ))

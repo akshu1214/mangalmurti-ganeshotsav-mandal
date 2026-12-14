@@ -320,17 +320,25 @@ export function ExpensesView({
   return (
     <div className="space-y-5 sm:space-y-6">
       {/* Minimal Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4">
         <div className="min-w-0">
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#5A1818] dark:text-stone-50">
+          <h1 className="text-[26px] sm:text-3xl font-bold tracking-tight leading-tight text-[#5A1818] dark:text-stone-50">
             Expenses
           </h1>
-          <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400 mt-0.5 tabular-nums">
-            खर्च नोंदी · {filtered.length} ·{' '}
-            <span className="font-mono font-semibold text-vermilion-600 dark:text-red-400">
+          <div className="mt-1 space-y-1 sm:space-y-0">
+            <p className="text-base sm:text-sm text-stone-600 dark:text-stone-400 tabular-nums leading-relaxed">
+              खर्च नोंदी · {filtered.length}
+              <span className="hidden sm:inline">
+                {' '}·{' '}
+                <span className="font-mono font-semibold text-vermilion-600 dark:text-red-400">
+                  {formatINR(totalSpent)}
+                </span>
+              </span>
+            </p>
+            <div className="sm:hidden font-mono tabular-nums text-[28px] font-bold leading-tight text-vermilion-600 dark:text-red-400">
               {formatINR(totalSpent)}
-            </span>
-          </p>
+            </div>
+          </div>
         </div>
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
@@ -338,17 +346,17 @@ export function ExpensesView({
             type="button"
             variant="outline"
             onClick={() => setExportModalOpen(true)}
-            className="w-full sm:w-auto rounded-xl px-4 h-11"
+            className="w-full sm:w-auto rounded-xl px-4"
           >
-            <Download className="w-4 h-4 shrink-0" />
+            <Download className="w-5 h-5 sm:w-4 sm:h-4 shrink-0" />
             <span>Export Expenses</span>
           </Button>
           {permissions.canSubmitExpense && (
             <Button
               onClick={openAdd}
-              className="w-full sm:w-auto rounded-xl px-5 h-11 bg-saffron-600 hover:bg-saffron-700 text-white shadow-sm"
+              className="w-full sm:w-auto rounded-xl px-5 bg-saffron-600 hover:bg-saffron-700 text-white shadow-sm"
             >
-              <Plus className="w-4 h-4 shrink-0" />
+              <Plus className="w-5 h-5 sm:w-4 sm:h-4 shrink-0" />
               <span>Add expense · खर्च जोडा</span>
             </Button>
           )}
@@ -423,32 +431,32 @@ export function ExpensesView({
           {pagedExpenses.map((exp) => (
             <div
               key={exp.id}
-              className="rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#1B1714] px-4 py-3.5 sm:px-5 sm:py-4 shadow-2xs sm:hover:shadow-md hover:border-saffron-300/80 dark:hover:border-amber-700/60 transition-colors flex flex-col justify-between gap-2.5 sm:gap-3 min-w-0"
+              className="rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#1B1714] px-4 py-4 sm:px-5 sm:py-4 shadow-2xs sm:hover:shadow-md hover:border-saffron-300/80 dark:hover:border-amber-700/60 transition-colors flex flex-col justify-between gap-3 min-w-0"
             >
               <div className="flex items-start justify-between gap-3 min-w-0">
                 <div className="min-w-0 flex-1">
-                  <p className="text-[15px] font-semibold text-stone-900 dark:text-stone-50 truncate">
+                  <p className="text-[19px] sm:text-[15px] font-semibold leading-snug text-stone-900 dark:text-stone-50 truncate">
                     {exp.title}
                   </p>
-                  <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 truncate">
+                  <p className="text-[15px] sm:text-xs text-stone-600 dark:text-stone-400 mt-1 truncate leading-snug">
                     {formatDate(exp.date)} · {exp.paymentMethod}
                     {exp.quantity && exp.quantity > 1 && exp.unitPrice
                       ? ` · ${exp.quantity} × ${formatINR(exp.unitPrice)}`
                       : ''}
                   </p>
                   {(exp.vendorName || exp.description) && (
-                    <p className="text-xs text-stone-500 dark:text-stone-400 mt-1 line-clamp-1">
+                    <p className="text-[15px] sm:text-xs text-stone-600 dark:text-stone-400 mt-1 line-clamp-2 sm:line-clamp-1 leading-relaxed">
                       {[exp.vendorName, exp.description].filter(Boolean).join(' — ')}
                     </p>
                   )}
                 </div>
-                <span className="font-mono tabular-nums text-[15px] sm:text-base font-bold text-vermilion-600 dark:text-red-400 shrink-0">
+                <span className="font-mono tabular-nums text-[22px] sm:text-base font-bold text-vermilion-600 dark:text-red-400 shrink-0 leading-tight">
                   {formatINR(exp.amount)}
                 </span>
               </div>
 
-              <div className="flex items-center justify-between pt-2 border-t border-stone-100 dark:border-stone-800/80">
-                <span className="text-[11px] font-medium text-stone-400 dark:text-stone-500 truncate">
+              <div className="flex items-center justify-between pt-2.5 border-t border-stone-100 dark:border-stone-800/80">
+                <span className="text-sm sm:text-[11px] font-medium text-stone-500 dark:text-stone-400 truncate">
                   {exp.status === 'Pending'
                     ? 'Pending approval'
                     : exp.status === 'Rejected'
@@ -463,9 +471,9 @@ export function ExpensesView({
                       onClick={() => void handleQuickApprove(exp)}
                       aria-label={`Approve ${exp.title}`}
                       title="Approve · मंजूर करा"
-                      className="h-11 w-11 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 active:scale-95 transition-all cursor-pointer"
+                      className="h-12 w-12 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 active:scale-95 transition-all cursor-pointer"
                     >
-                      <Check className="w-4 h-4" />
+                      <Check className="w-5 h-5 sm:w-4 sm:h-4" />
                     </button>
                   )}
                   {permissions.canApproveExpense && (
@@ -474,9 +482,9 @@ export function ExpensesView({
                       onClick={() => openEdit(exp)}
                       aria-label={`Edit ${exp.title}`}
                       title="Edit · संपादित करा"
-                      className="h-11 w-11 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 active:scale-95 transition-all cursor-pointer"
+                      className="h-12 w-12 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 active:scale-95 transition-all cursor-pointer"
                     >
-                      <Pencil className="w-4 h-4" />
+                      <Pencil className="w-5 h-5 sm:w-4 sm:h-4" />
                     </button>
                   )}
                   {permissions.canDeleteExpense && (
@@ -485,9 +493,9 @@ export function ExpensesView({
                       onClick={() => requestDelete(exp)}
                       aria-label={`Delete ${exp.title}`}
                       title="Delete · हटवा"
-                      className="h-11 w-11 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 active:scale-95 transition-all cursor-pointer"
+                      className="h-12 w-12 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 active:scale-95 transition-all cursor-pointer"
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <Trash2 className="w-5 h-5 sm:w-4 sm:h-4" />
                     </button>
                   )}
                 </div>
@@ -516,10 +524,10 @@ export function ExpensesView({
         title={editing ? 'Edit expense · खर्च संपादित करा' : 'Add expense · खर्च जोडा'}
         maxWidth="lg"
         footer={
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between text-sm">
-              <span className="font-medium text-stone-700 dark:text-stone-300">Total · एकूण</span>
-              <span className="font-mono tabular-nums font-bold text-vermilion-600 dark:text-red-400 text-base">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between text-base sm:text-sm">
+              <span className="font-semibold sm:font-medium text-stone-700 dark:text-stone-300">Total · एकूण</span>
+              <span className="font-mono tabular-nums font-bold text-vermilion-600 dark:text-red-400 text-[24px] sm:text-base">
                 ₹
                 {computedTotal.toLocaleString('en-IN', {
                   minimumFractionDigits: 2,
@@ -563,7 +571,7 @@ export function ExpensesView({
               className="rounded-xl"
             />
             {errors.title && (
-              <p className="text-xs text-red-600 dark:text-red-400 mt-1">{errors.title}</p>
+              <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5">{errors.title}</p>
             )}
           </div>
 
@@ -587,7 +595,7 @@ export function ExpensesView({
                 className={`rounded-xl ${errors.date ? 'border-red-500' : ''}`}
               />
               {errors.date && (
-                <p className="text-xs text-red-600 dark:text-red-400 mt-1">{errors.date}</p>
+                <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5">{errors.date}</p>
               )}
             </div>
 
@@ -617,7 +625,7 @@ export function ExpensesView({
                 }`}
               />
               {errors.quantity && (
-                <p className="text-xs text-red-600 dark:text-red-400 mt-1">{errors.quantity}</p>
+                <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5">{errors.quantity}</p>
               )}
             </div>
           </div>
@@ -649,7 +657,7 @@ export function ExpensesView({
                 }`}
               />
               {errors.unitPrice && (
-                <p className="text-xs text-red-600 dark:text-red-400 mt-1">{errors.unitPrice}</p>
+                <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5">{errors.unitPrice}</p>
               )}
             </div>
 
@@ -692,7 +700,7 @@ export function ExpensesView({
                 className={`rounded-xl ${errors.paidTo ? 'border-red-500' : ''}`}
               />
               {errors.paidTo && (
-                <p className="text-xs text-red-600 dark:text-red-400 mt-1">{errors.paidTo}</p>
+                <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5">{errors.paidTo}</p>
               )}
             </div>
 

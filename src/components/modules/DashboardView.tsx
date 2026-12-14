@@ -109,17 +109,17 @@ const FestivalCountdown = memo(function FestivalCountdown({
   }, [festivalStartDate, now]);
 
   return (
-    <div className="bg-stone-950/80 sm:backdrop-blur-sm border border-amber-400/25 rounded-xl p-3 sm:p-5 w-full lg:w-auto lg:min-w-[280px] shrink-0">
-      <div className="flex items-center justify-between gap-2 text-[11px] sm:text-xs text-amber-300 font-medium">
+    <div className="bg-stone-950/80 sm:backdrop-blur-sm border border-amber-400/25 rounded-xl p-3.5 sm:p-5 w-full lg:w-auto lg:min-w-[280px] shrink-0">
+      <div className="flex items-center justify-between gap-2 text-sm sm:text-xs text-amber-300 font-medium">
         <span className="truncate">
           {festivalName} {t('countdownLabel')}
         </span>
         <span className="font-mono tabular-nums shrink-0">{formatDate(festivalStartDate)}</span>
       </div>
       {countdown.started ? (
-        <p className="text-base sm:text-lg font-semibold text-white mt-2.5">{t('festivalUnderway')}</p>
+        <p className="text-lg sm:text-lg font-semibold text-white mt-2.5">{t('festivalUnderway')}</p>
       ) : (
-        <div className="grid grid-cols-4 gap-1.5 sm:gap-2.5 mt-2.5 text-center">
+        <div className="grid grid-cols-4 gap-2 sm:gap-2.5 mt-3 text-center">
           {[
             { label: t('days'), value: countdown.days },
             { label: t('hours'), value: countdown.hours },
@@ -128,12 +128,12 @@ const FestivalCountdown = memo(function FestivalCountdown({
           ].map((unit) => (
             <div
               key={unit.label}
-              className="rounded-lg bg-white/10 border border-white/10 px-1 sm:px-2 py-1.5 sm:py-2.5 min-w-0"
+              className="rounded-lg bg-white/10 border border-white/10 px-1.5 sm:px-2 py-2 sm:py-2.5 min-w-0"
             >
-              <div className="font-mono tabular-nums text-base min-[360px]:text-lg sm:text-2xl font-bold text-white leading-none">
+              <div className="font-mono tabular-nums text-[22px] sm:text-2xl font-bold text-white leading-none">
                 {String(unit.value).padStart(2, '0')}
               </div>
-              <div className="text-[10px] sm:text-[11px] text-stone-300 mt-1 truncate">
+              <div className="text-xs sm:text-[11px] text-stone-200 mt-1.5 truncate">
                 {unit.label}
               </div>
             </div>
@@ -346,15 +346,15 @@ export function DashboardView({
           />
         </svg>
 
-        <div className="relative z-10 w-full p-3.5 sm:p-6 lg:p-8 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 lg:gap-6">
+        <div className="relative z-10 w-full p-4 sm:p-6 lg:p-8 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5 lg:gap-6">
           <div className="max-w-xl lg:max-w-[430px] xl:max-w-[470px] min-w-0">
-            <p className="text-[11px] sm:text-xs font-medium text-amber-300 tracking-wide truncate">
+            <p className="text-sm sm:text-xs font-medium text-amber-300 tracking-wide truncate">
               {settings.festivalName} · Reg. {settings.registrationNumber}
             </p>
-            <h1 className="text-lg min-[360px]:text-xl sm:text-3xl font-bold text-white mt-1 leading-tight break-words">
+            <h1 className="text-[26px] sm:text-3xl font-bold text-white mt-1.5 leading-[1.2] break-words">
               {settings.mandalName}
             </h1>
-            <p className="text-xs sm:text-sm text-stone-200 mt-1.5 sm:mt-2 leading-relaxed line-clamp-2 sm:line-clamp-none">
+            <p className="text-base sm:text-sm text-stone-100 mt-2 leading-relaxed">
               {t('heroDesc')}
             </p>
 
@@ -362,16 +362,16 @@ export function DashboardView({
             {(snapshot.permissions.canRecordDonation ||
               snapshot.permissions.canSubmitExpense ||
               snapshot.permissions.canManageMembers) && (
-              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5 mt-3.5 sm:mt-5">
+              <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2.5 mt-4 sm:mt-5">
                 {snapshot.permissions.canRecordDonation && (
-                  <Button variant="primary" size="sm" onClick={() => onQuickAction('donation')} className="px-2.5 sm:px-3">
-                    <Plus className="w-3.5 h-3.5 shrink-0" />
+                  <Button variant="primary" size="sm" onClick={() => onQuickAction('donation')} className="w-full sm:w-auto">
+                    <Plus className="w-5 h-5 sm:w-3.5 sm:h-3.5 shrink-0" />
                     <span className="truncate">{t('quickRecordDonation')}</span>
                   </Button>
                 )}
                 {snapshot.permissions.canSubmitExpense && (
-                  <Button variant="gold" size="sm" onClick={() => onQuickAction('expense')} className="px-2.5 sm:px-3">
-                    <Plus className="w-3.5 h-3.5 shrink-0" />
+                  <Button variant="gold" size="sm" onClick={() => onQuickAction('expense')} className="w-full sm:w-auto">
+                    <Plus className="w-5 h-5 sm:w-3.5 sm:h-3.5 shrink-0" />
                     <span className="truncate">{t('quickAddExpense')}</span>
                   </Button>
                 )}
@@ -379,7 +379,7 @@ export function DashboardView({
                   <Button
                     variant="outline"
                     size="sm"
-                    className="col-span-2 sm:col-span-1 bg-white/10 text-white border-white/25 hover:bg-white/20 dark:bg-white/10 dark:text-white dark:border-white/25 dark:hover:bg-white/20"
+                    className="w-full sm:w-auto bg-white/15 text-white border-white/30 hover:bg-white/25 dark:bg-white/10 dark:text-white dark:border-white/25 dark:hover:bg-white/20"
                     onClick={() => onQuickAction('member')}
                   >
                     {t('quickAddMember')}
@@ -398,9 +398,9 @@ export function DashboardView({
       </motion.div>
 
       {/* Dynamic Year & Payment Filter Toolbar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
-        <div className="flex items-center gap-2 text-xs font-medium text-stone-600 dark:text-stone-400">
-          <Calendar className="w-3.5 h-3.5 text-saffron-600 dark:text-amber-400 shrink-0" />
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-2 text-base sm:text-xs font-semibold sm:font-medium text-stone-700 dark:text-stone-300">
+          <Calendar className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-saffron-600 dark:text-amber-400 shrink-0" />
           <span>{t('festivalYearLabel')}</span>
         </div>
         <div className="grid grid-cols-2 sm:flex sm:items-center gap-2.5 w-full sm:w-auto">
@@ -408,7 +408,7 @@ export function DashboardView({
             aria-label="Filter by Year"
             value={selectedYear}
             onChange={(e) => setSelectedYear(e.target.value)}
-            className="w-full sm:w-36 h-11 sm:h-9 text-base sm:text-xs font-mono"
+            className="w-full sm:w-36 h-12 sm:h-9 text-base sm:text-xs font-mono"
           >
             <option value="All">{t('allYearsFilter')}</option>
             {availableYears.map((yr) => (
@@ -421,7 +421,7 @@ export function DashboardView({
             aria-label="Filter by Payment Method"
             value={paymentFilter}
             onChange={(e) => setPaymentFilter(e.target.value as 'All' | PaymentMethod)}
-            className="w-full sm:w-40 h-11 sm:h-9 text-base sm:text-xs"
+            className="w-full sm:w-40 h-12 sm:h-9 text-base sm:text-xs"
           >
             <option value="All">All Payments</option>
             {PAYMENT_METHOD_OPTIONS.map((pm) => (
@@ -433,12 +433,12 @@ export function DashboardView({
         </div>
       </div>
 
-      {/* 4 Primary Interactive KPI Cards (2-col on mobile, 4-col on wide desktop) */}
+      {/* 4 Primary Interactive KPI Cards (full-width readable figures on mobile, 2-col tablet, 4-col desktop) */}
       <motion.div
         variants={cardContainerVariants}
         initial="hidden"
         animate="show"
-        className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4"
+        className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 sm:gap-4"
       >
         <motion.div variants={cardItemVariants}>
           <Card
@@ -454,19 +454,19 @@ export function DashboardView({
             }}
             className="cursor-pointer h-full"
           >
-            <CardContent className="p-3 sm:p-5">
-              <div className="flex items-center justify-between gap-1.5">
-                <span className="text-[11px] sm:text-xs font-medium text-stone-500 dark:text-stone-400 truncate">
+            <CardContent className="p-4 sm:p-5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-base sm:text-xs font-semibold sm:font-medium text-stone-600 dark:text-stone-400 truncate">
                   {t('kpiMembers')}
                 </span>
-                <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg bg-orange-50 dark:bg-orange-500/15 text-saffron-600 dark:text-saffron-400 flex items-center justify-center shrink-0">
-                  <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                <div className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl sm:rounded-lg bg-orange-50 dark:bg-orange-500/15 text-saffron-600 dark:text-saffron-400 flex items-center justify-center shrink-0">
+                  <Users className="w-5 h-5 sm:w-4 sm:h-4" />
                 </div>
               </div>
-              <div className="font-mono tabular-nums text-[15px] min-[360px]:text-lg sm:text-2xl font-bold text-stone-900 dark:text-stone-50 mt-2 truncate">
+              <div className="font-mono tabular-nums text-[28px] min-[375px]:text-[30px] sm:text-2xl font-bold leading-tight text-stone-900 dark:text-stone-50 mt-2 truncate">
                 <AnimatedCounter value={metrics.totalMembers} format={formatNumber} />
               </div>
-              <p className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1 truncate">
+              <p className="text-[15px] sm:text-xs text-stone-600 dark:text-stone-400 mt-1.5 truncate">
                 {metrics.activeMembers} {t('kpiActiveHonorary')}
               </p>
             </CardContent>
@@ -487,19 +487,19 @@ export function DashboardView({
             }}
             className="cursor-pointer h-full"
           >
-            <CardContent className="p-3 sm:p-5">
-              <div className="flex items-center justify-between gap-1.5">
-                <span className="text-[11px] sm:text-xs font-medium text-stone-500 dark:text-stone-400 truncate">
+            <CardContent className="p-4 sm:p-5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-base sm:text-xs font-semibold sm:font-medium text-stone-600 dark:text-stone-400 truncate">
                   {t('kpiDonations')}
                 </span>
-                <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                  <IndianRupee className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                <div className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl sm:rounded-lg bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                  <IndianRupee className="w-5 h-5 sm:w-4 sm:h-4" />
                 </div>
               </div>
-              <div className="font-mono tabular-nums text-[15px] min-[360px]:text-lg sm:text-2xl font-bold text-emerald-700 dark:text-emerald-400 mt-2 truncate">
+              <div className="font-mono tabular-nums text-[28px] min-[375px]:text-[30px] sm:text-2xl font-bold leading-tight text-emerald-700 dark:text-emerald-400 mt-2 truncate">
                 <AnimatedCounter value={metrics.completedDonations} format={formatINR} />
               </div>
-              <p className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1 tabular-nums truncate">
+              <p className="text-[15px] sm:text-xs text-stone-600 dark:text-stone-400 mt-1.5 tabular-nums truncate">
                 {formatINR(metrics.pendingDonations)} {t('kpiPendingClearance')}
               </p>
             </CardContent>
@@ -520,19 +520,19 @@ export function DashboardView({
             }}
             className="cursor-pointer h-full"
           >
-            <CardContent className="p-3 sm:p-5">
-              <div className="flex items-center justify-between gap-1.5">
-                <span className="text-[11px] sm:text-xs font-medium text-stone-500 dark:text-stone-400 truncate">
+            <CardContent className="p-4 sm:p-5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-base sm:text-xs font-semibold sm:font-medium text-stone-600 dark:text-stone-400 truncate">
                   {t('kpiExpenses')}
                 </span>
-                <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg bg-red-50 dark:bg-red-500/15 text-vermilion-600 dark:text-red-400 flex items-center justify-center shrink-0">
-                  <Receipt className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                <div className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl sm:rounded-lg bg-red-50 dark:bg-red-500/15 text-vermilion-600 dark:text-red-400 flex items-center justify-center shrink-0">
+                  <Receipt className="w-5 h-5 sm:w-4 sm:h-4" />
                 </div>
               </div>
-              <div className="font-mono tabular-nums text-[15px] min-[360px]:text-lg sm:text-2xl font-bold text-vermilion-600 dark:text-red-400 mt-2 truncate">
+              <div className="font-mono tabular-nums text-[28px] min-[375px]:text-[30px] sm:text-2xl font-bold leading-tight text-vermilion-600 dark:text-red-400 mt-2 truncate">
                 <AnimatedCounter value={metrics.approvedExpenses} format={formatINR} />
               </div>
-              <p className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1 tabular-nums truncate">
+              <p className="text-[15px] sm:text-xs text-stone-600 dark:text-stone-400 mt-1.5 tabular-nums truncate">
                 {metrics.pendingExpenseCount} {t('kpiPendingApproval')}
               </p>
             </CardContent>
@@ -553,24 +553,24 @@ export function DashboardView({
             }}
             className="cursor-pointer h-full"
           >
-            <CardContent className="p-3 sm:p-5">
-              <div className="flex items-center justify-between gap-1.5">
-                <span className="text-[11px] sm:text-xs font-medium text-stone-500 dark:text-stone-400 truncate">
+            <CardContent className="p-4 sm:p-5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-base sm:text-xs font-semibold sm:font-medium text-stone-600 dark:text-stone-400 truncate">
                   {t('kpiBalance')}
                 </span>
-                <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg bg-amber-50 dark:bg-amber-500/15 text-marigold-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-                  <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                <div className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl sm:rounded-lg bg-amber-50 dark:bg-amber-500/15 text-marigold-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <Wallet className="w-5 h-5 sm:w-4 sm:h-4" />
                 </div>
               </div>
-              <div className="font-mono tabular-nums text-[15px] min-[360px]:text-lg sm:text-2xl font-bold text-stone-900 dark:text-stone-50 mt-2 truncate">
+              <div className="font-mono tabular-nums text-[28px] min-[375px]:text-[30px] sm:text-2xl font-bold leading-tight text-stone-900 dark:text-stone-50 mt-2 truncate">
                 <AnimatedCounter value={metrics.availableBalance} format={formatINR} />
               </div>
-              <div className="mt-2">
-                <div className="flex items-center justify-between text-[10px] sm:text-[11px] text-stone-500 dark:text-stone-400 tabular-nums mb-1 gap-1">
+              <div className="mt-2.5">
+                <div className="flex items-center justify-between text-sm sm:text-[11px] text-stone-600 dark:text-stone-400 tabular-nums mb-1.5 gap-1">
                   <span className="truncate">{t('kpiAnnualBudgetUsed')}</span>
-                  <span className="shrink-0">{metrics.budgetUsedPct}%</span>
+                  <span className="shrink-0 font-semibold">{metrics.budgetUsedPct}%</span>
                 </div>
-                <div className="h-1.5 w-full rounded-full bg-stone-100 dark:bg-stone-800 overflow-hidden">
+                <div className="h-2 sm:h-1.5 w-full rounded-full bg-stone-100 dark:bg-stone-800 overflow-hidden">
                   <motion.div
                     initial={{ width: 0 }}
                     animate={{ width: `${metrics.budgetUsedPct}%` }}
@@ -588,14 +588,14 @@ export function DashboardView({
       <Card>
         <CardHeader className="px-4 sm:px-5">
           <div className="min-w-0">
-            <CardTitle>{t('chartDonationsVsExpenses')}</CardTitle>
-            <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+            <CardTitle className="text-[20px] sm:text-base">{t('chartDonationsVsExpenses')}</CardTitle>
+            <p className="text-[15px] sm:text-xs text-stone-600 dark:text-stone-400 mt-1 leading-relaxed">
               {t('chartCashflowSub')}
             </p>
           </div>
           <Button variant="ghost" size="sm" onClick={() => onNavigate('reports')}>
             {t('fullReports')}
-            <ArrowRight className="w-3.5 h-3.5" />
+            <ArrowRight className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
           </Button>
         </CardHeader>
         <CardContent className="p-3 sm:p-5">
@@ -662,34 +662,34 @@ export function DashboardView({
                   key={tx.id}
                   type="button"
                   onClick={() => onNavigate(tx.kind === 'donation' ? 'donations' : 'expenses')}
-                  className="w-full text-left flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 min-h-[60px] hover:bg-stone-50/90 dark:hover:bg-stone-900/50 active:bg-stone-100/80 dark:active:bg-stone-800/60 transition-colors cursor-pointer"
+                  className="w-full text-left flex items-center justify-between gap-3 px-4 sm:px-5 py-4 sm:py-3.5 min-h-[68px] sm:min-h-[60px] hover:bg-stone-50/90 dark:hover:bg-stone-900/50 active:bg-stone-100/80 dark:active:bg-stone-800/60 transition-colors cursor-pointer"
                 >
-                  <div className="flex items-start gap-2.5 sm:gap-3 min-w-0">
+                  <div className="flex items-start gap-3 min-w-0">
                     <div
-                      className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
+                      className={`w-9 h-9 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
                         tx.kind === 'donation'
                           ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
                           : 'bg-red-50 dark:bg-red-500/15 text-vermilion-600 dark:text-red-400'
                       }`}
                     >
                       {tx.kind === 'donation' ? (
-                        <ArrowDownLeft className="w-4 h-4" />
+                        <ArrowDownLeft className="w-5 h-5 sm:w-4 sm:h-4" />
                       ) : (
-                        <ArrowUpRight className="w-4 h-4" />
+                        <ArrowUpRight className="w-5 h-5 sm:w-4 sm:h-4" />
                       )}
                     </div>
                     <div className="min-w-0">
-                      <p className="text-sm font-medium text-stone-900 dark:text-stone-100 truncate">
+                      <p className="text-[17px] sm:text-sm font-semibold sm:font-medium text-stone-900 dark:text-stone-100 truncate leading-snug">
                         {tx.title}
                       </p>
-                      <p className="text-xs text-stone-500 dark:text-stone-400 truncate mt-0.5">
+                      <p className="text-[15px] sm:text-xs text-stone-600 dark:text-stone-400 truncate mt-0.5">
                         {tx.subtitle} · {formatDate(tx.date)}
                       </p>
                     </div>
                   </div>
                   <div className="text-right shrink-0">
                     <div
-                      className={`font-mono tabular-nums text-sm font-semibold ${
+                      className={`font-mono tabular-nums text-[18px] sm:text-sm font-bold sm:font-semibold ${
                         tx.kind === 'donation'
                           ? 'text-emerald-700 dark:text-emerald-400'
                           : 'text-vermilion-600 dark:text-red-400'
@@ -705,7 +705,7 @@ export function DashboardView({
                 </button>
               ))}
               {recentTransactions.length === 0 && (
-                <div className="px-4 sm:px-5 py-8 text-center text-xs text-stone-500 dark:text-stone-400">
+                <div className="px-4 sm:px-5 py-8 text-center text-base sm:text-xs text-stone-600 dark:text-stone-400">
                   No transactions recorded yet.
                 </div>
               )}
@@ -728,29 +728,29 @@ export function DashboardView({
                   key={item.id}
                   type="button"
                   onClick={() => onNavigate(item.kind === 'expense' ? 'expenses' : 'donations')}
-                  className="w-full text-left px-4 sm:px-5 py-3.5 min-h-[60px] hover:bg-stone-50/90 dark:hover:bg-stone-900/50 active:bg-stone-100/80 dark:active:bg-stone-800/60 transition-colors flex items-center justify-between gap-3 cursor-pointer"
+                  className="w-full text-left px-4 sm:px-5 py-4 sm:py-3.5 min-h-[68px] sm:min-h-[60px] hover:bg-stone-50/90 dark:hover:bg-stone-900/50 active:bg-stone-100/80 dark:active:bg-stone-800/60 transition-colors flex items-center justify-between gap-3 cursor-pointer"
                 >
-                  <div className="flex items-start gap-2.5 min-w-0">
-                    <div className="w-7 h-7 rounded-lg bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0 mt-0.5">
-                      <Clock className="w-3.5 h-3.5" />
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div className="w-9 h-9 sm:w-7 sm:h-7 rounded-lg bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0 mt-0.5">
+                      <Clock className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                     </div>
                     <div className="min-w-0">
-                      <p className="text-sm font-medium text-stone-900 dark:text-stone-100 truncate">
+                      <p className="text-[17px] sm:text-sm font-semibold sm:font-medium text-stone-900 dark:text-stone-100 truncate leading-snug">
                         {item.title}
                       </p>
-                      <p className="text-xs text-stone-500 dark:text-stone-400 truncate mt-0.5">
+                      <p className="text-[15px] sm:text-xs text-stone-600 dark:text-stone-400 truncate mt-0.5">
                         {item.subtitle}
                       </p>
                     </div>
                   </div>
-                  <span className="font-mono tabular-nums text-xs font-semibold text-amber-700 dark:text-amber-400 shrink-0">
+                  <span className="font-mono tabular-nums text-[17px] sm:text-xs font-bold sm:font-semibold text-amber-700 dark:text-amber-400 shrink-0">
                     {formatINR(item.amount)}
                   </span>
                 </button>
               ))}
               {pendingItems.length === 0 && (
-                <div className="px-4 sm:px-5 py-8 text-center text-xs text-stone-500 dark:text-stone-400">
-                  <CheckCircle2 className="w-5 h-5 mx-auto mb-2 text-emerald-600 dark:text-emerald-400 opacity-80" />
+                <div className="px-4 sm:px-5 py-8 text-center text-base sm:text-xs text-stone-600 dark:text-stone-400">
+                  <CheckCircle2 className="w-6 h-6 sm:w-5 sm:h-5 mx-auto mb-2 text-emerald-600 dark:text-emerald-400 opacity-80" />
                   {t('noPendingApprovals')}
                 </div>
               )}
@@ -773,17 +773,17 @@ export function DashboardView({
                   key={member.id}
                   type="button"
                   onClick={() => onNavigate('members')}
-                  className="w-full text-left px-4 sm:px-5 py-3.5 min-h-[60px] hover:bg-stone-50/90 dark:hover:bg-stone-900/50 active:bg-stone-100/80 dark:active:bg-stone-800/60 transition-colors flex items-center justify-between gap-3 cursor-pointer"
+                  className="w-full text-left px-4 sm:px-5 py-4 sm:py-3.5 min-h-[68px] sm:min-h-[60px] hover:bg-stone-50/90 dark:hover:bg-stone-900/50 active:bg-stone-100/80 dark:active:bg-stone-800/60 transition-colors flex items-center justify-between gap-3 cursor-pointer"
                 >
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-stone-900 dark:text-stone-100 truncate">
+                    <p className="text-[17px] sm:text-sm font-semibold sm:font-medium text-stone-900 dark:text-stone-100 truncate leading-snug">
                       {member.name}
                     </p>
-                    <p className="text-xs text-stone-500 dark:text-stone-400 truncate mt-0.5">
+                    <p className="text-[15px] sm:text-xs text-stone-600 dark:text-stone-400 truncate mt-0.5">
                       {member.designation} · {member.role}
                     </p>
                   </div>
-                  <span className="font-mono tabular-nums text-xs text-saffron-700 dark:text-amber-400 shrink-0">
+                  <span className="font-mono tabular-nums text-[15px] sm:text-xs font-medium text-saffron-700 dark:text-amber-400 shrink-0">
                     {member.memberCode}
                   </span>
                 </button>

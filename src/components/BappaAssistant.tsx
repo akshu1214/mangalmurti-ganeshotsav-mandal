@@ -526,11 +526,11 @@ function BappaWelcomeHero({
         </div>
 
         {/* Friendly Short Greeting */}
-        <div className="relative max-w-lg mx-auto space-y-1.5">
-          <p className="text-xs font-medium text-[#B85114] dark:text-amber-300/90">
+        <div className="relative max-w-lg mx-auto space-y-2 sm:space-y-1.5">
+          <p className="text-sm sm:text-xs font-medium text-[#B85114] dark:text-amber-300/90">
             Mangalmurti Ganeshotsav Mandal · Prakashnagar, Sangli
           </p>
-          <p className="text-[15px] sm:text-base font-medium leading-relaxed text-[#431E0C] dark:text-amber-50">
+          <p className="text-[18px] sm:text-base font-semibold sm:font-medium leading-relaxed text-[#431E0C] dark:text-amber-50">
             Hey there! 🧡🙏 I&apos;m Bappa, your Mandal helper! ✨
           </p>
         </div>
@@ -543,12 +543,12 @@ function BappaWelcomeHero({
             key={item.label}
             type="button"
             onClick={() => onSelectPrompt(item.label)}
-            className="group text-left rounded-2xl border border-[#E5D5BC] dark:border-stone-800 bg-[#FBF6EB] dark:bg-[#1E1A16] hover:border-saffron-400 dark:hover:border-amber-600/70 hover:bg-[#FFF9F0] dark:hover:bg-[#251F19] px-3.5 py-3 shadow-2xs hover:shadow-sm hover:-translate-y-0.5 transition-all cursor-pointer"
+            className="group text-left rounded-2xl border border-[#E5D5BC] dark:border-stone-800 bg-[#FBF6EB] dark:bg-[#1E1A16] hover:border-saffron-400 dark:hover:border-amber-600/70 hover:bg-[#FFF9F0] dark:hover:bg-[#251F19] px-4 py-3.5 sm:px-3.5 sm:py-3 shadow-2xs hover:shadow-sm hover:-translate-y-0.5 transition-all cursor-pointer"
           >
-            <p className="text-xs sm:text-[13px] font-medium text-stone-800 dark:text-stone-100 leading-snug">
+            <p className="text-base sm:text-[13px] font-semibold sm:font-medium text-stone-800 dark:text-stone-100 leading-snug">
               {item.label}
             </p>
-            <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-1">{item.sub}</p>
+            <p className="text-sm sm:text-[11px] text-stone-500 dark:text-stone-400 mt-1">{item.sub}</p>
           </button>
         ))}
       </div>
@@ -1527,29 +1527,29 @@ export function BappaAssistant({
         <button
           type="button"
           onClick={handleNewChat}
-          className="w-full h-10 rounded-xl bg-gradient-to-r from-saffron-600 to-orange-500 hover:from-saffron-700 hover:to-orange-600 text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-xs hover:shadow-md transition-all cursor-pointer whitespace-nowrap"
+          className="w-full h-12 sm:h-10 rounded-xl bg-gradient-to-r from-saffron-600 to-orange-500 hover:from-saffron-700 hover:to-orange-600 text-white text-base sm:text-xs font-semibold flex items-center justify-center gap-2 shadow-xs hover:shadow-md transition-all cursor-pointer whitespace-nowrap"
         >
-          <Plus className="w-4 h-4 shrink-0" />
+          <Plus className="w-5 h-5 sm:w-4 sm:h-4 shrink-0" />
           New Chat
         </button>
 
         <div className="relative">
-          <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={historySearch}
             onChange={(e) => setHistorySearch(e.target.value)}
             placeholder="Search chats..."
-            className="w-full h-9 pl-8 pr-7 rounded-xl bg-[#FBF6EB] dark:bg-[#211C17] border border-[#DFD1B8] dark:border-stone-700 text-xs text-stone-800 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-saffron-500/35"
+            className="w-full h-12 sm:h-9 pl-9 sm:pl-8 pr-9 sm:pr-7 rounded-xl bg-[#FBF6EB] dark:bg-[#211C17] border border-[#DFD1B8] dark:border-stone-700 text-base sm:text-xs text-stone-800 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-saffron-500/35"
           />
           {historySearch && (
             <button
               type="button"
               onClick={() => setHistorySearch('')}
               aria-label="Clear search"
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 cursor-pointer"
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-stone-400 hover:text-stone-600 cursor-pointer"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
             </button>
           )}
         </div>
@@ -1560,7 +1560,7 @@ export function BappaAssistant({
             type="button"
             onClick={() => setShowArchived(false)}
             className={cn(
-              'py-1.5 text-[11px] font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap',
+              'min-h-[44px] sm:min-h-0 py-2 sm:py-1.5 text-[15px] sm:text-[11px] font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap',
               !showArchived
                 ? 'bg-[#FBF6EB] dark:bg-[#26201A] text-stone-900 dark:text-stone-50 shadow-2xs'
                 : 'text-stone-600 dark:text-stone-400 hover:text-stone-900',
@@ -1572,7 +1572,7 @@ export function BappaAssistant({
             type="button"
             onClick={() => setShowArchived(true)}
             className={cn(
-              'py-1.5 text-[11px] font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap',
+              'min-h-[44px] sm:min-h-0 py-2 sm:py-1.5 text-[15px] sm:text-[11px] font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap',
               showArchived
                 ? 'bg-[#FBF6EB] dark:bg-[#26201A] text-stone-900 dark:text-stone-50 shadow-2xs'
                 : 'text-stone-600 dark:text-stone-400 hover:text-stone-900',
@@ -1586,16 +1586,16 @@ export function BappaAssistant({
       {/* Chronological Conversation List */}
       <div className="flex-1 overflow-y-auto px-2 py-2.5 space-y-4">
         {loadingHistory && conversations.length === 0 ? (
-          <div className="py-10 flex flex-col items-center justify-center text-stone-400 gap-2 text-xs">
-            <Loader2 className="w-4 h-4 animate-spin" />
+          <div className="py-10 flex flex-col items-center justify-center text-stone-400 gap-2 text-[15px] sm:text-xs">
+            <Loader2 className="w-5 h-5 sm:w-4 sm:h-4 animate-spin" />
             <span>Loading chats...</span>
           </div>
         ) : groupedConversations.length === 0 ? (
-          <div className="px-3 py-8 text-center text-xs text-stone-500 dark:text-stone-400 space-y-1">
-            <p className="font-medium text-stone-700 dark:text-stone-300">
+          <div className="px-3 py-8 text-center text-[15px] sm:text-xs text-stone-500 dark:text-stone-400 space-y-1.5">
+            <p className="font-semibold text-stone-700 dark:text-stone-300">
               {showArchived ? 'No archived chats' : historySearch ? 'No matching chats' : 'No saved chats yet'}
             </p>
-            <p className="text-[11px]">
+            <p className="text-sm sm:text-[11px] leading-relaxed">
               {showArchived
                 ? 'Archived conversations appear here.'
                 : 'Start chatting with Bappa and your history is saved automatically.'}
@@ -1604,7 +1604,7 @@ export function BappaAssistant({
         ) : (
           groupedConversations.map((group) => (
             <div key={group.label} className="space-y-1">
-              <p className="px-2.5 text-[11px] font-semibold text-stone-500 dark:text-stone-400">
+              <p className="px-2.5 text-sm sm:text-[11px] font-semibold text-stone-500 dark:text-stone-400">
                 {group.label}
               </p>
               {group.items.map((conv) => {
@@ -1628,13 +1628,13 @@ export function BappaAssistant({
                           onChange={(e) => setRenameDraft(e.target.value)}
                           onBlur={() => void handleRenameSubmit(conv.id)}
                           maxLength={80}
-                          className="flex-1 h-8 px-2 rounded-lg bg-white dark:bg-stone-900 border border-saffron-400 text-xs text-stone-900 dark:text-stone-100 focus:outline-none"
+                          className="flex-1 h-11 sm:h-8 px-2.5 sm:px-2 rounded-lg bg-white dark:bg-stone-900 border border-saffron-400 text-base sm:text-xs text-stone-900 dark:text-stone-100 focus:outline-none"
                         />
                       </form>
                     ) : (
                       <div
                         className={cn(
-                          'group flex items-center gap-1.5 rounded-xl px-2.5 py-2 transition-colors',
+                          'group flex items-center gap-1.5 rounded-xl px-2.5 py-2.5 sm:py-2 transition-colors',
                           isActive
                             ? 'bg-[#FFE7CB] dark:bg-amber-900/35 text-[#66260B] dark:text-amber-100 font-medium'
                             : 'text-stone-700 dark:text-stone-300 hover:bg-[#ECE1CC] dark:hover:bg-stone-800/70',
@@ -1645,8 +1645,8 @@ export function BappaAssistant({
                           onClick={() => void openConversation(conv.id)}
                           className="flex-1 min-w-0 text-left cursor-pointer"
                         >
-                          <p className="text-xs truncate leading-snug">{conv.title || 'New Chat'}</p>
-                          <p className="text-[10px] text-stone-500 dark:text-stone-400 truncate mt-0.5 tabular-nums">
+                          <p className="text-base sm:text-xs truncate leading-snug">{conv.title || 'New Chat'}</p>
+                          <p className="text-sm sm:text-[10px] text-stone-500 dark:text-stone-400 truncate mt-0.5 tabular-nums">
                             {formatRelativeActivity(conv.updatedAt)}
                           </p>
                         </button>
@@ -1659,11 +1659,11 @@ export function BappaAssistant({
                           }}
                           aria-label={`Options for ${conv.title}`}
                           className={cn(
-                            'p-1.5 rounded-lg text-stone-500 hover:text-stone-900 dark:hover:text-stone-100 hover:bg-black/5 dark:hover:bg-white/10 transition-opacity cursor-pointer shrink-0',
+                            'h-10 w-10 sm:h-auto sm:w-auto sm:p-1.5 inline-flex items-center justify-center rounded-lg text-stone-500 hover:text-stone-900 dark:hover:text-stone-100 hover:bg-black/5 dark:hover:bg-white/10 transition-opacity cursor-pointer shrink-0',
                             menuOpen || isActive ? 'opacity-100' : 'opacity-70 sm:opacity-0 sm:group-hover:opacity-100',
                           )}
                         >
-                          <MoreHorizontal className="w-3.5 h-3.5" />
+                          <MoreHorizontal className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                         </button>
                       </div>
                     )}
@@ -1676,7 +1676,7 @@ export function BappaAssistant({
                           animate={{ opacity: 1, scale: 1, y: 0 }}
                           exit={{ opacity: 0, scale: 0.96, y: -4 }}
                           transition={{ duration: 0.14 }}
-                          className="absolute right-2 top-10 z-30 w-44 rounded-xl border border-[#DFD1B8] dark:border-stone-700 bg-[#FBF6EB] dark:bg-[#221D18] shadow-lg py-1 text-xs"
+                          className="absolute right-2 top-12 sm:top-10 z-30 w-52 sm:w-44 rounded-xl border border-[#DFD1B8] dark:border-stone-700 bg-[#FBF6EB] dark:bg-[#221D18] shadow-lg py-1 text-[15px] sm:text-xs"
                         >
                           <button
                             type="button"
@@ -1685,24 +1685,24 @@ export function BappaAssistant({
                               setRenamingConvId(conv.id);
                               setRenameDraft(conv.title);
                             }}
-                            className="w-full px-3 py-2 text-left flex items-center gap-2 text-stone-700 dark:text-stone-200 hover:bg-saffron-50 dark:hover:bg-stone-800 cursor-pointer"
+                            className="w-full px-3.5 py-2.5 sm:px-3 sm:py-2 text-left flex items-center gap-2 text-stone-700 dark:text-stone-200 hover:bg-saffron-50 dark:hover:bg-stone-800 cursor-pointer"
                           >
-                            <Edit3 className="w-3.5 h-3.5" />
+                            <Edit3 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                             Rename Chat
                           </button>
                           <button
                             type="button"
                             onClick={() => void handleArchiveToggle(conv)}
-                            className="w-full px-3 py-2 text-left flex items-center gap-2 text-stone-700 dark:text-stone-200 hover:bg-saffron-50 dark:hover:bg-stone-800 cursor-pointer"
+                            className="w-full px-3.5 py-2.5 sm:px-3 sm:py-2 text-left flex items-center gap-2 text-stone-700 dark:text-stone-200 hover:bg-saffron-50 dark:hover:bg-stone-800 cursor-pointer"
                           >
                             {conv.archivedAt ? (
                               <>
-                                <ArchiveRestore className="w-3.5 h-3.5" />
+                                <ArchiveRestore className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                                 Restore Chat
                               </>
                             ) : (
                               <>
-                                <Archive className="w-3.5 h-3.5" />
+                                <Archive className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                                 Archive Chat
                               </>
                             )}
@@ -1710,9 +1710,9 @@ export function BappaAssistant({
                           <button
                             type="button"
                             onClick={() => void handleCopyConversation(conv)}
-                            className="w-full px-3 py-2 text-left flex items-center gap-2 text-stone-700 dark:text-stone-200 hover:bg-saffron-50 dark:hover:bg-stone-800 cursor-pointer"
+                            className="w-full px-3.5 py-2.5 sm:px-3 sm:py-2 text-left flex items-center gap-2 text-stone-700 dark:text-stone-200 hover:bg-saffron-50 dark:hover:bg-stone-800 cursor-pointer"
                           >
-                            <Copy className="w-3.5 h-3.5" />
+                            <Copy className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                             Copy Conversation
                           </button>
                           <div className="my-1 border-t border-[#E6DAC4] dark:border-stone-800" />
@@ -1722,9 +1722,9 @@ export function BappaAssistant({
                               setMenuOpenConvId(null);
                               setDeleteTargetConv(conv);
                             }}
-                            className="w-full px-3 py-2 text-left flex items-center gap-2 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
+                            className="w-full px-3.5 py-2.5 sm:px-3 sm:py-2 text-left flex items-center gap-2 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                             Delete Chat
                           </button>
                         </motion.div>
@@ -1744,9 +1744,9 @@ export function BappaAssistant({
           <button
             type="button"
             onClick={() => setClearAllStep(1)}
-            className="w-full py-2 px-3 rounded-xl text-[11px] font-medium text-stone-600 dark:text-stone-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50/70 dark:hover:bg-red-950/30 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            className="w-full min-h-[48px] sm:min-h-0 py-2.5 sm:py-2 px-3 rounded-xl text-[15px] sm:text-[11px] font-medium text-stone-600 dark:text-stone-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50/70 dark:hover:bg-red-950/30 flex items-center justify-center gap-2 sm:gap-1.5 transition-colors cursor-pointer"
           >
-            <Trash2 className="w-3.5 h-3.5" />
+            <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
             Clear All {showArchived ? 'Archived' : 'History'}
           </button>
         </div>
@@ -1812,23 +1812,23 @@ export function BappaAssistant({
                   <div className="min-w-0">
                     <h3
                       id="bappa-confirm-import-title"
-                      className="text-base font-bold text-stone-900 dark:text-stone-50"
+                      className="text-[20px] sm:text-base font-bold text-stone-900 dark:text-stone-50 leading-snug"
                     >
                       Confirm Saving {confirmAlert.records.length} Record
                       {confirmAlert.records.length > 1 ? 's' : ''}
                     </h3>
-                    <p className="text-xs text-stone-600 dark:text-stone-400 mt-0.5">
+                    <p className="text-[15px] sm:text-xs text-stone-600 dark:text-stone-400 mt-1 leading-relaxed">
                       New entries will be added cleanly to the Mangalmurti Mandal database without
                       overwriting existing records.
                     </p>
                   </div>
                 </div>
 
-                <div className="rounded-xl bg-[#F3EBDC] dark:bg-[#120F0D] border border-[#E2D3BA] dark:border-stone-800 p-3.5 space-y-2 text-xs">
+                <div className="rounded-xl bg-[#F3EBDC] dark:bg-[#120F0D] border border-[#E2D3BA] dark:border-stone-800 p-3.5 space-y-2 text-[15px] sm:text-xs">
                   {confirmAlert.records.slice(0, 6).map((r) => (
                     <div key={r.id} className="flex items-center justify-between gap-2">
                       <span className="truncate text-stone-800 dark:text-stone-200">
-                        <strong className="uppercase text-[10px] text-saffron-700 dark:text-amber-400 mr-1.5">
+                        <strong className="uppercase text-xs sm:text-[10px] text-saffron-700 dark:text-amber-400 mr-1.5">
                           {r.module}
                         </strong>
                         {r.personOrVendor || r.title} ({r.festivalYear})
@@ -1839,30 +1839,31 @@ export function BappaAssistant({
                     </div>
                   ))}
                   {confirmAlert.records.length > 6 && (
-                    <p className="text-[11px] text-stone-500 pt-1 border-t border-[#E2D3BA] dark:border-stone-800">
+                    <p className="text-sm sm:text-[11px] text-stone-500 pt-1 border-t border-[#E2D3BA] dark:border-stone-800">
                       + {confirmAlert.records.length - 6} more approved records
                     </p>
                   )}
                 </div>
 
                 {confirmAlert.sourceFiles.length > 0 && (
-                  <label className="flex items-center gap-2 text-xs text-stone-700 dark:text-stone-300 cursor-pointer">
+                  <label className="flex items-center gap-2.5 text-[15px] sm:text-xs text-stone-700 dark:text-stone-300 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={archiveSourceFiles}
                       onChange={(e) => setArchiveSourceFiles(e.target.checked)}
-                      className="rounded border-stone-300 accent-saffron-600"
+                      className="w-5 h-5 sm:w-4 sm:h-4 rounded border-stone-300 accent-saffron-600 shrink-0"
                     />
                     Also log source file in Mandal Documents archive
                   </label>
                 )}
 
-                <div className="flex items-center justify-end gap-2.5 pt-1">
+                <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 pt-1">
                   <Button
                     variant="outline"
                     size="sm"
                     disabled={confirmingSave}
                     onClick={() => setConfirmAlert(null)}
+                    className="w-full sm:w-auto"
                   >
                     Cancel
                   </Button>
@@ -1870,11 +1871,12 @@ export function BappaAssistant({
                     size="sm"
                     disabled={confirmingSave}
                     onClick={() => void executeConfirmedImport()}
+                    className="w-full sm:w-auto"
                   >
                     {confirmingSave ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <Loader2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 animate-spin" />
                     ) : (
-                      <Check className="w-3.5 h-3.5" />
+                      <Check className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                     )}
                     {confirmingSave ? 'Saving...' : 'Confirm & Save'}
                   </Button>
@@ -1906,20 +1908,21 @@ export function BappaAssistant({
               className="w-full max-w-sm rounded-2xl border border-[#DFD1B8] dark:border-stone-700 bg-[#FBF6EB] dark:bg-[#1B1714] p-5 shadow-2xl space-y-4"
             >
               <div className="space-y-1.5">
-                <h3 className="text-base font-bold text-stone-900 dark:text-stone-50">
+                <h3 className="text-[20px] sm:text-base font-bold text-stone-900 dark:text-stone-50">
                   Delete Chat
                 </h3>
-                <p className="text-xs leading-relaxed text-stone-600 dark:text-stone-300">
+                <p className="text-base sm:text-xs leading-relaxed text-stone-600 dark:text-stone-300">
                   Are you sure you want to delete this conversation? Its messages and associated
                   chat attachments will be permanently removed.
                 </p>
               </div>
-              <div className="flex items-center justify-end gap-2">
+              <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2">
                 <Button
                   variant="outline"
                   size="sm"
                   disabled={deletingConv}
                   onClick={() => setDeleteTargetConv(null)}
+                  className="w-full sm:w-auto"
                 >
                   Cancel
                 </Button>
@@ -1928,8 +1931,9 @@ export function BappaAssistant({
                   size="sm"
                   disabled={deletingConv}
                   onClick={() => void executeDeleteConversation()}
+                  className="w-full sm:w-auto"
                 >
-                  {deletingConv ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                  {deletingConv ? <Loader2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 animate-spin" /> : null}
                   Delete
                 </Button>
               </div>
@@ -1959,16 +1963,16 @@ export function BappaAssistant({
               className="w-full max-w-sm rounded-2xl border border-[#DFD1B8] dark:border-stone-700 bg-[#FBF6EB] dark:bg-[#1B1714] p-5 shadow-2xl space-y-4"
             >
               <div className="space-y-1.5">
-                <h3 className="text-base font-bold text-stone-900 dark:text-stone-50">
+                <h3 className="text-[20px] sm:text-base font-bold text-stone-900 dark:text-stone-50">
                   {clearAllStep === 1 ? 'Clear All Chat History?' : 'Final Confirmation'}
                 </h3>
-                <p className="text-xs leading-relaxed text-stone-600 dark:text-stone-300">
+                <p className="text-base sm:text-xs leading-relaxed text-stone-600 dark:text-stone-300">
                   {clearAllStep === 1
                     ? 'This will permanently remove all conversations in this list along with their messages and chat attachments. Mandal ledger records will not be affected.'
                     : 'Please confirm once more — deleted chat history cannot be recovered.'}
                 </p>
               </div>
-              <div className="flex items-center justify-end gap-2">
+              <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2">
                 <Button
                   variant="outline"
                   size="sm"
@@ -2027,8 +2031,8 @@ export function BappaAssistant({
             )}
           >
             {/* Top Header Bar */}
-            <header className="bg-gradient-to-r from-[#EA580C] via-[#F97316] to-[#F59E0B] px-3 sm:px-4 py-2.5 pt-safe text-white flex items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+            <header className="bg-gradient-to-r from-[#EA580C] via-[#F97316] to-[#F59E0B] px-2.5 sm:px-4 py-2.5 pt-safe text-white flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-1 sm:gap-2 min-w-0">
                 {/* Mobile Back button -> minimizes chatbot */}
                 <button
                   type="button"
@@ -2039,9 +2043,9 @@ export function BappaAssistant({
                   }}
                   aria-label="Back and minimize chat"
                   title="Back / Minimize"
-                  className="sm:hidden h-11 w-11 inline-flex items-center justify-center rounded-xl hover:bg-white/20 active:bg-white/25 transition-colors cursor-pointer shrink-0"
+                  className="sm:hidden h-12 w-12 inline-flex items-center justify-center rounded-xl hover:bg-white/20 active:bg-white/25 transition-colors cursor-pointer shrink-0"
                 >
-                  <ArrowLeft className="w-5 h-5" />
+                  <ArrowLeft className="w-6 h-6" />
                 </button>
 
                 {/* Sidebar toggle (mobile drawer / desktop collapse) */}
@@ -2056,20 +2060,20 @@ export function BappaAssistant({
                   }}
                   aria-label="Toggle chat history sidebar"
                   title="Chat History"
-                  className="h-11 w-11 sm:h-9 sm:w-9 inline-flex items-center justify-center rounded-xl hover:bg-white/20 active:bg-white/25 transition-colors cursor-pointer shrink-0"
+                  className="h-12 w-12 sm:h-9 sm:w-9 inline-flex items-center justify-center rounded-xl hover:bg-white/20 active:bg-white/25 transition-colors cursor-pointer shrink-0"
                 >
-                  <PanelLeft className="w-4 h-4" />
+                  <PanelLeft className="w-5 h-5 sm:w-4 sm:h-4" />
                 </button>
 
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-9 h-9 rounded-full bg-[#FFF7EC] ring-2 ring-white/50 flex items-center justify-center shrink-0 overflow-hidden shadow-xs">
+                  <div className="w-10 h-10 sm:w-9 sm:h-9 rounded-full bg-[#FFF7EC] ring-2 ring-white/50 flex items-center justify-center shrink-0 overflow-hidden shadow-xs">
                     <CuteBappaMascot size="md" />
                   </div>
                   <div className="min-w-0">
-                    <h2 className="text-sm font-bold leading-tight truncate">
+                    <h2 className="text-[18px] sm:text-sm font-bold leading-tight truncate">
                       Bappa&apos;s Assistant
                     </h2>
-                    <p className="text-[11px] text-orange-50/95 truncate">
+                    <p className="text-[13px] sm:text-[11px] text-orange-50/95 truncate">
                       {activeConversation?.title && activeConversation.title !== 'New Chat'
                         ? activeConversation.title
                         : 'Mangalmurti Mandal Helper · Marathi, Hindi & English'}
@@ -2078,7 +2082,7 @@ export function BappaAssistant({
                 </div>
               </div>
 
-              <div className="flex items-center gap-1 shrink-0">
+              <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
                 {/* Voice playback language selector */}
                 <select
                   aria-label="Voice response language"
@@ -2106,9 +2110,9 @@ export function BappaAssistant({
                   onClick={handleNewChat}
                   aria-label="Start new conversation"
                   title="New Chat"
-                  className="h-11 w-11 sm:h-9 sm:w-9 inline-flex items-center justify-center rounded-xl hover:bg-white/20 active:bg-white/25 transition-colors cursor-pointer"
+                  className="h-12 w-12 sm:h-9 sm:w-9 inline-flex items-center justify-center rounded-xl hover:bg-white/20 active:bg-white/25 transition-colors cursor-pointer"
                 >
-                  <Plus className="w-4 h-4" />
+                  <Plus className="w-5 h-5 sm:w-4 sm:h-4" />
                 </button>
 
                 <button
@@ -2129,9 +2133,9 @@ export function BappaAssistant({
                   }}
                   aria-label="Close Bappa Assistant"
                   title="Close"
-                  className="h-11 w-11 sm:h-9 sm:w-9 inline-flex items-center justify-center rounded-xl hover:bg-white/20 active:bg-white/25 transition-colors cursor-pointer"
+                  className="h-12 w-12 sm:h-9 sm:w-9 inline-flex items-center justify-center rounded-xl hover:bg-white/20 active:bg-white/25 transition-colors cursor-pointer"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="w-5 h-5 sm:w-4 sm:h-4" />
                 </button>
               </div>
             </header>
@@ -2282,7 +2286,7 @@ export function BappaAssistant({
                                 {/* Chat Text Card — Strictly overflow-visible, NO internal scrollbars */}
                                 <div
                                   className={cn(
-                                    'rounded-2xl px-4 py-3 text-[13px] sm:text-sm leading-relaxed whitespace-pre-wrap break-words overflow-visible',
+                                    'rounded-2xl px-4 py-3.5 sm:py-3 text-base sm:text-sm leading-relaxed whitespace-pre-wrap break-words overflow-visible',
                                     isUser
                                       ? 'bg-gradient-to-br from-saffron-600 to-orange-500 text-white rounded-tr-xs shadow-xs'
                                       : msg.status === 'error'
@@ -2295,7 +2299,7 @@ export function BappaAssistant({
 
                                 {/* Verified DB Sources + Navigation Button + Message Action Controls */}
                                 {!isUser && msg.status !== 'error' && (
-                                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-1 text-[11px] text-stone-500 dark:text-stone-400">
+                                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-1 text-sm sm:text-[11px] text-stone-500 dark:text-stone-400">
                                     <span className="tabular-nums">
                                       {formatMessageTime(msg.createdAt)}
                                     </span>
@@ -2306,17 +2310,17 @@ export function BappaAssistant({
                                       </span>
                                     )}
 
-                                    <div className="flex items-center gap-1">
+                                    <div className="flex flex-wrap items-center gap-1">
                                       <button
                                         type="button"
                                         onClick={() => void handleCopyMessage(msg)}
-                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-stone-800 dark:hover:text-stone-100 transition-colors cursor-pointer"
+                                        className="inline-flex items-center gap-1.5 sm:gap-1 min-h-[38px] sm:min-h-0 px-2.5 py-1 sm:px-1.5 sm:py-0.5 rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-stone-800 dark:hover:text-stone-100 transition-colors cursor-pointer"
                                         title="Copy response"
                                       >
                                         {copiedMsgId === msg.id ? (
-                                          <Check className="w-3 h-3 text-emerald-600" />
+                                          <Check className="w-4 h-4 sm:w-3 sm:h-3 text-emerald-600" />
                                         ) : (
-                                          <Copy className="w-3 h-3" />
+                                          <Copy className="w-4 h-4 sm:w-3 sm:h-3" />
                                         )}
                                         <span>{copiedMsgId === msg.id ? 'Copied' : 'Copy'}</span>
                                       </button>
@@ -2324,7 +2328,7 @@ export function BappaAssistant({
                                       <button
                                         type="button"
                                         onClick={() => handleToggleSpeech(msg)}
-                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-stone-800 dark:hover:text-stone-100 transition-colors cursor-pointer"
+                                        className="inline-flex items-center gap-1.5 sm:gap-1 min-h-[38px] sm:min-h-0 px-2.5 py-1 sm:px-1.5 sm:py-0.5 rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-stone-800 dark:hover:text-stone-100 transition-colors cursor-pointer"
                                         title={
                                           isSpeakingThis
                                             ? speechPaused
@@ -2335,12 +2339,12 @@ export function BappaAssistant({
                                       >
                                         {isSpeakingThis ? (
                                           speechPaused ? (
-                                            <Play className="w-3 h-3 text-saffron-600" />
+                                            <Play className="w-4 h-4 sm:w-3 sm:h-3 text-saffron-600" />
                                           ) : (
-                                            <Pause className="w-3 h-3 text-saffron-600" />
+                                            <Pause className="w-4 h-4 sm:w-3 sm:h-3 text-saffron-600" />
                                           )
                                         ) : (
-                                          <Volume2 className="w-3 h-3" />
+                                          <Volume2 className="w-4 h-4 sm:w-3 sm:h-3" />
                                         )}
                                         <span>
                                           {isSpeakingThis
@@ -2355,10 +2359,10 @@ export function BappaAssistant({
                                         <button
                                           type="button"
                                           onClick={stopSpeechPlayback}
-                                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
+                                          className="inline-flex items-center gap-1.5 sm:gap-1 min-h-[38px] sm:min-h-0 px-2.5 py-1 sm:px-1.5 sm:py-0.5 rounded-md text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
                                           title="Stop voice"
                                         >
-                                          <Square className="w-2.5 h-2.5 fill-current" />
+                                          <Square className="w-3.5 h-3.5 sm:w-2.5 sm:h-2.5 fill-current" />
                                           <span>Stop</span>
                                         </button>
                                       )}
@@ -2367,10 +2371,10 @@ export function BappaAssistant({
                                         <button
                                           type="button"
                                           onClick={() => void handleRegenerate()}
-                                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-stone-800 dark:hover:text-stone-100 transition-colors cursor-pointer"
+                                          className="inline-flex items-center gap-1.5 sm:gap-1 min-h-[38px] sm:min-h-0 px-2.5 py-1 sm:px-1.5 sm:py-0.5 rounded-md hover:bg-black/5 dark:hover:bg-white/10 hover:text-stone-800 dark:hover:text-stone-100 transition-colors cursor-pointer"
                                           title="Regenerate response"
                                         >
-                                          <RefreshCw className="w-3 h-3" />
+                                          <RefreshCw className="w-4 h-4 sm:w-3 sm:h-3" />
                                           <span>Regenerate</span>
                                         </button>
                                       )}
@@ -2385,17 +2389,17 @@ export function BappaAssistant({
                                           onClick={() => {
                                             handleNavigateFromChat(msg.navigateTo!);
                                           }}
-                                          className="inline-flex items-center gap-1 font-semibold text-saffron-700 dark:text-amber-400 hover:underline cursor-pointer"
+                                          className="inline-flex items-center gap-1 min-h-[38px] sm:min-h-0 font-semibold text-saffron-700 dark:text-amber-400 hover:underline cursor-pointer"
                                         >
                                           Open {SECTION_LABELS[msg.navigateTo]}
-                                          <ArrowUpRight className="w-3.5 h-3.5" />
+                                          <ArrowUpRight className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                                         </button>
                                       )}
                                   </div>
                                 )}
 
                                 {isUser && (
-                                  <span className="text-[10px] text-stone-400 text-right px-1 tabular-nums">
+                                  <span className="text-xs sm:text-[10px] text-stone-400 text-right px-1 tabular-nums">
                                     {formatMessageTime(msg.createdAt)}
                                   </span>
                                 )}
@@ -2404,16 +2408,16 @@ export function BappaAssistant({
 
                             {/* Sign-In Required Instruction Card (when guest asks to Add / Update / Delete) */}
                             {!isUser && msg.authRequired && !currentUser && (
-                              <div className="w-full rounded-2xl border border-saffron-300 dark:border-amber-700/70 bg-[#FFF7EA] dark:bg-amber-950/25 p-3.5 sm:p-4 shadow-xs space-y-3 overflow-visible">
+                              <div className="w-full rounded-2xl border border-saffron-300 dark:border-amber-700/70 bg-[#FFF7EA] dark:bg-amber-950/25 p-4 shadow-xs space-y-3 overflow-visible">
                                 <div className="flex items-start gap-2.5">
-                                  <div className="w-8 h-8 rounded-xl bg-saffron-100 dark:bg-amber-900/60 text-saffron-700 dark:text-amber-300 flex items-center justify-center shrink-0 mt-0.5">
-                                    <Lock className="w-4 h-4" />
+                                  <div className="w-9 h-9 sm:w-8 sm:h-8 rounded-xl bg-saffron-100 dark:bg-amber-900/60 text-saffron-700 dark:text-amber-300 flex items-center justify-center shrink-0 mt-0.5">
+                                    <Lock className="w-5 h-5 sm:w-4 sm:h-4" />
                                   </div>
-                                  <div className="min-w-0 flex-1 space-y-1">
-                                    <p className="text-xs sm:text-[13px] font-bold text-stone-900 dark:text-stone-50">
+                                  <div className="min-w-0 flex-1 space-y-1.5">
+                                    <p className="text-[17px] sm:text-[13px] font-bold text-stone-900 dark:text-stone-50">
                                       Sign In Required · साइन इन आवश्यक आहे
                                     </p>
-                                    <p className="text-[11px] sm:text-xs text-stone-600 dark:text-stone-300 leading-relaxed">
+                                    <p className="text-[15px] sm:text-xs text-stone-600 dark:text-stone-300 leading-relaxed">
                                       1. Click <strong>Sign In Now</strong> below and enter your committee email &amp; password.
                                       <br />
                                       2. <strong>Forgot password?</strong> Click <strong>Reset Password (OTP)</strong> to get a 6-digit OTP on your registered mobile number.
@@ -2428,18 +2432,18 @@ export function BappaAssistant({
                                     variant="outline"
                                     size="sm"
                                     onClick={() => onRequireAuth('reset')}
-                                    className="h-9 px-3.5 text-xs justify-center bg-white dark:bg-[#1B1714]"
+                                    className="px-4 sm:px-3.5 justify-center bg-white dark:bg-[#1B1714]"
                                   >
-                                    <KeyRound className="w-3.5 h-3.5" />
+                                    <KeyRound className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                                     Reset Password (OTP)
                                   </Button>
                                   <Button
                                     type="button"
                                     size="sm"
                                     onClick={() => onRequireAuth('login')}
-                                    className="h-9 px-4 text-xs justify-center"
+                                    className="px-4 justify-center"
                                   >
-                                    <Lock className="w-3.5 h-3.5" />
+                                    <Lock className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                                     Sign In Now · साइन इन करा
                                   </Button>
                                 </div>
@@ -2450,18 +2454,18 @@ export function BappaAssistant({
                             {!isUser &&
                               msg.selectionPrompt &&
                               msg.selectionPrompt.options.length > 0 && (
-                                <div className="w-full rounded-2xl border border-amber-300 dark:border-amber-700/70 bg-[#FFF9EE] dark:bg-[#1E1A16] p-3.5 sm:p-4 shadow-xs space-y-2.5 overflow-visible">
+                                <div className="w-full rounded-2xl border border-amber-300 dark:border-amber-700/70 bg-[#FFF9EE] dark:bg-[#1E1A16] p-4 shadow-xs space-y-2.5 overflow-visible">
                                   <div className="flex items-center justify-between gap-2 pb-2 border-b border-black/10 dark:border-white/10">
-                                    <div className="flex items-center gap-2 min-w-0">
-                                      <div className="w-7 h-7 rounded-lg bg-amber-100 dark:bg-amber-900/50 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
-                                        <Search className="w-3.5 h-3.5" />
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                      <div className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg bg-amber-100 dark:bg-amber-900/50 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+                                        <Search className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                                       </div>
                                       <div className="min-w-0">
-                                        <p className="text-xs sm:text-[13px] font-bold text-stone-900 dark:text-stone-50 truncate">
+                                        <p className="text-[17px] sm:text-[13px] font-bold text-stone-900 dark:text-stone-50 leading-snug">
                                           Select the exact {msg.selectionPrompt.module} to{' '}
                                           {msg.selectionPrompt.operation}
                                         </p>
-                                        <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                                        <p className="text-sm sm:text-[11px] text-stone-500 dark:text-stone-400">
                                           {msg.selectionPrompt.totalMatched} matching database record
                                           {msg.selectionPrompt.totalMatched === 1 ? '' : 's'} found
                                         </p>
@@ -2469,17 +2473,17 @@ export function BappaAssistant({
                                     </div>
                                   </div>
 
-                                  <div className="space-y-1.5">
+                                  <div className="space-y-2">
                                     {msg.selectionPrompt.options.map((opt) => (
                                       <div
                                         key={opt.id}
-                                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E5D3B8] dark:border-stone-700 bg-white/85 dark:bg-[#161310] px-3 py-2"
+                                        className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#E5D3B8] dark:border-stone-700 bg-white/85 dark:bg-[#161310] px-3.5 py-2.5 sm:px-3 sm:py-2"
                                       >
                                         <div className="min-w-0 flex-1">
-                                          <p className="text-xs font-semibold text-stone-900 dark:text-stone-100 truncate">
+                                          <p className="text-base sm:text-xs font-semibold text-stone-900 dark:text-stone-100 truncate">
                                             {opt.label}
                                           </p>
-                                          <p className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
+                                          <p className="text-sm sm:text-[11px] text-stone-500 dark:text-stone-400 truncate">
                                             {opt.sublabel}
                                           </p>
                                         </div>
@@ -2494,15 +2498,15 @@ export function BappaAssistant({
                                           disabled={streaming}
                                           onClick={() => void sendMessage(opt.selectPrompt)}
                                           className={cn(
-                                            'h-8 px-3 text-[11px] shrink-0',
+                                            'sm:h-8 px-4 sm:px-3 sm:text-[11px] shrink-0',
                                             msg.selectionPrompt?.operation === 'delete' &&
                                               'border-red-300 text-red-700 hover:bg-red-50 dark:border-red-800 dark:text-red-300 dark:hover:bg-red-950/40',
                                           )}
                                         >
                                           {msg.selectionPrompt?.operation === 'delete' ? (
-                                            <Trash2 className="w-3 h-3" />
+                                            <Trash2 className="w-4 h-4 sm:w-3 sm:h-3" />
                                           ) : (
-                                            <Edit3 className="w-3 h-3" />
+                                            <Edit3 className="w-4 h-4 sm:w-3 sm:h-3" />
                                           )}
                                           Select
                                         </Button>
@@ -2605,16 +2609,16 @@ export function BappaAssistant({
                                               >
                                                 {opLabel}
                                               </span>
-                                              <span className="text-[11px] font-mono font-semibold text-stone-600 dark:text-stone-300 tabular-nums">
+                                              <span className="text-sm sm:text-[11px] font-mono font-semibold text-stone-600 dark:text-stone-300 tabular-nums">
                                                 {plan.affectedCount}{' '}
                                                 {plan.affectedCount === 1 ? 'record' : 'records'}
                                               </span>
                                             </div>
-                                            <p className="text-xs sm:text-[13px] font-bold text-stone-900 dark:text-stone-50 mt-0.5 leading-snug">
+                                            <p className="text-[17px] sm:text-[13px] font-bold text-stone-900 dark:text-stone-50 mt-1 sm:mt-0.5 leading-snug">
                                               {plan.title}
                                             </p>
                                             {plan.criteriaSummary && (
-                                              <p className="text-[11px] text-stone-600 dark:text-stone-400 mt-0.5">
+                                              <p className="text-sm sm:text-[11px] text-stone-600 dark:text-stone-400 mt-0.5">
                                                 Scope: {plan.criteriaSummary}
                                               </p>
                                             )}
@@ -2626,7 +2630,7 @@ export function BappaAssistant({
                                       {plan.warningMessage && isPending && (
                                         <p
                                           className={cn(
-                                            'text-xs leading-relaxed rounded-xl px-3 py-2 border',
+                                            'text-[15px] sm:text-xs leading-relaxed rounded-xl px-3.5 py-2.5 sm:px-3 sm:py-2 border',
                                             plan.isDestructive
                                               ? 'bg-red-100/70 dark:bg-red-950/50 border-red-200 dark:border-red-900/60 text-red-800 dark:text-red-200 font-medium'
                                               : 'bg-white/70 dark:bg-black/20 border-black/5 dark:border-white/10 text-stone-700 dark:text-stone-200',
@@ -2638,13 +2642,13 @@ export function BappaAssistant({
 
                                       {/* Source Files Info */}
                                       {plan.sourceFiles && plan.sourceFiles.length > 0 && (
-                                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-stone-600 dark:text-stone-300">
-                                          <FileSpreadsheet className="w-3.5 h-3.5 text-saffron-600 shrink-0" />
+                                        <div className="flex flex-wrap items-center gap-1.5 text-sm sm:text-[11px] text-stone-600 dark:text-stone-300">
+                                          <FileSpreadsheet className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-saffron-600 shrink-0" />
                                           <span className="font-medium">Source:</span>
                                           {plan.sourceFiles.map((sf, idx) => (
                                             <span
                                               key={`${sf.fileName}-${idx}`}
-                                              className="px-2 py-0.5 rounded-md bg-white/80 dark:bg-stone-800 border border-black/10 dark:border-stone-700 font-mono text-[10px]"
+                                              className="px-2 py-0.5 rounded-md bg-white/80 dark:bg-stone-800 border border-black/10 dark:border-stone-700 font-mono text-xs sm:text-[10px]"
                                             >
                                               {sf.fileName}
                                               {sf.year ? ` (${sf.year})` : ''}
@@ -2655,7 +2659,7 @@ export function BappaAssistant({
 
                                       {/* Affected Records Preview (inline, zero inner scrollbars) */}
                                       {plan.targets.length > 0 && (
-                                        <div className="space-y-1.5">
+                                        <div className="space-y-2 sm:space-y-1.5">
                                           {plan.targets.slice(0, 12).map((target, tIdx) => {
                                             const diffKeys = target.proposedValues
                                               ? Object.keys(target.proposedValues)
@@ -2663,7 +2667,7 @@ export function BappaAssistant({
                                             return (
                                               <div
                                                 key={`${target.id || target.label}-${tIdx}`}
-                                                className="rounded-xl border border-black/10 dark:border-white/10 bg-white/80 dark:bg-[#171310] px-3 py-2 text-xs space-y-1"
+                                                className="rounded-xl border border-black/10 dark:border-white/10 bg-white/80 dark:bg-[#171310] px-3.5 py-2.5 sm:px-3 sm:py-2 text-[15px] sm:text-xs space-y-1"
                                               >
                                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                                   <div className="min-w-0">
@@ -2671,12 +2675,12 @@ export function BappaAssistant({
                                                       {target.label}
                                                     </span>
                                                     {target.sublabel && (
-                                                      <span className="text-[11px] text-stone-500 dark:text-stone-400 ml-1.5">
+                                                      <span className="text-sm sm:text-[11px] text-stone-500 dark:text-stone-400 ml-1.5">
                                                         · {target.sublabel}
                                                       </span>
                                                     )}
                                                   </div>
-                                                  <div className="flex items-center gap-1.5 text-[11px] shrink-0">
+                                                  <div className="flex items-center gap-1.5 text-sm sm:text-[11px] shrink-0">
                                                     <span className="font-mono uppercase font-semibold text-saffron-700 dark:text-amber-400">
                                                       {MODULE_LABELS[target.module]?.label ||
                                                         target.module}
@@ -2709,7 +2713,7 @@ export function BappaAssistant({
                                                       return (
                                                         <span
                                                           key={field}
-                                                          className="inline-flex items-center gap-1 rounded-md bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/60 px-2 py-0.5 text-[11px] text-stone-800 dark:text-stone-100"
+                                                          className="inline-flex items-center gap-1 rounded-md bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/60 px-2 py-0.5 text-sm sm:text-[11px] text-stone-800 dark:text-stone-100"
                                                         >
                                                           <span className="font-medium text-stone-500 dark:text-stone-400">
                                                             {field}:
@@ -2719,7 +2723,7 @@ export function BappaAssistant({
                                                               <span className="line-through text-stone-400 font-mono">
                                                                 {fmtVal(oldVal)}
                                                               </span>
-                                                              <ArrowRight className="w-3 h-3 text-saffron-600 shrink-0" />
+                                                              <ArrowRight className="w-3.5 h-3.5 sm:w-3 sm:h-3 text-saffron-600 shrink-0" />
                                                             </>
                                                           )}
                                                           <span className="font-semibold font-mono text-emerald-700 dark:text-emerald-400">
@@ -2732,12 +2736,12 @@ export function BappaAssistant({
                                                 )}
 
                                                 {target.matchedBy && (
-                                                  <p className="text-[10px] text-stone-500 dark:text-stone-400">
+                                                  <p className="text-xs sm:text-[10px] text-stone-500 dark:text-stone-400">
                                                     Match: {target.matchedBy}
                                                   </p>
                                                 )}
                                                 {target.conflictNote && (
-                                                  <p className="text-[11px] text-amber-800 dark:text-amber-300 font-medium">
+                                                  <p className="text-sm sm:text-[11px] text-amber-800 dark:text-amber-300 font-medium">
                                                     ⚠ {target.conflictNote}
                                                   </p>
                                                 )}
@@ -2745,7 +2749,7 @@ export function BappaAssistant({
                                             );
                                           })}
                                           {(plan.targets.length > 12 || remainingCount > 0) && (
-                                            <p className="text-[11px] text-stone-600 dark:text-stone-400 px-1 font-medium tabular-nums">
+                                            <p className="text-sm sm:text-[11px] text-stone-600 dark:text-stone-400 px-1 font-medium tabular-nums">
                                               +{' '}
                                               {Math.max(0, plan.targets.length - 12) +
                                                 remainingCount}{' '}
@@ -2757,8 +2761,8 @@ export function BappaAssistant({
 
                                       {/* Permission Notice */}
                                       {isPending && !plan.hasPermission && (
-                                        <div className="flex items-start gap-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 px-3 py-2 text-[11px] text-amber-900 dark:text-amber-200">
-                                          <Lock className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                                        <div className="flex items-start gap-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 px-3.5 py-2.5 sm:px-3 sm:py-2 text-sm sm:text-[11px] text-amber-900 dark:text-amber-200">
+                                          <Lock className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0 mt-0.5" />
                                           <span>
                                             {plan.permissionReason ||
                                               'Sign in with an authorized committee role to execute this action.'}
@@ -2768,7 +2772,7 @@ export function BappaAssistant({
 
                                       {/* Footer: Pending Confirmation Buttons OR Terminal Result */}
                                       {isPending ? (
-                                        <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-black/10 dark:border-white/10">
+                                        <div className="flex flex-col-reverse sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-end gap-2 pt-2 border-t border-black/10 dark:border-white/10">
                                           <Button
                                             type="button"
                                             variant="secondary"
@@ -2777,30 +2781,30 @@ export function BappaAssistant({
                                             onClick={() =>
                                               void handleActionPlanDecision(msg, plan, 'cancel')
                                             }
-                                            className="h-9 px-3.5 text-xs"
+                                            className="px-4 sm:px-3.5"
                                           >
                                             Cancel
                                           </Button>
 
                                           {!currentUser ? (
-                                            <div className="flex items-center gap-1.5">
+                                            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-1.5">
                                               <Button
                                                 type="button"
                                                 variant="outline"
                                                 size="sm"
                                                 onClick={() => onRequireAuth('reset')}
-                                                className="h-9 px-3 text-xs"
+                                                className="px-3.5 sm:px-3"
                                               >
-                                                <KeyRound className="w-3.5 h-3.5" />
+                                                <KeyRound className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                                                 Reset OTP
                                               </Button>
                                               <Button
                                                 type="button"
                                                 size="sm"
                                                 onClick={() => onRequireAuth('login')}
-                                                className="h-9 px-4 text-xs"
+                                                className="px-4"
                                               >
-                                                <Lock className="w-3.5 h-3.5" />
+                                                <Lock className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                                                 Sign In to Confirm
                                               </Button>
                                             </div>
@@ -2813,25 +2817,25 @@ export function BappaAssistant({
                                                 void handleActionPlanDecision(msg, plan, 'confirm')
                                               }
                                               className={cn(
-                                                'h-9 px-4 text-xs',
+                                                'px-4',
                                                 plan.isDestructive
                                                   ? 'bg-red-600 hover:bg-red-700 text-white border-red-600'
                                                   : '',
                                               )}
                                             >
                                               {isBusy ? (
-                                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                                <Loader2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 animate-spin" />
                                               ) : plan.isDestructive ? (
-                                                <Trash2 className="w-3.5 h-3.5" />
+                                                <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                                               ) : (
-                                                <Check className="w-3.5 h-3.5" />
+                                                <Check className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                                               )}
                                               {isBusy ? 'Executing...' : confirmLabel}
                                             </Button>
                                           )}
                                         </div>
                                       ) : (
-                                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-black/10 dark:border-white/10 text-xs">
+                                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-black/10 dark:border-white/10 text-[15px] sm:text-xs">
                                           <span
                                             className={cn(
                                               'font-semibold flex items-center gap-1.5',
@@ -2843,11 +2847,11 @@ export function BappaAssistant({
                                             )}
                                           >
                                             {isExecuted ? (
-                                              <CheckCircle2 className="w-4 h-4 shrink-0" />
+                                              <CheckCircle2 className="w-5 h-5 sm:w-4 sm:h-4 shrink-0" />
                                             ) : isCancelled ? (
-                                              <XCircle className="w-4 h-4 shrink-0" />
+                                              <XCircle className="w-5 h-5 sm:w-4 sm:h-4 shrink-0" />
                                             ) : (
-                                              <AlertTriangle className="w-4 h-4 shrink-0" />
+                                              <AlertTriangle className="w-5 h-5 sm:w-4 sm:h-4 shrink-0" />
                                             )}
                                             <span>
                                               {plan.executionSummary ||
@@ -2873,7 +2877,7 @@ export function BappaAssistant({
                                               >
                                                 View in{' '}
                                                 {MODULE_LABELS[plan.module as AiRecordModule].label}
-                                                <ArrowUpRight className="w-3.5 h-3.5" />
+                                                <ArrowUpRight className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                                               </button>
                                             )}
                                         </div>
@@ -2897,25 +2901,25 @@ export function BappaAssistant({
                                       [msg.id]: true,
                                     }))
                                   }
-                                  className="inline-flex items-center gap-1.5 text-[11px] font-medium text-stone-600 dark:text-stone-400 hover:text-saffron-700 dark:hover:text-amber-400 px-2 py-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer"
+                                    className="inline-flex items-center gap-1.5 text-[15px] sm:text-[11px] font-medium text-stone-600 dark:text-stone-400 hover:text-saffron-700 dark:hover:text-amber-400 px-2.5 py-2 sm:px-2 sm:py-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer"
                                 >
-                                  <ChevronDown className="w-3.5 h-3.5" />
+                                  <ChevronDown className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                                   Show all {msg.extractedRecords.length} extracted file row(s)
                                 </button>
                               ) : (
-                              <div className="w-full rounded-2xl border border-[#E5C69A] dark:border-amber-800/60 bg-[#FBF6EB] dark:bg-[#1E1A16] p-3.5 sm:p-4 shadow-xs space-y-3 overflow-visible">
+                              <div className="w-full rounded-2xl border border-[#E5C69A] dark:border-amber-800/60 bg-[#FBF6EB] dark:bg-[#1E1A16] p-4 shadow-xs space-y-3 overflow-visible">
                                 <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#E8DAC2] dark:border-stone-800">
                                   <div>
-                                    <p className="text-xs sm:text-[13px] font-bold text-stone-900 dark:text-stone-50">
+                                    <p className="text-[17px] sm:text-[13px] font-bold text-stone-900 dark:text-stone-50">
                                       Extracted Records Preview ({msg.extractedRecords.length})
                                     </p>
-                                    <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                                    <p className="text-sm sm:text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
                                       Review, edit, or toggle rows before confirming save.
                                     </p>
                                   </div>
                                   <div className="flex items-center gap-2">
                                     {msg.importSummary && (
-                                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                                      <span className="inline-flex items-center gap-1 text-[15px] sm:text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                                         <CheckCircle2 className="w-4 h-4" />
                                         {msg.importSummary}
                                       </span>
@@ -2929,9 +2933,9 @@ export function BappaAssistant({
                                             [msg.id]: false,
                                           }))
                                         }
-                                        className="inline-flex items-center gap-1 text-[11px] font-medium text-stone-500 hover:text-stone-800 dark:hover:text-stone-200 cursor-pointer"
+                                        className="inline-flex items-center gap-1 text-sm sm:text-[11px] font-medium text-stone-500 hover:text-stone-800 dark:hover:text-stone-200 cursor-pointer"
                                       >
-                                        <ChevronUp className="w-3.5 h-3.5" />
+                                        <ChevronUp className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                                         Hide
                                       </button>
                                     )}
@@ -2949,7 +2953,7 @@ export function BappaAssistant({
                                       <div
                                         key={row.id}
                                         className={cn(
-                                          'rounded-xl border p-3 text-xs space-y-2 transition-colors',
+                                          'rounded-xl border p-3.5 sm:p-3 text-[15px] sm:text-xs space-y-2 transition-colors',
                                           row.imported
                                             ? 'border-emerald-300/80 dark:border-emerald-800/60 bg-emerald-50/50 dark:bg-emerald-950/20'
                                             : validation.status === 'valid'
@@ -2960,7 +2964,7 @@ export function BappaAssistant({
                                         )}
                                       >
                                         <div className="flex flex-wrap items-center justify-between gap-2">
-                                          <label className="flex items-center gap-2 min-w-0 cursor-pointer">
+                                          <label className="flex items-center gap-2.5 sm:gap-2 min-w-0 cursor-pointer">
                                             <input
                                               type="checkbox"
                                               checked={row.approved}
@@ -2971,14 +2975,14 @@ export function BappaAssistant({
                                                   approved: e.target.checked,
                                                 }))
                                               }
-                                              className="rounded border-stone-400 accent-saffron-600 shrink-0"
+                                              className="w-5 h-5 sm:w-4 sm:h-4 rounded border-stone-400 accent-saffron-600 shrink-0"
                                             />
                                             <span className="font-semibold text-stone-900 dark:text-stone-100 truncate">
                                               #{rowIndex + 1} · {row.personOrVendor || row.title || 'Untitled'}
                                             </span>
                                           </label>
 
-                                          <div className="flex items-center gap-2 text-[11px] shrink-0">
+                                          <div className="flex items-center gap-2 text-sm sm:text-[11px] shrink-0">
                                             <span className="font-mono uppercase font-semibold text-saffron-700 dark:text-amber-400">
                                               {MODULE_LABELS[row.module].label} · {row.festivalYear}
                                             </span>
@@ -3009,9 +3013,9 @@ export function BappaAssistant({
                                                 onClick={() =>
                                                   setEditingRowKey(isEditingRow ? null : rowKey)
                                                 }
-                                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-[#DFCEB2] dark:border-stone-700 bg-[#FBF6EB] dark:bg-stone-900 text-stone-700 dark:text-stone-200 hover:border-saffron-400 cursor-pointer"
+                                                className="inline-flex items-center gap-1 min-h-[38px] sm:min-h-0 px-2.5 py-1 sm:px-2 sm:py-0.5 rounded-md border border-[#DFCEB2] dark:border-stone-700 bg-[#FBF6EB] dark:bg-stone-900 text-stone-700 dark:text-stone-200 hover:border-saffron-400 cursor-pointer"
                                               >
-                                                <Edit3 className="w-3 h-3" />
+                                                <Edit3 className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                                                 {isEditingRow ? 'Done' : 'Edit'}
                                               </button>
                                             )}
@@ -3019,9 +3023,9 @@ export function BappaAssistant({
                                         </div>
 
                                         {isEditingRow ? (
-                                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-2 pt-1">
                                             <div>
-                                              <label className="text-[11px] text-stone-500 block mb-0.5">
+                                              <label className="text-sm sm:text-[11px] text-stone-500 block mb-1 sm:mb-0.5">
                                                 Section
                                               </label>
                                               <Select
@@ -3032,7 +3036,7 @@ export function BappaAssistant({
                                                     module: e.target.value as AiRecordModule,
                                                   }))
                                                 }
-                                                className="h-11 sm:h-8 text-base sm:text-xs"
+                                                className="h-12 sm:h-8 text-base sm:text-xs"
                                               >
                                                 <option value="donation">Donations</option>
                                                 <option value="expense">Expenses</option>
@@ -3042,7 +3046,7 @@ export function BappaAssistant({
                                               </Select>
                                             </div>
                                             <div>
-                                              <label className="text-[11px] text-stone-500 block mb-0.5">
+                                              <label className="text-sm sm:text-[11px] text-stone-500 block mb-1 sm:mb-0.5">
                                                 Festival Year
                                               </label>
                                               <Input
@@ -3058,11 +3062,11 @@ export function BappaAssistant({
                                                     festivalYear: yr || prev.festivalYear,
                                                   }));
                                                 }}
-                                                className="h-11 sm:h-8 text-base sm:text-xs font-mono"
+                                                className="h-12 sm:h-8 text-base sm:text-xs font-mono"
                                               />
                                             </div>
                                             <div>
-                                              <label className="text-[11px] text-stone-500 block mb-0.5">
+                                              <label className="text-sm sm:text-[11px] text-stone-500 block mb-1 sm:mb-0.5">
                                                 Name / Donor / Vendor
                                               </label>
                                               <Input
@@ -3076,11 +3080,11 @@ export function BappaAssistant({
                                                     ),
                                                   }))
                                                 }
-                                                className="h-11 sm:h-8 text-base sm:text-xs"
+                                                className="h-12 sm:h-8 text-base sm:text-xs"
                                               />
                                             </div>
                                             <div>
-                                              <label className="text-[11px] text-stone-500 block mb-0.5">
+                                              <label className="text-sm sm:text-[11px] text-stone-500 block mb-1 sm:mb-0.5">
                                                 Title / Item
                                               </label>
                                               <Input
@@ -3091,11 +3095,11 @@ export function BappaAssistant({
                                                     title: e.target.value,
                                                   }))
                                                 }
-                                                className="h-11 sm:h-8 text-base sm:text-xs"
+                                                className="h-12 sm:h-8 text-base sm:text-xs"
                                               />
                                             </div>
                                             <div>
-                                              <label className="text-[11px] text-stone-500 block mb-0.5">
+                                              <label className="text-sm sm:text-[11px] text-stone-500 block mb-1 sm:mb-0.5">
                                                 Amount (₹)
                                               </label>
                                               <Input
@@ -3113,11 +3117,11 @@ export function BappaAssistant({
                                                     amount: Number(clean) || 0,
                                                   }));
                                                 }}
-                                                className="h-11 sm:h-8 text-base sm:text-xs font-mono"
+                                                className="h-12 sm:h-8 text-base sm:text-xs font-mono"
                                               />
                                             </div>
                                             <div>
-                                              <label className="text-[11px] text-stone-500 block mb-0.5">
+                                              <label className="text-sm sm:text-[11px] text-stone-500 block mb-1 sm:mb-0.5">
                                                 Mobile (10 digits)
                                               </label>
                                               <Input
@@ -3130,11 +3134,11 @@ export function BappaAssistant({
                                                     phone: sanitizePhoneInput(e.target.value),
                                                   }))
                                                 }
-                                                className="h-11 sm:h-8 text-base sm:text-xs font-mono"
+                                                className="h-12 sm:h-8 text-base sm:text-xs font-mono"
                                               />
                                             </div>
                                             <div>
-                                              <label className="text-[11px] text-stone-500 block mb-0.5">
+                                              <label className="text-sm sm:text-[11px] text-stone-500 block mb-1 sm:mb-0.5">
                                                 Date
                                               </label>
                                               <Input
@@ -3146,11 +3150,11 @@ export function BappaAssistant({
                                                     date: e.target.value,
                                                   }))
                                                 }
-                                                className="h-11 sm:h-8 text-base sm:text-xs"
+                                                className="h-12 sm:h-8 text-base sm:text-xs"
                                               />
                                             </div>
                                             <div>
-                                              <label className="text-[11px] text-stone-500 block mb-0.5">
+                                              <label className="text-sm sm:text-[11px] text-stone-500 block mb-1 sm:mb-0.5">
                                                 Payment Mode
                                               </label>
                                               <Select
@@ -3161,7 +3165,7 @@ export function BappaAssistant({
                                                     paymentMethod: e.target.value as PaymentMethod,
                                                   }))
                                                 }
-                                                className="h-11 sm:h-8 text-base sm:text-xs"
+                                                className="h-12 sm:h-8 text-base sm:text-xs"
                                               >
                                                 {(
                                                   [
@@ -3180,7 +3184,7 @@ export function BappaAssistant({
                                             </div>
                                           </div>
                                         ) : (
-                                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-stone-600 dark:text-stone-300">
+                                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm sm:text-[11px] text-stone-600 dark:text-stone-300">
                                             {row.amount > 0 && (
                                               <span className="font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-400">
                                                 {formatINR(row.amount)}
@@ -3202,12 +3206,12 @@ export function BappaAssistant({
 
                                         {/* Validation or Duplicate Reasons (Preserving Original Values) */}
                                         {row.isDuplicate && row.duplicateReason && (
-                                          <p className="text-[11px] text-amber-800 dark:text-amber-300">
+                                          <p className="text-sm sm:text-[11px] text-amber-800 dark:text-amber-300">
                                             Duplicate check: {row.duplicateReason}
                                           </p>
                                         )}
                                         {validation.issues.length > 0 && (
-                                          <div className="space-y-0.5 text-[11px] text-red-700 dark:text-red-300">
+                                          <div className="space-y-0.5 text-sm sm:text-[11px] text-red-700 dark:text-red-300">
                                             {validation.issues.map((iss, idx) => (
                                               <p key={`${iss.field}-${idx}`}>
                                                 Row #{rowIndex + 1} · {iss.field} (
@@ -3224,8 +3228,8 @@ export function BappaAssistant({
 
                                 {/* Footer Actions for Extracted Records */}
                                 {msg.extractedRecords.some((r) => !r.imported) ? (
-                                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E8DAC2] dark:border-stone-800">
-                                    <span className="text-[11px] text-stone-500 dark:text-stone-400 tabular-nums">
+                                  <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-2.5 pt-2 border-t border-[#E8DAC2] dark:border-stone-800">
+                                    <span className="text-sm sm:text-[11px] text-stone-500 dark:text-stone-400 tabular-nums">
                                       {
                                         msg.extractedRecords.filter((r) => r.approved && !r.imported)
                                           .length
@@ -3236,9 +3240,9 @@ export function BappaAssistant({
                                     <Button
                                       size="sm"
                                       onClick={() => requestSingleConfirmSave(msg)}
-                                      className="h-9 px-4 text-xs"
+                                      className="px-4"
                                     >
-                                      <Check className="w-3.5 h-3.5" />
+                                      <Check className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                                       Confirm & Save Selected
                                     </Button>
                                   </div>
@@ -3295,12 +3299,12 @@ export function BappaAssistant({
                           <div className="w-8 h-8 rounded-full bg-[#FFF4E3] dark:bg-amber-950/60 border border-[#F0C698] dark:border-amber-800/60 flex items-center justify-center shrink-0 mt-0.5">
                             <CuteBappaMascot size="sm" mood="thinking" />
                           </div>
-                          <div className="rounded-2xl rounded-tl-xs px-4 py-3 bg-[#FBF6EB] dark:bg-[#1E1A16] border border-[#E5D6BD] dark:border-stone-800 text-[13px] sm:text-sm leading-relaxed text-stone-800 dark:text-stone-100 whitespace-pre-wrap break-words overflow-visible shadow-2xs">
+                          <div className="rounded-2xl rounded-tl-xs px-4 py-3.5 sm:py-3 bg-[#FBF6EB] dark:bg-[#1E1A16] border border-[#E5D6BD] dark:border-stone-800 text-base sm:text-sm leading-relaxed text-stone-800 dark:text-stone-100 whitespace-pre-wrap break-words overflow-visible shadow-2xs">
                             {streamingText ? (
                               streamingText
                             ) : (
                               <span className="inline-flex items-center gap-1.5 text-stone-500 dark:text-stone-400">
-                                <Sparkles className="w-3.5 h-3.5 text-saffron-500 animate-pulse" />
+                                <Sparkles className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-saffron-500 animate-pulse" />
                                 <span>Bappa is thinking...</span>
                               </span>
                             )}
@@ -3319,18 +3323,18 @@ export function BappaAssistant({
                       <div
                         key={att.id}
                         className={cn(
-                          'inline-flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-xs max-w-[230px]',
+                          'inline-flex items-center gap-2 rounded-xl border px-3 py-2 sm:px-2.5 sm:py-1.5 text-sm sm:text-xs max-w-[250px]',
                           att.supported
                             ? 'border-[#E2CFAF] dark:border-stone-700 bg-[#F3EBDC] dark:bg-[#241E19] text-stone-800 dark:text-stone-100'
                             : 'border-amber-400 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200',
                         )}
                       >
                         {att.kind === 'image' ? (
-                          <ImageIcon className="w-3.5 h-3.5 text-saffron-600 shrink-0" />
+                          <ImageIcon className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-saffron-600 shrink-0" />
                         ) : att.kind === 'excel' || att.kind === 'csv' ? (
-                          <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          <FileSpreadsheet className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-emerald-600 shrink-0" />
                         ) : (
-                          <FileText className="w-3.5 h-3.5 text-saffron-600 shrink-0" />
+                          <FileText className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-saffron-600 shrink-0" />
                         )}
                         <span className="truncate font-medium">{att.fileName}</span>
                         <button
@@ -3339,9 +3343,9 @@ export function BappaAssistant({
                             setQueuedAttachments((prev) => prev.filter((item) => item.id !== att.id))
                           }
                           aria-label={`Remove ${att.fileName}`}
-                          className="text-stone-400 hover:text-red-600 cursor-pointer shrink-0"
+                          className="p-1 text-stone-400 hover:text-red-600 cursor-pointer shrink-0"
                         >
-                          <X className="w-3.5 h-3.5" />
+                          <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                         </button>
                       </div>
                     ))}
@@ -3349,11 +3353,11 @@ export function BappaAssistant({
                 )}
 
                 {/* ChatGPT-Style Bottom Composer (Auto-growing, ZERO scrollbar inside input) */}
-                <div className="p-3 sm:p-4 bg-[#FBF6EB] dark:bg-[#1B1714] border-t border-[#E6D7BE] dark:border-stone-800 shrink-0">
+                <div className="p-3 sm:p-4 pb-safe bg-[#FBF6EB] dark:bg-[#1B1714] border-t border-[#E6D7BE] dark:border-stone-800 shrink-0">
                   {listening && (
-                    <div className="mb-2 flex items-center justify-between gap-2 rounded-xl bg-orange-50 dark:bg-amber-950/40 border border-orange-200 dark:border-amber-800/60 px-3 py-1.5 text-xs text-saffron-800 dark:text-amber-200">
+                    <div className="mb-2 flex items-center justify-between gap-2 rounded-xl bg-orange-50 dark:bg-amber-950/40 border border-orange-200 dark:border-amber-800/60 px-3.5 py-2 sm:px-3 sm:py-1.5 text-[15px] sm:text-xs text-saffron-800 dark:text-amber-200">
                       <span className="inline-flex items-center gap-2 truncate">
-                        <Mic className="w-3.5 h-3.5 text-saffron-600 animate-pulse shrink-0" />
+                        <Mic className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-saffron-600 animate-pulse shrink-0" />
                         <span className="truncate">
                           {interimTranscript
                             ? `Hearing: "${interimTranscript}"`
@@ -3363,7 +3367,7 @@ export function BappaAssistant({
                       <button
                         type="button"
                         onClick={toggleVoiceInput}
-                        className="text-[11px] font-semibold text-red-600 hover:underline cursor-pointer shrink-0"
+                        className="text-sm sm:text-[11px] font-semibold text-red-600 hover:underline cursor-pointer shrink-0"
                       >
                         Stop
                       </button>
@@ -3383,7 +3387,7 @@ export function BappaAssistant({
                         }
                       }}
                       placeholder="Ask Bappa anything in Marathi, Hindi, or English..."
-                      className="w-full bg-transparent px-2 py-1.5 text-base sm:text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none resize-none overflow-hidden leading-relaxed"
+                      className="w-full bg-transparent px-2 py-2 sm:py-1.5 text-base sm:text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none resize-none overflow-hidden leading-relaxed"
                     />
 
                     <div className="flex items-center justify-between gap-2 pt-1.5 mt-1 border-t border-[#E6D8C0]/70 dark:border-stone-800/80">
@@ -3396,9 +3400,9 @@ export function BappaAssistant({
                               disabled={streaming}
                               title="Upload PDF, Word, Excel, CSV, or Image"
                               aria-label="Upload file"
-                              className="h-11 w-11 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-stone-600 dark:text-stone-300 hover:bg-[#EBDDC6] dark:hover:bg-stone-800 transition-colors cursor-pointer disabled:opacity-50"
+                              className="h-12 w-12 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-stone-600 dark:text-stone-300 hover:bg-[#EBDDC6] dark:hover:bg-stone-800 transition-colors cursor-pointer disabled:opacity-50"
                             >
-                              <Paperclip className="w-4 h-4" />
+                              <Paperclip className="w-5 h-5 sm:w-4 sm:h-4" />
                             </button>
 
                             <button
@@ -3407,9 +3411,9 @@ export function BappaAssistant({
                               disabled={streaming}
                               title="Scan receipt or register with camera"
                               aria-label="Capture photo with camera"
-                              className="h-11 w-11 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-stone-600 dark:text-stone-300 hover:bg-[#EBDDC6] dark:hover:bg-stone-800 transition-colors cursor-pointer disabled:opacity-50"
+                              className="h-12 w-12 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-stone-600 dark:text-stone-300 hover:bg-[#EBDDC6] dark:hover:bg-stone-800 transition-colors cursor-pointer disabled:opacity-50"
                             >
-                              <Camera className="w-4 h-4" />
+                              <Camera className="w-5 h-5 sm:w-4 sm:h-4" />
                             </button>
                           </>
                         )}
@@ -3420,7 +3424,7 @@ export function BappaAssistant({
                             aria-label="Voice input language"
                             value={inputVoiceLang}
                             onChange={(e) => setInputVoiceLang(e.target.value as InputVoiceLang)}
-                            className="h-10 sm:h-8 bg-transparent pl-2 pr-1 text-base sm:text-[11px] font-medium text-stone-700 dark:text-stone-200 focus:outline-none cursor-pointer"
+                            className="h-11 sm:h-8 bg-transparent pl-2.5 sm:pl-2 pr-1 text-base sm:text-[11px] font-medium text-stone-700 dark:text-stone-200 focus:outline-none cursor-pointer"
                           >
                             <option value="mr-IN">मराठी</option>
                             <option value="hi-IN">हिन्दी</option>
@@ -3433,13 +3437,13 @@ export function BappaAssistant({
                             title={listening ? 'Stop voice input' : 'Speak to Bappa'}
                             aria-label={listening ? 'Stop voice input' : 'Start voice input'}
                             className={cn(
-                              'h-10 w-10 sm:h-8 sm:w-8 rounded-lg inline-flex items-center justify-center transition-colors cursor-pointer',
+                              'h-11 w-11 sm:h-8 sm:w-8 rounded-lg inline-flex items-center justify-center transition-colors cursor-pointer',
                               listening
                                 ? 'bg-red-600 text-white'
                                 : 'text-stone-700 dark:text-stone-200 hover:bg-white/70 dark:hover:bg-stone-700',
                             )}
                           >
-                            {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                            {listening ? <MicOff className="w-5 h-5 sm:w-4 sm:h-4" /> : <Mic className="w-5 h-5 sm:w-4 sm:h-4" />}
                           </button>
                         </div>
                       </div>
@@ -3449,9 +3453,9 @@ export function BappaAssistant({
                           <button
                             type="button"
                             onClick={handleStopGenerating}
-                            className="h-11 sm:h-9 px-4 sm:px-3.5 rounded-xl bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
+                            className="h-12 sm:h-9 px-4 sm:px-3.5 rounded-xl bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 text-base sm:text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
                           >
-                            <Square className="w-3 h-3 fill-current" />
+                            <Square className="w-3.5 h-3.5 sm:w-3 sm:h-3 fill-current" />
                             Stop
                           </button>
                         ) : (
@@ -3460,9 +3464,9 @@ export function BappaAssistant({
                             onClick={() => void sendMessage()}
                             disabled={!input.trim() && queuedAttachments.length === 0}
                             aria-label="Send message"
-                            className="h-11 sm:h-9 px-4 sm:px-3.5 rounded-xl bg-gradient-to-r from-saffron-600 to-orange-500 hover:from-saffron-700 hover:to-orange-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-xs disabled:opacity-45 disabled:cursor-not-allowed transition-all cursor-pointer whitespace-nowrap"
+                            className="h-12 sm:h-9 px-4 sm:px-3.5 rounded-xl bg-gradient-to-r from-saffron-600 to-orange-500 hover:from-saffron-700 hover:to-orange-600 text-white text-base sm:text-xs font-semibold inline-flex items-center gap-1.5 shadow-xs disabled:opacity-45 disabled:cursor-not-allowed transition-all cursor-pointer whitespace-nowrap"
                           >
-                            <Send className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                            <Send className="w-5 h-5 sm:w-3.5 sm:h-3.5" />
                             <span className="hidden sm:inline">Send</span>
                           </button>
                         )}
@@ -3490,11 +3494,11 @@ export function BappaAssistant({
         whileTap={{ scale: 0.96 }}
         aria-label={open ? 'Close Bappa Assistant' : 'Ask Bappa'}
         className={cn(
-          'fixed bottom-[76px] lg:bottom-6 right-3 sm:right-6 z-40 group flex items-center gap-2 sm:gap-2.5 rounded-full pl-1.5 pr-3.5 sm:pr-4 py-1.5 min-h-[48px] text-white shadow-[0_12px_28px_-8px_rgba(234,88,12,0.55)] border border-amber-200/70 bg-gradient-to-r from-[#EA580C] via-[#F97316] to-[#F59E0B] hover:from-[#DC4F09] hover:to-[#E08A08] transition-all cursor-pointer',
+          'fixed bottom-[84px] lg:bottom-6 right-3 sm:right-6 z-40 group flex items-center gap-2.5 rounded-full pl-1.5 pr-4 py-1.5 min-h-[50px] text-white shadow-[0_12px_28px_-8px_rgba(234,88,12,0.55)] border border-amber-200/70 bg-gradient-to-r from-[#EA580C] via-[#F97316] to-[#F59E0B] hover:from-[#DC4F09] hover:to-[#E08A08] transition-all cursor-pointer',
           open && 'hidden sm:flex',
         )}
       >
-        <span className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-full overflow-hidden ring-2 ring-white/85 bg-[#FFF6EA] shrink-0">
+        <span className="relative w-10 h-10 rounded-full overflow-hidden ring-2 ring-white/85 bg-[#FFF6EA] shrink-0">
           <img
             src={ASSETS.emblem}
             alt="Bappa"
@@ -3502,7 +3506,7 @@ export function BappaAssistant({
             className="w-full h-full object-cover object-center"
           />
         </span>
-        <span className="text-xs sm:text-[13px] font-bold tracking-tight whitespace-nowrap">
+        <span className="text-[15px] sm:text-[13px] font-bold tracking-tight whitespace-nowrap">
           Ask Bappa 🧡
         </span>
       </motion.button>

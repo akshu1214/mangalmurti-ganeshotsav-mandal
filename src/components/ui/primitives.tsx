@@ -79,10 +79,10 @@ const buttonVariants = cva(
           'bg-marigold-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-stone-950 dark:hover:bg-amber-400',
       },
       size: {
-        sm: 'min-h-[44px] sm:min-h-0 h-11 sm:h-9 px-3.5 sm:px-3 text-xs',
-        md: 'min-h-[44px] sm:min-h-0 h-11 sm:h-10 px-4 text-sm',
-        lg: 'h-12 sm:h-11 px-5 text-sm',
-        icon: 'h-11 w-11 sm:h-10 sm:w-10 p-0',
+        sm: 'min-h-[48px] sm:min-h-0 h-12 sm:h-9 px-4 sm:px-3 text-base sm:text-xs font-semibold sm:font-medium',
+        md: 'min-h-[48px] sm:min-h-0 h-12 sm:h-10 px-5 sm:px-4 text-base sm:text-sm font-semibold sm:font-medium',
+        lg: 'min-h-[52px] sm:min-h-0 h-[52px] sm:h-11 px-6 sm:px-5 text-[17px] sm:text-sm font-semibold',
+        icon: 'h-12 w-12 sm:h-10 sm:w-10 p-0',
       },
     },
     defaultVariants: {
@@ -140,7 +140,10 @@ export function CardHeader({ className, ...props }: React.HTMLAttributes<HTMLDiv
 export function CardTitle({ className, ...props }: React.HTMLAttributes<HTMLHeadingElement>) {
   return (
     <h3
-      className={cn('text-sm sm:text-base font-semibold tracking-tight text-stone-900 dark:text-stone-50', className)}
+      className={cn(
+        'text-[19px] sm:text-base font-semibold tracking-tight leading-snug text-stone-900 dark:text-stone-50',
+        className,
+      )}
       {...props}
     />
   );
@@ -154,7 +157,10 @@ export function CardContent({ className, ...props }: React.HTMLAttributes<HTMLDi
 export function Label({ className, ...props }: React.LabelHTMLAttributes<HTMLLabelElement>) {
   return (
     <label
-      className={cn('block text-xs font-medium text-stone-700 dark:text-stone-300 mb-1.5', className)}
+      className={cn(
+        'block text-base sm:text-xs font-semibold sm:font-medium text-stone-800 dark:text-stone-200 mb-2 sm:mb-1.5 leading-snug',
+        className,
+      )}
       {...props}
     />
   );
@@ -164,7 +170,7 @@ export function Input({ className, ...props }: React.InputHTMLAttributes<HTMLInp
   return (
     <input
       className={cn(
-        'w-full min-h-[44px] sm:min-h-0 h-11 sm:h-10 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#120F0D] px-3 text-base sm:text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:border-saffron-600 dark:focus:border-saffron-500 focus:ring-2 focus:ring-saffron-500/20 dark:focus:ring-amber-400/20 focus:outline-none transition-colors duration-150',
+        'w-full min-h-[48px] sm:min-h-0 h-12 sm:h-10 rounded-xl sm:rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#120F0D] px-3.5 sm:px-3 text-base sm:text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:border-saffron-600 dark:focus:border-saffron-500 focus:ring-2 focus:ring-saffron-500/20 dark:focus:ring-amber-400/20 focus:outline-none transition-colors duration-150',
         className,
       )}
       {...props}
@@ -176,7 +182,7 @@ export function Select({ className, ...props }: React.SelectHTMLAttributes<HTMLS
   return (
     <select
       className={cn(
-        'w-full min-h-[44px] sm:min-h-0 h-11 sm:h-10 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#120F0D] px-3 text-base sm:text-sm text-stone-900 dark:text-stone-100 focus:border-saffron-600 dark:focus:border-saffron-500 focus:ring-2 focus:ring-saffron-500/20 dark:focus:ring-amber-400/20 focus:outline-none transition-colors duration-150',
+        'w-full min-h-[48px] sm:min-h-0 h-12 sm:h-10 rounded-xl sm:rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#120F0D] px-3.5 sm:px-3 text-base sm:text-sm text-stone-900 dark:text-stone-100 focus:border-saffron-600 dark:focus:border-saffron-500 focus:ring-2 focus:ring-saffron-500/20 dark:focus:ring-amber-400/20 focus:outline-none transition-colors duration-150',
         className,
       )}
       {...props}
@@ -191,7 +197,7 @@ export function Textarea({
   return (
     <textarea
       className={cn(
-        'w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#120F0D] px-3 py-2.5 text-base sm:text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:border-saffron-600 dark:focus:border-saffron-500 focus:ring-2 focus:ring-saffron-500/20 dark:focus:ring-amber-400/20 focus:outline-none transition-colors duration-150',
+        'w-full rounded-xl sm:rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#120F0D] px-3.5 sm:px-3 py-3 sm:py-2.5 text-base sm:text-sm leading-relaxed text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:border-saffron-600 dark:focus:border-saffron-500 focus:ring-2 focus:ring-saffron-500/20 dark:focus:ring-amber-400/20 focus:outline-none transition-colors duration-150',
         className,
       )}
       {...props}
@@ -269,13 +275,13 @@ export function Modal({
             <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0" aria-hidden="true">
               <span className="w-10 h-1.5 rounded-full bg-stone-300 dark:bg-stone-700" />
             </div>
-            <div className="flex items-start justify-between gap-3 px-4 sm:px-5 py-3 sm:py-4 border-b border-stone-200 dark:border-stone-800 shrink-0">
+            <div className="flex items-start justify-between gap-3 px-4 sm:px-5 py-3.5 sm:py-4 border-b border-stone-200 dark:border-stone-800 shrink-0">
               <div className="min-w-0">
-                <h2 className="text-base sm:text-lg font-semibold text-stone-900 dark:text-stone-50 truncate">
+                <h2 className="text-[20px] sm:text-lg font-semibold leading-snug text-stone-900 dark:text-stone-50">
                   {title}
                 </h2>
                 {subtitle && (
-                  <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 line-clamp-2">
+                  <p className="text-[15px] sm:text-xs text-stone-600 dark:text-stone-400 mt-1 leading-relaxed line-clamp-2">
                     {subtitle}
                   </p>
                 )}
@@ -288,7 +294,7 @@ export function Modal({
               {children}
             </div>
             {footer && (
-              <div className="px-4 sm:px-5 py-3 border-t border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1B1714] shrink-0 pb-safe">
+              <div className="px-4 sm:px-5 py-3.5 border-t border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1B1714] shrink-0 pb-safe">
                 {footer}
               </div>
             )}
@@ -322,8 +328,8 @@ export function ConfirmDialog({
   const { t } = useI18n();
   return (
     <Modal open={open} onClose={onClose} title={title} maxWidth="sm">
-      <p className="text-sm text-stone-600 dark:text-stone-300 leading-relaxed">{description}</p>
-      <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 sm:gap-3 mt-6">
+      <p className="text-base sm:text-sm text-stone-700 dark:text-stone-300 leading-relaxed">{description}</p>
+      <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-3 mt-6">
         <Button variant="outline" onClick={onClose} disabled={loading} className="w-full sm:w-auto">
           {t('cancel')}
         </Button>
@@ -348,8 +354,8 @@ export function StatusLabel({
     ['active', 'completed', 'approved', 'excellent', 'on duty', 'good'].includes(normalized)
   ) {
     return (
-      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+      <span className="inline-flex items-center gap-1.5 text-[15px] sm:text-xs font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+        <CheckCircle2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
         <span>{label}</span>
       </span>
     );
@@ -360,26 +366,26 @@ export function StatusLabel({
     )
   ) {
     return (
-      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-700 dark:text-amber-400 whitespace-nowrap">
-        <Clock className="w-3.5 h-3.5 shrink-0" />
+      <span className="inline-flex items-center gap-1.5 text-[15px] sm:text-xs font-medium text-amber-700 dark:text-amber-400 whitespace-nowrap">
+        <Clock className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
         <span>{label}</span>
       </span>
     );
   }
   if (['rejected', 'cancelled', 'damaged', 'urgent', 'inactive'].includes(normalized)) {
     return (
-      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-red-700 dark:text-red-400 whitespace-nowrap">
+      <span className="inline-flex items-center gap-1.5 text-[15px] sm:text-xs font-medium text-red-700 dark:text-red-400 whitespace-nowrap">
         {normalized === 'urgent' ? (
-          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+          <AlertCircle className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
         ) : (
-          <XCircle className="w-3.5 h-3.5 shrink-0" />
+          <XCircle className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
         )}
         <span>{label}</span>
       </span>
     );
   }
   return (
-    <span className="text-xs font-medium text-stone-600 dark:text-stone-400 whitespace-nowrap">
+    <span className="text-[15px] sm:text-xs font-medium text-stone-600 dark:text-stone-400 whitespace-nowrap">
       {label}
     </span>
   );
@@ -399,12 +405,12 @@ export function EmptyState({
 }) {
   return (
     <div className="flex flex-col items-center justify-center text-center py-10 sm:py-12 px-5 sm:px-6">
-      <div className="w-12 h-12 rounded-xl bg-saffron-50 dark:bg-saffron-600/15 text-saffron-600 dark:text-saffron-400 flex items-center justify-center mb-3">
+      <div className="w-14 h-14 sm:w-12 sm:h-12 rounded-xl bg-saffron-50 dark:bg-saffron-600/15 text-saffron-600 dark:text-saffron-400 flex items-center justify-center mb-3.5">
         {icon}
       </div>
-      <h4 className="text-base font-semibold text-stone-900 dark:text-stone-100">{title}</h4>
-      <p className="text-sm text-stone-500 dark:text-stone-400 mt-1 max-w-md">{description}</p>
-      {action && <div className="mt-4 w-full sm:w-auto flex justify-center">{action}</div>}
+      <h4 className="text-[20px] sm:text-base font-semibold leading-snug text-stone-900 dark:text-stone-100">{title}</h4>
+      <p className="text-base sm:text-sm leading-relaxed text-stone-600 dark:text-stone-400 mt-1.5 max-w-md">{description}</p>
+      {action && <div className="mt-5 w-full sm:w-auto flex justify-center">{action}</div>}
     </div>
   );
 }
@@ -483,11 +489,11 @@ export function PaginationBar({
   const start = (page - 1) * pageSize + 1;
   const end = Math.min(page * pageSize, totalItems);
   return (
-    <div className="flex flex-col sm:flex-row items-center justify-between gap-2.5 px-3.5 sm:px-5 py-3 border-t border-stone-200/80 dark:border-stone-800 text-xs text-stone-600 dark:text-stone-400">
+    <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 sm:px-5 py-3.5 border-t border-stone-200/80 dark:border-stone-800 text-[15px] sm:text-xs text-stone-700 dark:text-stone-400">
       <span className="tabular-nums text-center sm:text-left">
         {t('showingRecords')} {start}–{end} {t('ofRecords')} {totalItems} {t('recordsLabel')}
       </span>
-      <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
+      <div className="flex items-center gap-2.5 w-full sm:w-auto justify-between sm:justify-end">
         <Button
           variant="outline"
           size="sm"
@@ -495,10 +501,10 @@ export function PaginationBar({
           onClick={() => onPageChange(page - 1)}
           className="flex-1 sm:flex-initial"
         >
-          <ChevronLeft className="w-4 h-4" />
+          <ChevronLeft className="w-5 h-5 sm:w-4 sm:h-4" />
           {t('previous')}
         </Button>
-        <span className="font-mono tabular-nums px-2 shrink-0 font-semibold">
+        <span className="font-mono tabular-nums px-2 shrink-0 text-base sm:text-xs font-semibold">
           {page} / {Math.max(1, totalPages)}
         </span>
         <Button
@@ -509,7 +515,7 @@ export function PaginationBar({
           className="flex-1 sm:flex-initial"
         >
           {t('next')}
-          <ChevronRight className="w-4 h-4" />
+          <ChevronRight className="w-5 h-5 sm:w-4 sm:h-4" />
         </Button>
       </div>
     </div>
@@ -537,7 +543,7 @@ export function SegmentedTabs<T extends string>({
             type="button"
             onClick={() => onChange(opt.value)}
             className={cn(
-              'relative min-h-[40px] sm:min-h-0 px-3 py-2 sm:py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer',
+              'relative min-h-[48px] sm:min-h-0 px-3.5 sm:px-3 py-2.5 sm:py-1.5 text-base sm:text-xs font-semibold sm:font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer',
               active
                 ? 'text-stone-900 dark:text-stone-50'
                 : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200',
@@ -553,7 +559,7 @@ export function SegmentedTabs<T extends string>({
             <span className="relative z-10 inline-flex items-center">
               {opt.label}
               {typeof opt.count === 'number' && (
-                <span className="ml-1.5 font-mono tabular-nums text-[11px] opacity-70">
+                <span className="ml-1.5 font-mono tabular-nums text-sm sm:text-[11px] opacity-75">
                   {opt.count}
                 </span>
               )}

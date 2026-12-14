@@ -92,9 +92,18 @@
       transparent 55%
     );
     color: var(--foreground);
+    font-size: 16px;
+    line-height: 1.6;
     overflow-x: clip;
     min-height: 100dvh;
     transition: background-color 220ms ease, color 180ms ease;
+  }
+
+  @media (min-width: 640px) {
+    body {
+      font-size: 15px;
+      line-height: 1.5;
+    }
   }
 
   .dark body {
@@ -133,12 +142,13 @@
   }
 }
 
-/* Guarantee zero iOS Safari auto-zoom on form fields across all mobile screens */
+/* Guarantee zero iOS Safari auto-zoom and 16px minimum on form fields across all mobile screens */
 @media (max-width: 639px) {
   input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
   select,
   textarea {
     font-size: 16px !important;
+    line-height: 1.45;
   }
 }
 
@@ -155,7 +165,7 @@
 }
 
 .pb-mobile-nav {
-  padding-bottom: calc(5.25rem + env(safe-area-inset-bottom));
+  padding-bottom: calc(6rem + env(safe-area-inset-bottom));
 }
 
 .touch-scroll {

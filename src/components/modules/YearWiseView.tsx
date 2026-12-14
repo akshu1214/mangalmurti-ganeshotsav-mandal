@@ -595,10 +595,10 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
       {/* Header + Primary Controls */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#5A1818] dark:text-stone-50">
+          <h1 className="text-[26px] sm:text-3xl font-bold leading-tight tracking-tight text-[#5A1818] dark:text-stone-50">
             {lang === 'mr' ? 'वर्षनिहाय संकलन व देणगी इतिहास' : 'Year-Wise Collection & History'}
           </h1>
-          <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-400 mt-0.5">
+          <p className="text-base sm:text-sm text-stone-600 dark:text-stone-400 mt-1 leading-relaxed">
             {settings.mandalName} ·{' '}
             {lang === 'mr'
               ? 'प्रत्येक उत्सव वर्षाचे अचूक स्वतंत्र हिशोब व तुलना'
@@ -656,14 +656,14 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
       {/* Year Selector Strip + View Mode Toggle */}
       <Card>
         <CardContent className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5 sm:gap-2">
             <div className="flex items-center gap-2 mr-1">
-              <CalendarRange className="w-4 h-4 text-saffron-600 dark:text-amber-400" />
-              <span className="text-xs font-semibold text-stone-700 dark:text-stone-300">
+              <CalendarRange className="w-5 h-5 sm:w-4 sm:h-4 text-saffron-600 dark:text-amber-400" />
+              <span className="text-base sm:text-xs font-semibold text-stone-700 dark:text-stone-300">
                 {lang === 'mr' ? 'उत्सव वर्ष:' : 'Festival Year:'}
               </span>
             </div>
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-1.5">
               {yearLedgers.map((item) => {
                 const active = activeLedger?.year === item.year;
                 return (
@@ -675,7 +675,7 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
                       setActiveTab('ledger');
                     }}
                     className={cn(
-                      'px-3.5 min-h-[40px] sm:min-h-0 sm:py-1.5 rounded-lg text-xs font-semibold font-mono transition-all cursor-pointer border',
+                      'px-4 sm:px-3.5 min-h-[48px] sm:min-h-0 sm:py-1.5 rounded-lg text-base sm:text-xs font-semibold font-mono transition-all cursor-pointer border',
                       active
                         ? 'bg-saffron-600 text-white border-saffron-600 shadow-xs'
                         : 'bg-white dark:bg-stone-900 text-stone-700 dark:text-stone-300 border-stone-200 dark:border-stone-800 hover:border-saffron-400',
@@ -693,7 +693,7 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
                 setSelectedYear(Number(e.target.value));
                 setActiveTab('ledger');
               }}
-              className="w-28 h-11 sm:h-9 text-base sm:text-xs font-mono"
+              className="w-32 sm:w-28 h-12 sm:h-9 text-base sm:text-xs font-mono"
             >
               {allDropdownYears.map((yr) => (
                 <option key={yr} value={yr}>
@@ -708,7 +708,7 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
               type="button"
               onClick={() => setActiveTab('ledger')}
               className={cn(
-                'px-3 min-h-[40px] sm:min-h-0 sm:py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer',
+                'px-3 min-h-[48px] sm:min-h-0 sm:py-1.5 rounded-md text-base sm:text-xs font-semibold transition-all cursor-pointer',
                 activeTab === 'ledger'
                   ? 'bg-white dark:bg-[#1B1714] text-saffron-700 dark:text-amber-300 shadow-xs'
                   : 'text-stone-600 dark:text-stone-400',
@@ -720,14 +720,14 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
               type="button"
               onClick={() => setActiveTab('comparison')}
               className={cn(
-                'px-3 min-h-[40px] sm:min-h-0 sm:py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer inline-flex items-center justify-center gap-1.5',
+                'px-3 min-h-[48px] sm:min-h-0 sm:py-1.5 rounded-md text-base sm:text-xs font-semibold transition-all cursor-pointer inline-flex items-center justify-center gap-1.5',
                 activeTab === 'comparison'
                   ? 'bg-white dark:bg-[#1B1714] text-saffron-700 dark:text-amber-300 shadow-xs'
                   : 'text-stone-600 dark:text-stone-400',
               )}
             >
-              <TrendingUp className="w-3.5 h-3.5" />
-              {lang === 'mr' ? 'वर्ष तुलना' : 'Year Comparison'}
+              <TrendingUp className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+              <span className="truncate">{lang === 'mr' ? 'वर्ष तुलना' : 'Comparison'}</span>
             </button>
           </div>
         </CardContent>
@@ -739,14 +739,14 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
             <Card>
               <CardContent className="p-4">
-                <div className="flex items-center justify-between text-xs text-stone-500">
+                <div className="flex items-center justify-between text-base sm:text-xs font-medium text-stone-500">
                   <span>{lang === 'mr' ? 'एकूण देणगी संकलन' : 'Total Collection'}</span>
-                  <IndianRupee className="w-4 h-4 text-emerald-600" />
+                  <IndianRupee className="w-5 h-5 sm:w-4 sm:h-4 text-emerald-600 shrink-0" />
                 </div>
-                <div className="mt-1.5 text-xl font-bold font-mono text-emerald-700 dark:text-emerald-400 tabular-nums">
+                <div className="mt-1.5 text-[28px] min-[375px]:text-[30px] sm:text-xl font-bold font-mono text-emerald-700 dark:text-emerald-400 tabular-nums leading-tight">
                   {formatINR(activeLedger.totalCollection)}
                 </div>
-                <div className="text-[11px] text-stone-500 mt-1">
+                <div className="text-[15px] sm:text-[11px] text-stone-500 mt-1.5 sm:mt-1">
                   {formatNumber(activeLedger.donationCount)}{' '}
                   {lang === 'mr' ? 'देणग्या' : 'donations'}
                   {activeLedger.yoyPct !== null && (
@@ -768,14 +768,14 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
 
             <Card>
               <CardContent className="p-4">
-                <div className="flex items-center justify-between text-xs text-stone-500">
+                <div className="flex items-center justify-between text-base sm:text-xs font-medium text-stone-500">
                   <span>{lang === 'mr' ? 'रोख विरुद्ध ऑनलाईन' : 'Cash vs Online'}</span>
-                  <Wallet className="w-4 h-4 text-saffron-600" />
+                  <Wallet className="w-5 h-5 sm:w-4 sm:h-4 text-saffron-600 shrink-0" />
                 </div>
-                <div className="mt-1.5 text-sm font-semibold font-mono text-stone-900 dark:text-stone-100 tabular-nums">
+                <div className="mt-2 sm:mt-1.5 text-[18px] sm:text-sm font-semibold font-mono text-stone-900 dark:text-stone-100 tabular-nums">
                   {lang === 'mr' ? 'रोख:' : 'Cash:'} {formatINR(activeLedger.cashCollection)}
                 </div>
-                <div className="text-sm font-semibold font-mono text-saffron-700 dark:text-amber-400 tabular-nums mt-0.5">
+                <div className="text-[18px] sm:text-sm font-semibold font-mono text-saffron-700 dark:text-amber-400 tabular-nums mt-1 sm:mt-0.5">
                   {lang === 'mr' ? 'ऑनलाईन:' : 'Online:'} {formatINR(activeLedger.onlineCollection)}
                 </div>
               </CardContent>
@@ -783,14 +783,14 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
 
             <Card>
               <CardContent className="p-4">
-                <div className="flex items-center justify-between text-xs text-stone-500">
+                <div className="flex items-center justify-between text-base sm:text-xs font-medium text-stone-500">
                   <span>{lang === 'mr' ? 'एकूण खर्च' : 'Total Expenses'}</span>
-                  <FileText className="w-4 h-4 text-vermilion-600" />
+                  <FileText className="w-5 h-5 sm:w-4 sm:h-4 text-vermilion-600 shrink-0" />
                 </div>
-                <div className="mt-1.5 text-xl font-bold font-mono text-vermilion-600 dark:text-red-400 tabular-nums">
+                <div className="mt-1.5 text-[28px] min-[375px]:text-[30px] sm:text-xl font-bold font-mono text-vermilion-600 dark:text-red-400 tabular-nums leading-tight">
                   {formatINR(activeLedger.totalExpenses)}
                 </div>
-                <div className="text-[11px] text-stone-500 mt-1">
+                <div className="text-[15px] sm:text-[11px] text-stone-500 mt-1.5 sm:mt-1">
                   {formatNumber(activeLedger.expenseCount)}{' '}
                   {lang === 'mr' ? 'खर्च नोंदी' : 'expense entries'}
                 </div>
@@ -799,24 +799,24 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
 
             <Card>
               <CardContent className="p-4">
-                <div className="flex items-center justify-between text-xs text-stone-500">
+                <div className="flex items-center justify-between text-base sm:text-xs font-medium text-stone-500">
                   <span>{lang === 'mr' ? 'प्रारंभिक शिल्लक' : 'Opening Balance'}</span>
                   {permissions.canApproveExpense && (
                     <button
                       type="button"
                       onClick={openOpeningEditor}
                       aria-label="Edit opening balance"
-                      className="h-10 w-10 sm:h-8 sm:w-8 -mr-2 -my-2 rounded-lg inline-flex items-center justify-center hover:bg-stone-100 dark:hover:bg-stone-800 text-stone-500 hover:text-saffron-600 cursor-pointer"
+                      className="h-12 w-12 sm:h-8 sm:w-8 -mr-2 -my-2 rounded-lg inline-flex items-center justify-center hover:bg-stone-100 dark:hover:bg-stone-800 text-stone-500 hover:text-saffron-600 cursor-pointer"
                       title={lang === 'mr' ? 'प्रारंभिक शिल्लक संपादित करा' : 'Edit opening balance'}
                     >
-                      <Edit3 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                      <Edit3 className="w-5 h-5 sm:w-3.5 sm:h-3.5" />
                     </button>
                   )}
                 </div>
-                <div className="mt-1.5 text-xl font-bold font-mono text-stone-900 dark:text-stone-100 tabular-nums">
+                <div className="mt-1.5 text-[28px] min-[375px]:text-[30px] sm:text-xl font-bold font-mono text-stone-900 dark:text-stone-100 tabular-nums leading-tight">
                   {formatINR(activeLedger.openingBalance)}
                 </div>
-                <div className="text-[11px] text-stone-500 mt-1">
+                <div className="text-[15px] sm:text-[11px] text-stone-500 mt-1.5 sm:mt-1">
                   {activeLedger.useAutoCarryForward
                     ? lang === 'mr'
                       ? 'मागील वर्षातून पुढे आलेली'
@@ -830,14 +830,14 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
 
             <Card className="border-saffron-300/80 dark:border-amber-800/60">
               <CardContent className="p-4">
-                <div className="flex items-center justify-between text-xs text-stone-500">
+                <div className="flex items-center justify-between text-base sm:text-xs font-medium text-stone-500">
                   <span>{lang === 'mr' ? 'अंतिम शिल्लक' : 'Closing Balance'}</span>
-                  <CheckCircle2 className="w-4 h-4 text-saffron-600" />
+                  <CheckCircle2 className="w-5 h-5 sm:w-4 sm:h-4 text-saffron-600 shrink-0" />
                 </div>
-                <div className="mt-1.5 text-xl font-bold font-mono text-saffron-700 dark:text-amber-300 tabular-nums">
+                <div className="mt-1.5 text-[28px] min-[375px]:text-[30px] sm:text-xl font-bold font-mono text-saffron-700 dark:text-amber-300 tabular-nums leading-tight">
                   {formatINR(activeLedger.closingBalance)}
                 </div>
-                <div className="text-[11px] text-stone-500 mt-1">
+                <div className="text-[15px] sm:text-[11px] text-stone-500 mt-1.5 sm:mt-1">
                   {lang === 'mr' ? 'पुढील वर्षासाठी शिल्लक' : 'Carried to next year'}
                 </div>
               </CardContent>
@@ -847,44 +847,44 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
           {/* Secondary Donor & Pending Metrics Strip */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
             <Card>
-              <CardContent className="p-3.5 flex items-center justify-between">
+              <CardContent className="p-4 sm:p-3.5 flex items-center justify-between">
                 <div>
-                  <p className="text-xs text-stone-500">
+                  <p className="text-base sm:text-xs font-medium text-stone-500">
                     {lang === 'mr' ? 'एकूण स्वतंत्र देणगीदार' : 'Unique Donors'}
                   </p>
-                  <p className="text-lg font-bold font-mono text-stone-900 dark:text-stone-100 mt-0.5">
+                  <p className="text-[24px] sm:text-lg font-bold font-mono text-stone-900 dark:text-stone-100 mt-0.5">
                     {formatNumber(activeLedger.uniqueDonors)}
                   </p>
                 </div>
-                <Users className="w-5 h-5 text-amber-600" />
+                <Users className="w-6 h-6 sm:w-5 sm:h-5 text-amber-600 shrink-0" />
               </CardContent>
             </Card>
 
             <Card>
-              <CardContent className="p-3.5 flex items-center justify-between">
+              <CardContent className="p-4 sm:p-3.5 flex items-center justify-between">
                 <div>
-                  <p className="text-xs text-stone-500">
+                  <p className="text-base sm:text-xs font-medium text-stone-500">
                     {lang === 'mr' ? 'सरासरी देणगी' : 'Average Donation'}
                   </p>
-                  <p className="text-lg font-bold font-mono text-stone-900 dark:text-stone-100 mt-0.5">
+                  <p className="text-[24px] sm:text-lg font-bold font-mono text-stone-900 dark:text-stone-100 mt-0.5">
                     {formatINR(activeLedger.averageDonation)}
                   </p>
                 </div>
-                <IndianRupee className="w-5 h-5 text-saffron-600" />
+                <IndianRupee className="w-6 h-6 sm:w-5 sm:h-5 text-saffron-600 shrink-0" />
               </CardContent>
             </Card>
 
             <Card>
-              <CardContent className="p-3.5 flex items-center justify-between">
+              <CardContent className="p-4 sm:p-3.5 flex items-center justify-between">
                 <div>
-                  <p className="text-xs text-stone-500">
+                  <p className="text-base sm:text-xs font-medium text-stone-500">
                     {lang === 'mr' ? 'प्रलंबित संकलन' : 'Pending Collection'}
                   </p>
-                  <p className="text-lg font-bold font-mono text-amber-700 dark:text-amber-400 mt-0.5">
+                  <p className="text-[24px] sm:text-lg font-bold font-mono text-amber-700 dark:text-amber-400 mt-0.5">
                     {formatINR(activeLedger.pendingCollection)}
                   </p>
                 </div>
-                <History className="w-5 h-5 text-amber-600" />
+                <History className="w-6 h-6 sm:w-5 sm:h-5 text-amber-600 shrink-0" />
               </CardContent>
             </Card>
           </div>
@@ -894,18 +894,18 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
             <CardHeader className="pb-3">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                 <div>
-                  <CardTitle>
+                  <CardTitle className="text-[20px] sm:text-base">
                     {lang === 'mr'
                       ? `${activeLedger.year} देणगी इतिहास नोंदवही`
                       : `${activeLedger.year} Donation History`}
                   </CardTitle>
-                  <p className="text-xs text-stone-500 mt-0.5">
+                  <p className="text-[15px] sm:text-xs text-stone-500 mt-1 leading-relaxed">
                     {lang === 'mr'
                       ? 'कोणत्याही देणगीदाराच्या नावावर क्लिक करून त्यांचा सर्व वर्षांचा इतिहास पहा.'
                       : 'Click any donor name to view their complete multi-year contribution history.'}
                   </p>
                 </div>
-                <span className="text-xs font-mono text-stone-500">
+                <span className="text-[15px] sm:text-xs font-mono text-stone-500">
                   {yearDonations.length} {lang === 'mr' ? 'नोंदी' : 'records'}
                 </span>
               </div>
@@ -922,13 +922,13 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
                         ? 'देणगीदार किंवा पावती क्र. शोधा...'
                         : 'Search donor name or receipt no...'
                     }
-                    className="pl-9 h-11 sm:h-9 text-base sm:text-xs"
+                    className="pl-9 h-12 sm:h-9 text-base sm:text-xs"
                   />
                 </div>
                 <Select
                   value={paymentFilter}
                   onChange={(e) => setPaymentFilter(e.target.value as 'All' | PaymentMethod)}
-                  className="h-11 sm:h-9 text-base sm:text-xs"
+                  className="h-12 sm:h-9 text-base sm:text-xs"
                 >
                   <option value="All">
                     {lang === 'mr' ? 'सर्व पेमेंट पद्धती' : 'All Payments'}
@@ -939,24 +939,24 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
                   <option value="Cheque">Cheque</option>
                   <option value="Other">Other</option>
                 </Select>
-                <div className="grid grid-cols-2 gap-1.5">
+                <div className="grid grid-cols-2 gap-2 sm:gap-1.5">
                   <Input
                     value={minAmount}
                     onChange={(e) => setMinAmount(sanitizeNumberInput(e.target.value, 8, false))}
                     placeholder="Min ₹"
-                    className="h-11 sm:h-9 text-base sm:text-xs font-mono"
+                    className="h-12 sm:h-9 text-base sm:text-xs font-mono"
                     inputMode="numeric"
                   />
                   <Input
                     value={maxAmount}
                     onChange={(e) => setMaxAmount(sanitizeNumberInput(e.target.value, 8, false))}
                     placeholder="Max ₹"
-                    className="h-11 sm:h-9 text-base sm:text-xs font-mono"
+                    className="h-12 sm:h-9 text-base sm:text-xs font-mono"
                     inputMode="numeric"
                   />
                 </div>
                 <div className="relative">
-                  <ArrowUpDown className="w-3.5 h-3.5 text-stone-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <ArrowUpDown className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-stone-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <Select
                     value={sortBy}
                     onChange={(e) =>
@@ -964,7 +964,7 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
                         e.target.value as 'date-desc' | 'date-asc' | 'amount-desc' | 'amount-asc',
                       )
                     }
-                    className="h-11 sm:h-9 text-base sm:text-xs pl-8"
+                    className="h-12 sm:h-9 text-base sm:text-xs pl-8"
                   >
                     <option value="date-desc">Date: Newest</option>
                     <option value="date-asc">Date: Oldest</option>
@@ -1060,20 +1060,20 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
                           <button
                             type="button"
                             onClick={() => setSelectedDonorName(d.donorName)}
-                            className="font-semibold text-sm text-stone-900 dark:text-stone-100 hover:underline text-left truncate block max-w-full cursor-pointer py-0.5"
+                            className="font-semibold text-[19px] text-stone-900 dark:text-stone-100 hover:underline text-left leading-snug break-words block max-w-full cursor-pointer py-0.5"
                           >
                             {d.donorName}
                           </button>
-                          <p className="text-xs text-stone-500 mt-0.5 font-mono truncate">
+                          <p className="text-[15px] text-stone-500 mt-0.5 font-mono truncate">
                             {formatDate(d.date)} · {d.paymentMethod} · #{d.receiptNo}
                           </p>
                         </div>
                         <div className="text-right shrink-0">
-                          <div className="font-mono font-bold text-sm text-emerald-700 dark:text-emerald-400">
+                          <div className="font-mono font-bold text-[20px] text-emerald-700 dark:text-emerald-400">
                             {formatINR(d.amount)}
                           </div>
                           {d.status === 'Pending' && (
-                            <span className="text-[10px] text-amber-700 font-semibold">Pending</span>
+                            <span className="text-sm text-amber-700 font-semibold">Pending</span>
                           )}
                         </div>
                       </div>
@@ -1100,12 +1100,12 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
           {/* Interactive Year Comparison Bar Chart (100% live DB records) */}
           <Card>
             <CardHeader>
-              <CardTitle>
+              <CardTitle className="text-[20px] sm:text-base">
                 {lang === 'mr'
                   ? 'वर्षनिहाय संकलन व खर्च तुलना आलेख'
                   : 'Year-Wise Collection vs Expenses'}
               </CardTitle>
-              <p className="text-xs text-stone-500">
+              <p className="text-[15px] sm:text-xs text-stone-500 mt-1 leading-relaxed">
                 {lang === 'mr'
                   ? 'प्रत्यक्ष डेटाबेस नोंदींवर आधारित वार्षिक जमा-खर्च तुलना'
                   : 'Calculated directly from verified database records for every festival year'}
@@ -1152,7 +1152,7 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
           {/* Year-by-Year Comparison Table / Cards */}
           <Card>
             <CardHeader>
-              <CardTitle>
+              <CardTitle className="text-[20px] sm:text-base">
                 {lang === 'mr' ? 'वार्षिक तुलनात्मक तक्ता' : 'Annual Financial Comparison'}
               </CardTitle>
             </CardHeader>
@@ -1167,49 +1167,49 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
                       setSelectedYear(y.year);
                       setActiveTab('ledger');
                     }}
-                    className="w-full text-left p-4 space-y-2.5 hover:bg-amber-50/50 dark:hover:bg-stone-900/40 active:bg-amber-50/80 transition-colors cursor-pointer"
+                    className="w-full text-left p-4 space-y-3 hover:bg-amber-50/50 dark:hover:bg-stone-900/40 active:bg-amber-50/80 transition-colors cursor-pointer"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-base font-bold text-stone-900 dark:text-stone-100">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-[20px] font-bold text-stone-900 dark:text-stone-100">
                         {y.year}
                       </span>
                       {y.yoyDelta === null ? (
-                        <span className="text-xs text-stone-400 font-mono">Base year</span>
+                        <span className="text-[15px] text-stone-400 font-mono">Base year</span>
                       ) : y.yoyDelta >= 0 ? (
-                        <span className="inline-flex items-center gap-0.5 text-xs font-mono text-emerald-700 dark:text-emerald-400 font-semibold">
-                          <ArrowUpRight className="w-3.5 h-3.5" />+{formatINR(y.yoyDelta)}
+                        <span className="inline-flex items-center gap-0.5 text-[15px] font-mono text-emerald-700 dark:text-emerald-400 font-semibold">
+                          <ArrowUpRight className="w-4 h-4" />+{formatINR(y.yoyDelta)}
                           {y.yoyPct !== null ? ` (+${y.yoyPct}%)` : ''}
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-0.5 text-xs font-mono text-red-600 dark:text-red-400 font-semibold">
-                          <ArrowDownRight className="w-3.5 h-3.5" />
+                        <span className="inline-flex items-center gap-0.5 text-[15px] font-mono text-red-600 dark:text-red-400 font-semibold">
+                          <ArrowDownRight className="w-4 h-4" />
                           {formatINR(y.yoyDelta)}
                           {y.yoyPct !== null ? ` (${y.yoyPct}%)` : ''}
                         </span>
                       )}
                     </div>
-                    <div className="grid grid-cols-2 gap-2 text-xs">
-                      <div className="rounded-lg bg-stone-50 dark:bg-stone-900/60 px-2.5 py-1.5">
-                        <span className="text-[10px] text-stone-500 block">Opening</span>
-                        <span className="font-mono tabular-nums font-medium text-stone-700 dark:text-stone-300">
+                    <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5">
+                      <div className="rounded-lg bg-stone-50 dark:bg-stone-900/60 px-3 py-2">
+                        <span className="text-sm text-stone-500 block">Opening</span>
+                        <span className="font-mono tabular-nums text-[17px] font-semibold text-stone-700 dark:text-stone-300">
                           {formatINR(y.openingBalance)}
                         </span>
                       </div>
-                      <div className="rounded-lg bg-stone-50 dark:bg-stone-900/60 px-2.5 py-1.5">
-                        <span className="text-[10px] text-stone-500 block">Closing Balance</span>
-                        <span className="font-mono tabular-nums font-bold text-saffron-700 dark:text-amber-300">
+                      <div className="rounded-lg bg-stone-50 dark:bg-stone-900/60 px-3 py-2">
+                        <span className="text-sm text-stone-500 block">Closing Balance</span>
+                        <span className="font-mono tabular-nums text-[17px] font-bold text-saffron-700 dark:text-amber-300">
                           {formatINR(y.closingBalance)}
                         </span>
                       </div>
-                      <div className="rounded-lg bg-emerald-50/70 dark:bg-emerald-950/25 px-2.5 py-1.5">
-                        <span className="text-[10px] text-stone-500 block">Collection</span>
-                        <span className="font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400">
+                      <div className="rounded-lg bg-emerald-50/70 dark:bg-emerald-950/25 px-3 py-2">
+                        <span className="text-sm text-stone-500 block">Collection</span>
+                        <span className="font-mono tabular-nums text-[17px] font-bold text-emerald-700 dark:text-emerald-400">
                           {formatINR(y.totalCollection)}
                         </span>
                       </div>
-                      <div className="rounded-lg bg-red-50/70 dark:bg-red-950/25 px-2.5 py-1.5">
-                        <span className="text-[10px] text-stone-500 block">Expenses</span>
-                        <span className="font-mono tabular-nums font-semibold text-vermilion-600 dark:text-red-400">
+                      <div className="rounded-lg bg-red-50/70 dark:bg-red-950/25 px-3 py-2">
+                        <span className="text-sm text-stone-500 block">Expenses</span>
+                        <span className="font-mono tabular-nums text-[17px] font-bold text-vermilion-600 dark:text-red-400">
                           {formatINR(y.totalExpenses)}
                         </span>
                       </div>
@@ -1294,12 +1294,12 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
         }
       >
         <div className="space-y-4">
-          <div className="rounded-xl bg-amber-50/70 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-900/50 p-3.5 flex items-center justify-between">
+          <div className="rounded-xl bg-amber-50/70 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-900/50 p-4 sm:p-3.5 flex items-center justify-between gap-3">
             <div>
-              <p className="text-xs text-stone-600 dark:text-stone-400">
+              <p className="text-[15px] sm:text-xs text-stone-600 dark:text-stone-400">
                 {lang === 'mr' ? 'सर्व वर्षांची एकूण देणगी' : 'Lifetime Contribution'}
               </p>
-              <p className="text-xl font-bold font-mono text-emerald-700 dark:text-emerald-400">
+              <p className="text-[26px] sm:text-xl font-bold font-mono text-emerald-700 dark:text-emerald-400 leading-tight mt-0.5">
                 {formatINR(
                   donorHistory
                     .filter((d) => d.status === 'Completed')
@@ -1307,26 +1307,26 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
                 )}
               </p>
             </div>
-            <div className="text-right text-xs text-stone-600 dark:text-stone-400 font-mono">
+            <div className="text-right text-[15px] sm:text-xs text-stone-600 dark:text-stone-400 font-mono shrink-0">
               {donorHistory.length} {lang === 'mr' ? 'पावत्या' : 'receipts'}
             </div>
           </div>
 
           <div className="divide-y divide-stone-200 dark:divide-stone-800 max-h-80 overflow-y-auto">
             {donorHistory.map((d) => (
-              <div key={d.id} className="py-2.5 flex items-center justify-between gap-3">
-                <div>
+              <div key={d.id} className="py-3 sm:py-2.5 flex items-center justify-between gap-3">
+                <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-saffron-100 dark:bg-saffron-900/30 text-saffron-700 dark:text-amber-300">
+                    <span className="font-mono text-sm sm:text-xs font-bold px-2 py-0.5 rounded bg-saffron-100 dark:bg-saffron-900/30 text-saffron-700 dark:text-amber-300">
                       {d.festivalYear}
                     </span>
-                    <span className="text-xs font-mono text-stone-500">#{d.receiptNo}</span>
+                    <span className="text-[15px] sm:text-xs font-mono text-stone-500">#{d.receiptNo}</span>
                   </div>
-                  <p className="text-xs text-stone-600 dark:text-stone-400 mt-1">
+                  <p className="text-[15px] sm:text-xs text-stone-600 dark:text-stone-400 mt-1">
                     {formatDate(d.date)} · {d.paymentMethod} · {d.purpose}
                   </p>
                 </div>
-                <span className="font-mono font-bold text-sm text-emerald-700 dark:text-emerald-400">
+                <span className="font-mono font-bold text-[18px] sm:text-sm text-emerald-700 dark:text-emerald-400 shrink-0">
                   {formatINR(d.amount)}
                 </span>
               </div>
@@ -1360,17 +1360,17 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
               placeholder="2027"
               className={yearError ? 'border-red-500' : ''}
             />
-            {yearError && <p className="text-xs text-red-600 mt-1">{yearError}</p>}
+            {yearError && <p className="text-[15px] sm:text-xs text-red-600 mt-1.5 sm:mt-1">{yearError}</p>}
           </div>
 
-          <label className="flex items-center gap-3 py-1 text-sm cursor-pointer">
+          <label className="flex items-center gap-3 py-1.5 text-base sm:text-sm cursor-pointer">
             <input
               type="checkbox"
               checked={newYearAutoCarry}
               onChange={(e) => setNewYearAutoCarry(e.target.checked)}
               className="w-5 h-5 accent-saffron-600 shrink-0"
             />
-            <span>
+            <span className="leading-snug">
               {lang === 'mr'
                 ? 'मागील वर्षाची अंतिम शिल्लक आपोआप पुढे आणा'
                 : 'Auto carry-forward closing balance from previous year'}
@@ -1417,14 +1417,14 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
         title={`${activeLedger?.year ?? ''} ${lang === 'mr' ? 'प्रारंभिक शिल्लक' : 'Opening Balance'}`}
       >
         <form onSubmit={handleSaveOpening} className="space-y-4">
-          <label className="flex items-center gap-3 py-1 text-sm cursor-pointer">
+          <label className="flex items-center gap-3 py-1.5 text-base sm:text-sm cursor-pointer">
             <input
               type="checkbox"
               checked={editAutoCarry}
               onChange={(e) => setEditAutoCarry(e.target.checked)}
               className="w-5 h-5 accent-saffron-600 shrink-0"
             />
-            <span>
+            <span className="leading-snug">
               {lang === 'mr'
                 ? 'मागील वर्षाची अंतिम शिल्लक आपोआप पुढे आणा'
                 : 'Auto carry-forward closing balance from previous year'}
@@ -1504,7 +1504,7 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
                   : 'Choose Excel / PDF / Word File'}
             </Button>
             {importFileName && (
-              <p className="text-xs text-stone-600 dark:text-stone-400">
+              <p className="text-[15px] sm:text-xs text-stone-600 dark:text-stone-400">
                 {importFileName} {importSummary ? `· ${importSummary}` : ''}
               </p>
             )}
@@ -1513,7 +1513,7 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
           {validatedImportRows.length > 0 && (
             <div className="space-y-3">
               {/* Validation Summary Counters */}
-              <div className="flex flex-wrap gap-2 text-xs">
+              <div className="flex flex-wrap gap-2 text-[15px] sm:text-xs">
                 <span className="px-2.5 py-1 rounded-md bg-emerald-100 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 font-semibold">
                   Valid: {validatedImportRows.filter((r) => r.validation.status === 'valid').length}
                 </span>
@@ -1534,9 +1534,9 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
 
               <div className="max-h-72 overflow-y-auto border border-stone-200 dark:border-stone-800 rounded-xl divide-y divide-stone-200/80 dark:divide-stone-800">
                 {validatedImportRows.map(({ rowNumber, row, validation }) => (
-                  <div key={row.id} className="p-3 text-xs space-y-2">
+                  <div key={row.id} className="p-3.5 sm:p-3 text-[15px] sm:text-xs space-y-2.5 sm:space-y-2">
                     <div className="flex items-start justify-between gap-2">
-                      <label className="flex items-center gap-2 cursor-pointer">
+                      <label className="flex items-center gap-2.5 sm:gap-2 cursor-pointer">
                         <input
                           type="checkbox"
                           disabled={validation.status !== 'valid'}
@@ -1548,7 +1548,7 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
                               ),
                             )
                           }
-                          className="accent-saffron-600"
+                          className="w-5 h-5 sm:w-4 sm:h-4 accent-saffron-600"
                         />
                         <span className="font-mono text-stone-400">#{rowNumber}</span>
                         <span className="uppercase font-semibold px-1.5 py-0.5 rounded bg-stone-100 dark:bg-stone-800">
@@ -1585,7 +1585,7 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
                             ),
                           );
                         }}
-                        className="h-11 sm:h-8 text-base sm:text-xs"
+                        className="h-12 sm:h-8 text-base sm:text-xs"
                         placeholder="Name / Title"
                       />
                       <Input
@@ -1597,7 +1597,7 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
                           );
                         }}
                         inputMode="decimal"
-                        className="h-11 sm:h-8 text-base sm:text-xs font-mono"
+                        className="h-12 sm:h-8 text-base sm:text-xs font-mono"
                         placeholder="Amount"
                       />
                       <Input
@@ -1609,7 +1609,7 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
                             prev.map((x) => (x.id === row.id ? { ...x, date: val } : x)),
                           );
                         }}
-                        className="h-11 sm:h-8 text-base sm:text-xs font-mono"
+                        className="h-12 sm:h-8 text-base sm:text-xs font-mono"
                       />
                       <Input
                         value={row.referenceNo}
@@ -1619,20 +1619,20 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
                             prev.map((x) => (x.id === row.id ? { ...x, referenceNo: val } : x)),
                           );
                         }}
-                        className="h-11 sm:h-8 text-base sm:text-xs font-mono"
+                        className="h-12 sm:h-8 text-base sm:text-xs font-mono"
                         placeholder="Receipt No."
                       />
                     </div>
 
                     {row.duplicateReason && (
-                      <p className="text-amber-700 dark:text-amber-400 flex items-center gap-1">
-                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                      <p className="text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
+                        <AlertTriangle className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
                         {row.duplicateReason}
                       </p>
                     )}
 
                     {validation.issues.length > 0 && (
-                      <div className="space-y-0.5 text-red-600 dark:text-red-400">
+                      <div className="space-y-1 text-red-600 dark:text-red-400">
                         {validation.issues.map((iss, i) => (
                           <p key={i}>
                             Row {rowNumber} · {iss.field} (&ldquo;{iss.originalValue}&rdquo;):{' '}
@@ -1682,12 +1682,12 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
         }
       >
         <div className="space-y-4">
-          <p className="text-xs text-stone-600 dark:text-stone-400 leading-relaxed">
+          <p className="text-base sm:text-xs text-stone-600 dark:text-stone-400 leading-relaxed">
             {lang === 'mr'
               ? 'या वर्षातील सर्व देणग्या, खर्च आणि हिशोब नोंदी डेटाबेसमधून कायमस्वरूपी हटवल्या जातील.'
               : 'All donations, expenses, and opening balance settings for this year will be permanently deleted from the database.'}
           </p>
-          <div className="rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 p-3 text-xs text-red-800 dark:text-red-300">
+          <div className="rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 p-3.5 sm:p-3 text-[15px] sm:text-xs text-red-800 dark:text-red-300 leading-relaxed">
             This action cannot be undone. Deleted historical records will never be restored automatically.
           </div>
           <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">

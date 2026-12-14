@@ -194,15 +194,15 @@ export function ExportReportModal({
         </div>
 
         {/* Live Matching Records Summary */}
-        <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50/80 dark:bg-stone-900/50 px-4 py-3 flex items-center justify-between gap-3">
-          <div className="text-xs text-stone-600 dark:text-stone-300">
+        <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50/80 dark:bg-stone-900/50 px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-base sm:text-xs text-stone-700 dark:text-stone-300 leading-snug">
             <span className="font-semibold text-stone-900 dark:text-stone-50">
               {matchedCount} {kind === 'donations' ? 'donation' : 'expense'} record(s)
             </span>{' '}
             matched from database
           </div>
           <span
-            className={`font-mono tabular-nums text-sm font-bold shrink-0 ${
+            className={`font-mono tabular-nums text-[22px] sm:text-sm font-bold shrink-0 ${
               kind === 'donations'
                 ? 'text-emerald-700 dark:text-emerald-400'
                 : 'text-vermilion-600 dark:text-red-400'

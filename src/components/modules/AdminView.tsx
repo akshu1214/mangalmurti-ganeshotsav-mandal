@@ -195,10 +195,10 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
     <div className="space-y-5 sm:space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
         <div className="min-w-0">
-          <h1 className="text-xl sm:text-2xl font-bold text-stone-900 dark:text-stone-50">
+          <h1 className="text-[26px] sm:text-2xl font-bold leading-tight text-stone-900 dark:text-stone-50">
             {t('adminTitle')}
           </h1>
-          <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400 mt-0.5">
+          <p className="text-base sm:text-sm text-stone-500 dark:text-stone-400 mt-1 leading-relaxed">
             {currentUser
               ? `${t('signedInAs')} ${currentUser.name} (${tRole(currentUser.role)})`
               : t('adminPreviewSub')}
@@ -238,8 +238,8 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
       {tab === 'settings' && (
         <div className="space-y-5">
           {permissions.canManageSettings && health?.storageWarning && (
-            <div className="flex items-start gap-3 p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300/80 dark:border-amber-800/70 text-xs text-amber-950 dark:text-amber-200">
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+            <div className="flex items-start gap-3 p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300/80 dark:border-amber-800/70 text-[15px] sm:text-xs text-amber-950 dark:text-amber-200">
+              <AlertTriangle className="w-5 h-5 sm:w-4 sm:h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
               <div className="space-y-1">
                 <p className="font-semibold">Database Persistence Notice</p>
                 <p className="leading-relaxed">{health.storageWarning}</p>
@@ -250,8 +250,8 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
           <Card>
             <CardHeader>
               <div>
-                <CardTitle>{t('mandalProfileTitle')}</CardTitle>
-                <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+                <CardTitle className="text-[20px] sm:text-base">{t('mandalProfileTitle')}</CardTitle>
+                <p className="text-[15px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1 leading-relaxed">
                   {lang === 'mr'
                     ? 'देणगी पावत्या, उलटगणती आणि आर्थिक अहवालांमध्ये वापरली जाणारी माहिती'
                     : 'Used across donation receipts, countdown widget, and financial reports'}
@@ -273,7 +273,7 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
                       disabled={!permissions.canManageSettings}
                     />
                     {settingsErrors.mandalName && (
-                      <p className="text-xs text-red-600 dark:text-red-400 mt-1">
+                      <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5 sm:mt-1">
                         {settingsErrors.mandalName}
                       </p>
                     )}
@@ -339,7 +339,7 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
                       disabled={!permissions.canManageSettings}
                     />
                     {settingsErrors.annualBudget && (
-                      <p className="text-xs text-red-600 dark:text-red-400 mt-1">
+                      <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5 sm:mt-1">
                         {settingsErrors.annualBudget}
                       </p>
                     )}
@@ -387,7 +387,7 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
                       disabled={!permissions.canManageSettings}
                     />
                     {settingsErrors.contactPhone && (
-                      <p className="text-xs text-red-600 dark:text-red-400 mt-1">
+                      <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5 sm:mt-1">
                         {settingsErrors.contactPhone}
                       </p>
                     )}
@@ -410,7 +410,7 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
                     </Button>
                   </div>
                 ) : (
-                  <p className="text-xs text-stone-500">
+                  <p className="text-[15px] sm:text-xs text-stone-500 leading-relaxed">
                     {lang === 'mr'
                       ? 'मंडळ सेटिंग्ज बदलण्यासाठी मुख्य प्रशासक म्हणून साइन इन करा.'
                       : 'Sign in as Super Admin to edit Mandal configuration.'}
@@ -424,10 +424,10 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
             <Card className="border-red-200/80 dark:border-red-900/50">
               <CardHeader>
                 <div>
-                  <CardTitle className="text-red-700 dark:text-red-400">
+                  <CardTitle className="text-[20px] sm:text-base text-red-700 dark:text-red-400">
                     {lang === 'mr' ? 'कायमस्वरूपी डेटा व्यवस्थापन' : 'Permanent Data Management'}
                   </CardTitle>
-                  <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+                  <p className="text-[15px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1 leading-relaxed">
                     {lang === 'mr'
                       ? 'सर्व देणग्या, खर्च, सदस्य, गॅलरी, कागदपत्रे आणि ऐतिहासिक वर्षे कायमस्वरूपी हटवा. प्रशासक खाते आणि मंडळ सेटिंग्ज सुरक्षित राहतील.'
                       : 'Permanently erase all Donations, Expenses, Members, Gallery items, Documents, and Historical Years from the database. Admin login, settings, and tables stay intact.'}
@@ -435,7 +435,7 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
                 </div>
               </CardHeader>
               <CardContent className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="text-xs text-stone-600 dark:text-stone-400 space-y-1">
+                <div className="text-[15px] sm:text-xs text-stone-600 dark:text-stone-400 space-y-1.5 leading-relaxed">
                   <p>
                     {lang === 'mr' ? 'सध्याच्या नोंदी:' : 'Current records in database:'}{' '}
                     <span className="font-mono font-semibold text-stone-900 dark:text-stone-100">
@@ -473,10 +473,10 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
         <Card>
           <CardHeader>
             <div>
-              <CardTitle>
+              <CardTitle className="text-[20px] sm:text-base">
                 {lang === 'mr' ? 'प्रशासक व प्रेक्षक प्रवेश धोरण' : 'Super Admin & Visitor Access Policy'}
               </CardTitle>
-              <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+              <p className="text-[15px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1 leading-relaxed">
                 {lang === 'mr'
                   ? 'फक्त मुख्य प्रशासक ADMIN_PASSCODE पासवर्डने साइन इन करू शकतात; इतर सर्व प्रेक्षक फक्त माहिती पाहू शकतात.'
                   : 'Only Super Admin signs in using ADMIN_PASSCODE. No signup is needed — all other visitors have view-only access.'}
@@ -485,8 +485,8 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
           </CardHeader>
 
           <CardContent className="pt-0 pb-4">
-            <div className="flex items-start gap-2.5 p-3 rounded-lg bg-orange-50/70 dark:bg-orange-950/20 border border-orange-200/80 dark:border-orange-900/40 text-xs text-stone-700 dark:text-stone-300">
-              <Shield className="w-4 h-4 shrink-0 mt-0.5 text-saffron-600 dark:text-amber-400" />
+            <div className="flex items-start gap-2.5 p-3.5 sm:p-3 rounded-lg bg-orange-50/70 dark:bg-orange-950/20 border border-orange-200/80 dark:border-orange-900/40 text-[15px] sm:text-xs text-stone-700 dark:text-stone-300">
+              <Shield className="w-5 h-5 sm:w-4 sm:h-4 shrink-0 mt-0.5 text-saffron-600 dark:text-amber-400" />
               <div className="leading-relaxed">
                 {lang === 'mr'
                   ? 'प्रशासक पासवर्ड बदलण्यासाठी Vercel Environment Variables किंवा .env.local मधील ADMIN_PASSCODE अपडेट करून पुन्हा डिप्लॉय करा.'
@@ -498,23 +498,23 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
           {/* Mobile Access Policy Cards */}
           <div className="md:hidden divide-y divide-stone-200/70 dark:divide-stone-800/80 border-t border-stone-200/80 dark:border-stone-800">
             {ACCESS_ROWS.map((row) => (
-              <div key={row.capability} className="px-4 py-3 space-y-1.5">
-                <p className="text-xs font-medium text-stone-800 dark:text-stone-200">
+              <div key={row.capability} className="px-4 py-3.5 space-y-2">
+                <p className="text-base font-semibold text-stone-800 dark:text-stone-200 leading-snug">
                   {row.capability}
                 </p>
-                <div className="flex items-center gap-4 text-[11px]">
-                  <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium">
-                    <Check className="w-3.5 h-3.5" />
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[15px]">
+                  <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-medium">
+                    <Check className="w-4 h-4" />
                     {lang === 'mr' ? 'मुख्य प्रशासक' : 'Super Admin'}
                   </span>
                   <span
                     className={
                       row.visitor
-                        ? 'inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium'
+                        ? 'inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-medium'
                         : 'text-stone-400 dark:text-stone-500'
                     }
                   >
-                    {row.visitor ? <Check className="w-3.5 h-3.5" /> : null}
+                    {row.visitor ? <Check className="w-4 h-4" /> : null}
                     {lang === 'mr' ? 'प्रेक्षक' : 'Visitors'}: {row.visitor ? 'Allowed' : 'View Only'}
                   </span>
                 </div>
@@ -568,16 +568,16 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
         <Card>
           <CardHeader>
             <div>
-              <CardTitle>{t('auditTrailTitle')}</CardTitle>
-              <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+              <CardTitle className="text-[20px] sm:text-base">{t('auditTrailTitle')}</CardTitle>
+              <p className="text-[15px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1 leading-relaxed">
                 {t('auditTrailSub')}
               </p>
             </div>
           </CardHeader>
           {!permissions.canViewAuditLogs ? (
-            <CardContent className="py-10 text-center space-y-3">
-              <UserCog className="w-8 h-8 mx-auto text-saffron-600" />
-              <p className="text-sm font-medium">
+            <CardContent className="py-10 text-center space-y-3.5">
+              <UserCog className="w-9 h-9 mx-auto text-saffron-600" />
+              <p className="text-base sm:text-sm font-semibold">
                 {lang === 'mr'
                   ? 'केवळ मुख्य प्रशासकासाठी मर्यादित'
                   : 'Restricted to Super Admin'}
@@ -590,17 +590,19 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
             <>
               <div className="md:hidden divide-y divide-stone-200/70 dark:divide-stone-800/80">
                 {pagedAuditLogs.map((log) => (
-                  <div key={log.id} className="p-4 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-mono font-semibold text-saffron-700 dark:text-amber-400">
+                  <div key={log.id} className="p-4 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-[15px] font-semibold text-saffron-700 dark:text-amber-400">
                         {log.action} · {log.module}
                       </span>
-                      <span className="font-mono tabular-nums text-[11px] text-stone-500">
+                      <span className="font-mono tabular-nums text-sm text-stone-500">
                         {formatDateTime(log.timestamp)}
                       </span>
                     </div>
-                    <p className="text-xs text-stone-800 dark:text-stone-200">{log.summary}</p>
-                    <p className="text-[11px] text-stone-500">
+                    <p className="text-base text-stone-800 dark:text-stone-200 leading-relaxed">
+                      {log.summary}
+                    </p>
+                    <p className="text-[15px] text-stone-500">
                       {log.actorName} · {log.actorRole}
                     </p>
                   </div>
@@ -660,12 +662,12 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
         title={lang === 'mr' ? 'सर्व डेटा कायमस्वरूपी हटवायचा का?' : 'Permanently Delete All Records?'}
       >
         <div className="space-y-4">
-          <p className="text-xs text-stone-600 dark:text-stone-400 leading-relaxed">
+          <p className="text-base sm:text-xs text-stone-600 dark:text-stone-400 leading-relaxed">
             {lang === 'mr'
               ? 'ही क्रिया पूर्ववत करता येत नाही. प्रशासक लॉगिन, सेटिंग्ज आणि डेटाबेस रचना सुरक्षित राहील.'
               : 'This permanently erases all business records from the database and cannot be undone. Admin login, Mandal settings, and tables are preserved.'}
           </p>
-          <div className="rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 p-3 text-xs text-red-800 dark:text-red-300 space-y-1">
+          <div className="rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 p-3.5 sm:p-3 text-[15px] sm:text-xs text-red-800 dark:text-red-300 space-y-1.5 leading-relaxed">
             <p className="font-semibold">Records to be permanently erased:</p>
             <p className="font-mono">
               {snapshot.donations.length} Donations · {snapshot.expenses.length} Expenses ·{' '}

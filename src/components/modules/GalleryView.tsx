@@ -460,17 +460,17 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
 
   return (
     <div className="space-y-5 sm:space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4">
         <div className="min-w-0">
-          <h1 className="text-xl sm:text-2xl font-bold text-stone-900 dark:text-stone-50">
+          <h1 className="text-[26px] sm:text-2xl font-bold leading-tight text-stone-900 dark:text-stone-50">
             {t('galleryTitle')}
           </h1>
-          <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400 mt-0.5">
+          <p className="text-base sm:text-sm text-stone-500 dark:text-stone-400 mt-1 leading-relaxed">
             {t('gallerySub')}
           </p>
         </div>
         {(permissions.canManageDocuments || permissions.canManageGallery) && (
-          <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
+          <div className="grid grid-cols-1 min-[420px]:grid-cols-2 sm:flex items-center gap-2.5 sm:gap-2 w-full sm:w-auto">
             {permissions.canManageDocuments && (
               <Button variant="outline" onClick={openCreateDoc} className="w-full sm:w-auto">
                 <FileText className="w-4 h-4 shrink-0" />
@@ -583,7 +583,7 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
                   {item.mediaType === 'video' ? (
                     <div className="w-full h-full flex flex-col items-center justify-center bg-stone-900 text-amber-300 p-4">
                       <Film className="w-10 h-10 mb-2" />
-                      <span className="text-xs font-medium">Festival Video Clip</span>
+                      <span className="text-base sm:text-xs font-medium">Festival Video Clip</span>
                     </div>
                   ) : (
                     <SafeImage
@@ -596,32 +596,32 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
                 </button>
                 <CardContent className="p-4 flex-1 flex flex-col justify-between gap-3">
                   <div>
-                    <div className="text-xs text-saffron-700 dark:text-amber-400 font-medium">
+                    <div className="text-[15px] sm:text-xs text-saffron-700 dark:text-amber-400 font-medium">
                       <span className="font-mono tabular-nums">{item.year}</span>
                       <span aria-hidden="true"> · </span>
                       <span>{item.eventName}</span>
                     </div>
-                    <h3 className="text-sm font-semibold text-stone-900 dark:text-stone-50 mt-1">
+                    <h3 className="text-[19px] sm:text-sm font-semibold text-stone-900 dark:text-stone-50 mt-1 leading-snug">
                       {item.title}
                     </h3>
                     {item.description && (
-                      <p className="text-xs text-stone-500 dark:text-stone-400 mt-1 line-clamp-2">
+                      <p className="text-base sm:text-xs text-stone-500 dark:text-stone-400 mt-1.5 sm:mt-1 leading-relaxed line-clamp-2">
                         {item.description}
                       </p>
                     )}
                   </div>
-                  <div className="flex items-center justify-between pt-2 border-t border-stone-200/70 dark:border-stone-800 text-[11px] text-stone-500">
+                  <div className="flex items-center justify-between pt-2.5 sm:pt-2 border-t border-stone-200/70 dark:border-stone-800 text-[15px] sm:text-[11px] text-stone-500">
                     <span className="truncate">By {item.uploadedBy}</span>
                     <div className="flex items-center gap-0.5 shrink-0">
                       <Button
                         variant="ghost"
                         size="icon"
                         onClick={() => setLightbox(item)}
-                        className="h-11 w-11 sm:h-9 sm:w-9 text-stone-600 dark:text-stone-300"
+                        className="h-12 w-12 sm:h-9 sm:w-9 text-stone-600 dark:text-stone-300"
                         aria-label={`View ${item.title}`}
                         title="Preview"
                       >
-                        <Eye className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                        <Eye className="w-5 h-5 sm:w-3.5 sm:h-3.5" />
                       </Button>
                       {permissions.canManageGallery && (
                         <>
@@ -629,21 +629,21 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
                             variant="ghost"
                             size="icon"
                             onClick={() => openEditMedia(item)}
-                            className="h-11 w-11 sm:h-9 sm:w-9 text-stone-700 hover:text-saffron-700 dark:text-stone-300 dark:hover:text-amber-400"
+                            className="h-12 w-12 sm:h-9 sm:w-9 text-stone-700 hover:text-saffron-700 dark:text-stone-300 dark:hover:text-amber-400"
                             aria-label={`Edit ${item.title}`}
                             title="Edit"
                           >
-                            <Pencil className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                            <Pencil className="w-5 h-5 sm:w-3.5 sm:h-3.5" />
                           </Button>
                           <Button
                             variant="ghost"
                             size="icon"
                             onClick={() => setDeletingMedia(item)}
-                            className="h-11 w-11 sm:h-9 sm:w-9 text-red-600 hover:text-red-700 dark:text-red-400"
+                            className="h-12 w-12 sm:h-9 sm:w-9 text-red-600 hover:text-red-700 dark:text-red-400"
                             aria-label={`Delete ${item.title}`}
                             title="Delete"
                           >
-                            <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                            <Trash2 className="w-5 h-5 sm:w-3.5 sm:h-3.5" />
                           </Button>
                         </>
                       )}
@@ -689,25 +689,25 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
                 {pagedDocs.map((doc) => {
                   const expired = isDocumentExpired(doc.expiryDate);
                   return (
-                    <div key={doc.id} className="px-4 py-3.5 space-y-2.5">
-                      <div className="flex items-start justify-between gap-2">
+                    <div key={doc.id} className="px-4 py-4 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2.5">
                         <button
                           type="button"
                           onClick={() => setViewingDoc(doc)}
                           className="min-w-0 text-left cursor-pointer"
                         >
-                          <p className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+                          <p className="text-[19px] font-semibold text-stone-900 dark:text-stone-100 leading-snug">
                             {doc.title}
                           </p>
-                          <p className="font-mono tabular-nums text-xs text-saffron-700 dark:text-amber-400">
+                          <p className="font-mono tabular-nums text-[15px] text-saffron-700 dark:text-amber-400 mt-0.5">
                             {doc.documentNo}
                           </p>
                         </button>
-                        <span className="font-mono tabular-nums text-xs text-stone-500 shrink-0">
+                        <span className="font-mono tabular-nums text-[15px] font-semibold text-stone-500 shrink-0">
                           {doc.year}
                         </span>
                       </div>
-                      <div className="text-xs text-stone-600 dark:text-stone-300 space-y-0.5">
+                      <div className="text-[15px] text-stone-600 dark:text-stone-300 space-y-1 leading-relaxed">
                         <p className="text-stone-500 dark:text-stone-400">
                           <span>{doc.category}</span>
                           <span aria-hidden="true"> · </span>
@@ -715,7 +715,7 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
                             {doc.issuedBy}
                           </span>
                         </p>
-                        <p className="font-mono tabular-nums text-[11px] text-stone-500">
+                        <p className="font-mono tabular-nums text-sm text-stone-500">
                           Issued: {formatDate(doc.issueDate)}
                           {doc.expiryDate ? (
                             <>
@@ -735,23 +735,23 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
                         </p>
                         {doc.notes && <p className="text-stone-500 pt-0.5 line-clamp-2">{doc.notes}</p>}
                       </div>
-                      <div className="flex items-center justify-end gap-1 pt-1">
+                      <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1">
                         <Button
                           variant="ghost"
                           size="icon"
                           onClick={() => setViewingDoc(doc)}
-                          className="h-11 w-11 text-stone-700 dark:text-stone-300"
+                          className="h-12 w-12 text-stone-700 dark:text-stone-300"
                           aria-label={`View ${doc.title}`}
                         >
-                          <Eye className="w-4 h-4" />
+                          <Eye className="w-5 h-5" />
                         </Button>
                         {doc.fileUrl && isSafeHref(doc.fileUrl) && (
                           <a
                             href={doc.fileUrl}
                             download={doc.fileName || `${doc.documentNo}.pdf`}
-                            className="inline-flex items-center gap-1.5 px-3 h-11 rounded-lg border border-stone-200 dark:border-stone-700 text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800"
+                            className="inline-flex items-center gap-2 px-4 h-12 rounded-lg border border-stone-200 dark:border-stone-700 text-base font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800"
                           >
-                            <Download className="w-4 h-4" />
+                            <Download className="w-5 h-5" />
                             Download
                           </a>
                         )}
@@ -761,19 +761,19 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
                               variant="ghost"
                               size="icon"
                               onClick={() => openEditDoc(doc)}
-                              className="h-11 w-11 text-stone-700 hover:text-saffron-700 dark:text-stone-300 dark:hover:text-amber-400"
+                              className="h-12 w-12 text-stone-700 hover:text-saffron-700 dark:text-stone-300 dark:hover:text-amber-400"
                               aria-label={`Edit ${doc.title}`}
                             >
-                              <Pencil className="w-4 h-4" />
+                              <Pencil className="w-5 h-5" />
                             </Button>
                             <Button
                               variant="ghost"
                               size="icon"
                               onClick={() => setDeletingDoc(doc)}
-                              className="h-11 w-11 text-red-600 hover:text-red-700 dark:text-red-400"
+                              className="h-12 w-12 text-red-600 hover:text-red-700 dark:text-red-400"
                               aria-label={`Delete ${doc.title}`}
                             >
-                              <Trash2 className="w-4 h-4" />
+                              <Trash2 className="w-5 h-5" />
                             </Button>
                           </>
                         )}
@@ -927,19 +927,19 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
             {lightbox.mediaType === 'video' ? (
               <div className="p-6 rounded-lg bg-stone-100 dark:bg-stone-900 text-center space-y-2.5">
                 <Film className="w-10 h-10 mx-auto text-saffron-600" />
-                <p className="text-sm font-medium">External Video Link</p>
+                <p className="text-base sm:text-sm font-medium">External Video Link</p>
                 {isSafeHref(lightbox.url) ? (
                   <a
                     href={lightbox.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 text-xs text-saffron-700 dark:text-amber-400 hover:underline break-all"
+                    className="inline-flex items-center gap-1.5 text-[15px] sm:text-xs text-saffron-700 dark:text-amber-400 hover:underline break-all"
                   >
                     <span>{lightbox.url}</span>
-                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                    <ExternalLink className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
                   </a>
                 ) : (
-                  <p className="text-xs text-stone-500">Video link unavailable</p>
+                  <p className="text-[15px] sm:text-xs text-stone-500">Video link unavailable</p>
                 )}
               </div>
             ) : (
@@ -951,7 +951,7 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
               />
             )}
             {lightbox.description && (
-              <p className="text-sm text-stone-600 dark:text-stone-300">{lightbox.description}</p>
+              <p className="text-base sm:text-sm text-stone-600 dark:text-stone-300 leading-relaxed">{lightbox.description}</p>
             )}
             {permissions.canManageGallery && (
               <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 pt-3 border-t border-stone-200/70 dark:border-stone-800">
@@ -987,28 +987,28 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
       >
         {viewingDoc && (
           <div className="space-y-4">
-            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm border-b border-stone-200/70 dark:border-stone-800 pb-4">
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-3 text-base sm:text-sm border-b border-stone-200/70 dark:border-stone-800 pb-4">
               <div>
-                <dt className="text-xs text-stone-500">Reference / Permit Number</dt>
-                <dd className="font-mono tabular-nums font-medium text-saffron-700 dark:text-amber-400 mt-0.5">
+                <dt className="text-sm sm:text-xs text-stone-500">Reference / Permit Number</dt>
+                <dd className="font-mono tabular-nums font-semibold sm:font-medium text-saffron-700 dark:text-amber-400 mt-0.5">
                   {viewingDoc.documentNo}
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-stone-500">Category &amp; Year</dt>
+                <dt className="text-sm sm:text-xs text-stone-500">Category &amp; Year</dt>
                 <dd className="font-medium text-stone-900 dark:text-stone-100 mt-0.5">
                   {viewingDoc.category} · <span className="font-mono tabular-nums">{viewingDoc.year}</span>
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-stone-500">Issuing Authority</dt>
+                <dt className="text-sm sm:text-xs text-stone-500">Issuing Authority</dt>
                 <dd className="font-medium text-stone-900 dark:text-stone-100 mt-0.5">
                   {viewingDoc.issuedBy}
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-stone-500">Issue &amp; Validity Dates</dt>
-                <dd className="font-mono tabular-nums text-xs text-stone-700 dark:text-stone-300 mt-1">
+                <dt className="text-sm sm:text-xs text-stone-500">Issue &amp; Validity Dates</dt>
+                <dd className="font-mono tabular-nums text-[15px] sm:text-xs text-stone-700 dark:text-stone-300 mt-1">
                   Issued: {formatDate(viewingDoc.issueDate)}
                   {viewingDoc.expiryDate ? (
                     <span
@@ -1025,8 +1025,8 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
                 </dd>
               </div>
               <div className="sm:col-span-2">
-                <dt className="text-xs text-stone-500">Archived By</dt>
-                <dd className="text-xs text-stone-600 dark:text-stone-400 mt-0.5">
+                <dt className="text-sm sm:text-xs text-stone-500">Archived By</dt>
+                <dd className="text-[15px] sm:text-xs text-stone-600 dark:text-stone-400 mt-0.5">
                   {viewingDoc.uploadedBy}
                 </dd>
               </div>
@@ -1034,8 +1034,8 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
 
             {viewingDoc.notes && (
               <div>
-                <p className="text-xs font-medium text-stone-500 mb-1">Notes</p>
-                <p className="text-sm text-stone-700 dark:text-stone-300 whitespace-pre-wrap">
+                <p className="text-sm sm:text-xs font-medium text-stone-500 mb-1">Notes</p>
+                <p className="text-base sm:text-sm text-stone-700 dark:text-stone-300 leading-relaxed whitespace-pre-wrap">
                   {viewingDoc.notes}
                 </p>
               </div>
@@ -1051,19 +1051,19 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
                     fallbackTitle={viewingDoc.fileName || viewingDoc.title}
                   />
                 )}
-                <div className="flex items-center justify-between gap-2 p-3 rounded-lg border border-stone-200/80 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/40">
+                <div className="flex flex-wrap items-center justify-between gap-2.5 p-3 rounded-lg border border-stone-200/80 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/40">
                   <div className="flex items-center gap-2 min-w-0">
-                    <FileText className="w-4 h-4 text-saffron-600 shrink-0" />
-                    <span className="text-xs font-medium text-stone-700 dark:text-stone-200 truncate">
+                    <FileText className="w-5 h-5 sm:w-4 sm:h-4 text-saffron-600 shrink-0" />
+                    <span className="text-[15px] sm:text-xs font-medium text-stone-700 dark:text-stone-200 truncate">
                       {viewingDoc.fileName || `${viewingDoc.documentNo}.pdf`}
                     </span>
                   </div>
                   <a
                     href={viewingDoc.fileUrl}
                     download={viewingDoc.fileName || `${viewingDoc.documentNo}.pdf`}
-                    className="inline-flex items-center gap-1.5 px-3 h-10 sm:h-9 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs font-medium text-stone-800 dark:text-stone-100 hover:bg-stone-50 dark:hover:bg-stone-800 shrink-0"
+                    className="inline-flex items-center gap-2 px-4 sm:px-3 h-12 sm:h-9 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-base sm:text-xs font-semibold sm:font-medium text-stone-800 dark:text-stone-100 hover:bg-stone-50 dark:hover:bg-stone-800 shrink-0"
                   >
-                    <Download className="w-3.5 h-3.5" />
+                    <Download className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                     Download
                   </a>
                 </div>
@@ -1140,7 +1140,7 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
                 placeholder="e.g. Anant Chaturdashi Palkhi Aarti"
               />
               {mediaErrors.title && (
-                <p className="text-xs text-red-600 dark:text-red-400 mt-1">{mediaErrors.title}</p>
+                <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5 sm:mt-1">{mediaErrors.title}</p>
               )}
             </div>
             <div>
@@ -1161,7 +1161,7 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
                 ))}
               </Select>
               {mediaErrors.year && (
-                <p className="text-xs text-red-600 dark:text-red-400 mt-1">{mediaErrors.year}</p>
+                <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5 sm:mt-1">{mediaErrors.year}</p>
               )}
             </div>
             <div>
@@ -1190,7 +1190,7 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
                 placeholder="e.g. Evening Maha Aarti, Cultural Night"
               />
               {mediaErrors.eventName && (
-                <p className="text-xs text-red-600 dark:text-red-400 mt-1">
+                <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5 sm:mt-1">
                   {mediaErrors.eventName}
                 </p>
               )}
@@ -1209,36 +1209,36 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
                     fallbackTitle={mediaForm.title || 'Photo'}
                   />
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs font-medium text-stone-700 dark:text-stone-200 truncate">
+                    <p className="text-[15px] sm:text-xs font-medium text-stone-700 dark:text-stone-200 truncate">
                       {mediaForm.url.startsWith('data:') ? 'Uploaded image ready' : mediaForm.url}
                     </p>
-                    <p className="text-[11px] text-stone-500">Choose a new file below to replace</p>
+                    <p className="text-sm sm:text-[11px] text-stone-500">Choose a new file below to replace</p>
                   </div>
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon"
                     onClick={() => setMediaForm((p) => ({ ...p, url: '' }))}
-                    className="h-9 w-9 text-stone-500 hover:text-red-600 shrink-0"
+                    className="h-11 w-11 sm:h-9 sm:w-9 text-stone-500 hover:text-red-600 shrink-0"
                     aria-label="Clear selected image"
                   >
-                    <X className="w-4 h-4" />
+                    <X className="w-5 h-5 sm:w-4 sm:h-4" />
                   </Button>
                 </div>
               )}
               <div className="flex flex-wrap items-center gap-2.5">
                 <label
                   htmlFor="gal-file"
-                  className="inline-flex items-center justify-center gap-2 px-3.5 min-h-[44px] sm:min-h-0 sm:h-10 flex-1 sm:flex-initial rounded-lg border border-stone-300 dark:border-stone-700 text-xs font-medium cursor-pointer hover:bg-stone-50 dark:hover:bg-stone-800"
+                  className="inline-flex items-center justify-center gap-2 px-4 sm:px-3.5 min-h-[48px] sm:min-h-0 sm:h-10 flex-1 sm:flex-initial rounded-lg border border-stone-300 dark:border-stone-700 text-base sm:text-xs font-semibold sm:font-medium cursor-pointer hover:bg-stone-50 dark:hover:bg-stone-800"
                 >
-                  <Upload className="w-3.5 h-3.5" />
+                  <Upload className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                   Choose Image
                 </label>
                 <label
                   htmlFor="gal-camera"
-                  className="inline-flex items-center justify-center gap-2 px-3.5 min-h-[44px] sm:min-h-0 sm:h-10 flex-1 sm:flex-initial rounded-lg border border-saffron-300 dark:border-amber-700/60 bg-saffron-50/70 dark:bg-saffron-600/15 text-saffron-700 dark:text-amber-300 text-xs font-medium cursor-pointer hover:bg-saffron-100/70 dark:hover:bg-saffron-600/25"
+                  className="inline-flex items-center justify-center gap-2 px-4 sm:px-3.5 min-h-[48px] sm:min-h-0 sm:h-10 flex-1 sm:flex-initial rounded-lg border border-saffron-300 dark:border-amber-700/60 bg-saffron-50/70 dark:bg-saffron-600/15 text-saffron-700 dark:text-amber-300 text-base sm:text-xs font-semibold sm:font-medium cursor-pointer hover:bg-saffron-100/70 dark:hover:bg-saffron-600/25"
                 >
-                  <Camera className="w-3.5 h-3.5" />
+                  <Camera className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                   Camera
                 </label>
                 <input
@@ -1256,7 +1256,7 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
                   onChange={handleMediaFile}
                   className="sr-only"
                 />
-                <span className="text-xs text-stone-500 w-full sm:w-auto">
+                <span className="text-[15px] sm:text-xs text-stone-500 w-full sm:w-auto">
                   or paste an https:// URL below
                 </span>
               </div>
@@ -1270,7 +1270,7 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
                 disabled={mediaForm.url.startsWith('data:')}
               />
               {mediaErrors.url && (
-                <p className="text-xs text-red-600 dark:text-red-400 mt-1">{mediaErrors.url}</p>
+                <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5 sm:mt-1">{mediaErrors.url}</p>
               )}
             </div>
           ) : (
@@ -1288,7 +1288,7 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
                 placeholder="https://..."
               />
               {mediaErrors.url && (
-                <p className="text-xs text-red-600 dark:text-red-400 mt-1">{mediaErrors.url}</p>
+                <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5 sm:mt-1">{mediaErrors.url}</p>
               )}
             </div>
           )}
@@ -1354,7 +1354,7 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
                 placeholder="e.g. Municipal Mandap Permission & Traffic NOC"
               />
               {docErrors.title && (
-                <p className="text-xs text-red-600 dark:text-red-400 mt-1">{docErrors.title}</p>
+                <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5 sm:mt-1">{docErrors.title}</p>
               )}
             </div>
             <div>
@@ -1391,7 +1391,7 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
                 ))}
               </Select>
               {docErrors.year && (
-                <p className="text-xs text-red-600 dark:text-red-400 mt-1">{docErrors.year}</p>
+                <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5 sm:mt-1">{docErrors.year}</p>
               )}
             </div>
             <div>
@@ -1407,7 +1407,7 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
                 placeholder="e.g. SMKC/NOC/2026/104"
               />
               {docErrors.documentNo && (
-                <p className="text-xs text-red-600 dark:text-red-400 mt-1">{docErrors.documentNo}</p>
+                <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5 sm:mt-1">{docErrors.documentNo}</p>
               )}
             </div>
             <div>
@@ -1423,7 +1423,7 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
                 placeholder="e.g. Municipal Corporation"
               />
               {docErrors.issuedBy && (
-                <p className="text-xs text-red-600 dark:text-red-400 mt-1">{docErrors.issuedBy}</p>
+                <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5 sm:mt-1">{docErrors.issuedBy}</p>
               )}
             </div>
             <div>
@@ -1439,7 +1439,7 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
                 }}
               />
               {docErrors.issueDate && (
-                <p className="text-xs text-red-600 dark:text-red-400 mt-1">{docErrors.issueDate}</p>
+                <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5 sm:mt-1">{docErrors.issueDate}</p>
               )}
             </div>
             <div>
@@ -1454,32 +1454,32 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
                 }}
               />
               {docErrors.expiryDate && (
-                <p className="text-xs text-red-600 dark:text-red-400 mt-1">{docErrors.expiryDate}</p>
+                <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5 sm:mt-1">{docErrors.expiryDate}</p>
               )}
             </div>
           </div>
 
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             <Label htmlFor="doc-file">Attach Scanned PDF or Photo (Optional · images auto-compressed)</Label>
             <div className="flex flex-wrap items-center gap-2.5">
               <label
                 htmlFor="doc-file"
-                className="inline-flex items-center justify-center gap-2 px-3.5 min-h-[44px] sm:min-h-0 sm:h-10 flex-1 sm:flex-initial rounded-lg border border-stone-300 dark:border-stone-700 text-xs font-medium cursor-pointer hover:bg-stone-50 dark:hover:bg-stone-800"
+                className="inline-flex items-center justify-center gap-2 px-4 sm:px-3.5 min-h-[48px] sm:min-h-0 sm:h-10 flex-1 sm:flex-initial rounded-lg border border-stone-300 dark:border-stone-700 text-base sm:text-xs font-semibold sm:font-medium cursor-pointer hover:bg-stone-50 dark:hover:bg-stone-800"
               >
-                <Upload className="w-3.5 h-3.5" />
+                <Upload className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                 Attach File
               </label>
               <label
                 htmlFor="doc-camera"
-                className="inline-flex items-center justify-center gap-2 px-3.5 min-h-[44px] sm:min-h-0 sm:h-10 flex-1 sm:flex-initial rounded-lg border border-saffron-300 dark:border-amber-700/60 bg-saffron-50/70 dark:bg-saffron-600/15 text-saffron-700 dark:text-amber-300 text-xs font-medium cursor-pointer hover:bg-saffron-100/70 dark:hover:bg-saffron-600/25"
+                className="inline-flex items-center justify-center gap-2 px-4 sm:px-3.5 min-h-[48px] sm:min-h-0 sm:h-10 flex-1 sm:flex-initial rounded-lg border border-saffron-300 dark:border-amber-700/60 bg-saffron-50/70 dark:bg-saffron-600/15 text-saffron-700 dark:text-amber-300 text-base sm:text-xs font-semibold sm:font-medium cursor-pointer hover:bg-saffron-100/70 dark:hover:bg-saffron-600/25"
               >
-                <Camera className="w-3.5 h-3.5" />
+                <Camera className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                 Scan Camera
               </label>
             </div>
             {(docForm.fileUrl || docForm.fileName) && (
-              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/40">
-                <span className="text-xs text-stone-700 dark:text-stone-200 truncate">
+              <div className="flex items-center justify-between gap-2 px-3 py-2.5 sm:py-2 rounded-lg border border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/40">
+                <span className="text-[15px] sm:text-xs text-stone-700 dark:text-stone-200 truncate">
                   {docForm.fileName || 'Attached file ready'}
                 </span>
                 <Button
@@ -1487,10 +1487,10 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
                   variant="ghost"
                   size="icon"
                   onClick={() => setDocForm((p) => ({ ...p, fileUrl: '', fileName: '' }))}
-                  className="h-8 w-8 text-stone-500 hover:text-red-600 shrink-0"
+                  className="h-11 w-11 sm:h-8 sm:w-8 text-stone-500 hover:text-red-600 shrink-0"
                   aria-label="Remove attachment"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-5 h-5 sm:w-3.5 sm:h-3.5" />
                 </Button>
               </div>
             )}

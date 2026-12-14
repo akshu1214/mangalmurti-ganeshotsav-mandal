@@ -21,14 +21,89 @@ export function getAuthToken(): string | null {
 
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  isTimeout?: boolean;
+  isNetwork?: boolean;
+  constructor(message: string, status: number, opts?: { isTimeout?: boolean; isNetwork?: boolean }) {
     super(message);
     this.status = status;
+    this.isTimeout = opts?.isTimeout;
+    this.isNetwork = opts?.isNetwork;
   }
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const headers = new Headers(init.headers);
+interface RequestOptions extends RequestInit {
+  timeoutMs?: number;
+  retries?: number;
+}
+
+const DEFAULT_TIMEOUT_MS = 18_000;
+const LONG_TIMEOUT_MS = 55_000;
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+  externalSignal?: AbortSignal | null,
+): Promise<Response> {
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+
+  const timer = window.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  try {
+    return await fetch(url, {
+      ...init,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (timedOut) {
+      throw new ApiError(
+        'Request timed out on slow connection. Please tap Retry.',
+        408,
+        { isTimeout: true },
+      );
+    }
+    if (externalSignal?.aborted) {
+      const abortErr = new Error('Request cancelled');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
+    throw new ApiError(
+      'Unable to reach the server. Please check your mobile internet and try again.',
+      0,
+      { isNetwork: true },
+    );
+  } finally {
+    window.clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
+  }
+}
+
+async function request<T>(path: string, init: RequestOptions = {}): Promise<T> {
+  const { timeoutMs, retries, signal, ...fetchInit } = init;
+  const method = (fetchInit.method || 'GET').toUpperCase();
+  const effectiveTimeout =
+    timeoutMs ??
+    (path.includes('/import') || path.includes('/ai/') || path.includes('/bappa-assistant/')
+      ? LONG_TIMEOUT_MS
+      : DEFAULT_TIMEOUT_MS);
+  const maxRetries = retries ?? (method === 'GET' ? 1 : 0);
+
+  const headers = new Headers(fetchInit.headers);
   headers.set('X-Requested-With', 'XMLHttpRequest');
   if (sessionToken) {
     headers.set('Authorization', `Bearer ${sessionToken}`);
@@ -36,35 +111,65 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (path.startsWith('/api/ai/')) {
     headers.set('X-Bappa-Session', getGuestChatSessionId());
   }
-  if (init.body && !headers.has('Content-Type')) {
+  if (fetchInit.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
 
-  const res = await fetch(path, {
-    ...init,
-    headers,
-    credentials: 'include',
-    cache: 'no-store',
-  });
-  const text = await res.text();
-  let json: Record<string, unknown> = {};
-  if (text) {
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
-      json = JSON.parse(text) as Record<string, unknown>;
-    } catch {
-      json = { error: text };
+      const res = await fetchWithTimeout(
+        path,
+        {
+          ...fetchInit,
+          headers,
+          credentials: 'include',
+          cache: 'no-store',
+        },
+        effectiveTimeout,
+        signal,
+      );
+
+      const text = await res.text();
+      let json: Record<string, unknown> = {};
+      if (text) {
+        try {
+          json = JSON.parse(text) as Record<string, unknown>;
+        } catch {
+          json = { error: text };
+        }
+      }
+
+      if (!res.ok) {
+        const message =
+          typeof json.error === 'string' && json.error
+            ? json.error
+            : `Request failed with status ${res.status}`;
+        // Retry once on transient 502/503/504 for GET requests
+        if (attempt < maxRetries && [502, 503, 504].includes(res.status)) {
+          await new Promise((r) => window.setTimeout(r, 450 * (attempt + 1)));
+          continue;
+        }
+        throw new ApiError(message, res.status);
+      }
+
+      return json as T;
+    } catch (err) {
+      lastError = err;
+      if ((err as { name?: string })?.name === 'AbortError') {
+        throw err;
+      }
+      const isRetryable =
+        err instanceof ApiError && (err.isTimeout || err.isNetwork);
+      if (attempt < maxRetries && isRetryable) {
+        await new Promise((r) => window.setTimeout(r, 450 * (attempt + 1)));
+        continue;
+      }
+      throw err;
     }
   }
 
-  if (!res.ok) {
-    const message =
-      typeof json.error === 'string' && json.error
-        ? json.error
-        : `Request failed with status ${res.status}`;
-    throw new ApiError(message, res.status);
-  }
-
-  return json as T;
+  throw lastError instanceof Error ? lastError : new ApiError('Request failed', 0);
 }
 
 export interface AuthStatusResponse {
@@ -115,7 +220,7 @@ export interface BappaExtractedRecord {
 }
 
 export const api = {
-  getAuthStatus: () => request<AuthStatusResponse>('/api/auth/status'),
+  getAuthStatus: (signal?: AbortSignal) => request<AuthStatusResponse>('/api/auth/status', { signal }),
   bootstrapAdmin: (payload: {
     password: string;
     name?: string;
@@ -157,8 +262,8 @@ export const api = {
     }),
   logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
 
-  getHealth: () => request<HealthStatusResponse>('/api/health'),
-  getSnapshot: () => request<MandalSnapshot>('/api/snapshot'),
+  getHealth: (signal?: AbortSignal) => request<HealthStatusResponse>('/api/health', { signal }),
+  getSnapshot: (signal?: AbortSignal) => request<MandalSnapshot>('/api/snapshot', { signal }),
   updateSettings: (payload: unknown) =>
     request('/api/settings', { method: 'PUT', body: JSON.stringify(payload) }),
   downloadBackup: () => request<Record<string, unknown>>('/api/backup'),
@@ -424,13 +529,17 @@ export async function streamBappaConversationMessage(params: {
     headers.set('Authorization', `Bearer ${sessionToken}`);
   }
 
-  const res = await fetch(params.url, {
-    method: 'POST',
-    headers,
-    credentials: 'include',
-    body: JSON.stringify({ ...params.body, stream: true }),
-    signal: params.signal,
-  });
+  const res = await fetchWithTimeout(
+    params.url,
+    {
+      method: 'POST',
+      headers,
+      credentials: 'include',
+      body: JSON.stringify({ ...params.body, stream: true }),
+    },
+    60_000,
+    params.signal,
+  );
 
   if (!res.ok) {
     const text = await res.text();

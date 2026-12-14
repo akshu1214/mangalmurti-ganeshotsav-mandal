@@ -150,6 +150,104 @@ export function readFileAsDataUrl(file: File, maxBytes = 2 * 1024 * 1024): Promi
   });
 }
 
+/**
+ * Automatically resizes and compresses large mobile camera photos (4-15 MB)
+ * to lightweight JPEG data URLs (~150-450 KB) before upload so average Android
+ * and iPhone devices never lag, freeze, or fail size limits.
+ * Non-image files (PDF, Excel, CSV, Word) fall back to standard readFileAsDataUrl.
+ */
+export async function compressImageToDataUrl(
+  file: File,
+  options: {
+    maxDimension?: number;
+    quality?: number;
+    maxRawBytes?: number;
+    maxOutputBytes?: number;
+  } = {},
+): Promise<string> {
+  const {
+    maxDimension = 1400,
+    quality = 0.8,
+    maxRawBytes = 15 * 1024 * 1024,
+    maxOutputBytes = 1.6 * 1024 * 1024,
+  } = options;
+
+  const isRasterImage =
+    /^image\/(jpeg|jpg|png|webp)$/i.test(file.type) ||
+    /\.(jpe?g|png|webp)$/i.test(file.name);
+
+  if (!isRasterImage) {
+    return readFileAsDataUrl(file, Math.min(maxRawBytes, 4.2 * 1024 * 1024));
+  }
+
+  if (file.size > maxRawBytes) {
+    throw new Error(`Image exceeds ${(maxRawBytes / (1024 * 1024)).toFixed(0)} MB limit.`);
+  }
+
+  // Already small enough — skip canvas work
+  if (file.size <= 320 * 1024) {
+    return readFileAsDataUrl(file, maxOutputBytes);
+  }
+
+  if (typeof document === 'undefined' || typeof URL === 'undefined') {
+    return readFileAsDataUrl(file, maxOutputBytes);
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Could not decode image file.'));
+      el.src = objectUrl;
+    });
+
+    const naturalW = img.naturalWidth || img.width;
+    const naturalH = img.naturalHeight || img.height;
+    const scale = Math.min(1, maxDimension / Math.max(naturalW, naturalH, 1));
+    const targetW = Math.max(1, Math.round(naturalW * scale));
+    const targetH = Math.max(1, Math.round(naturalH * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      return readFileAsDataUrl(file, maxOutputBytes);
+    }
+
+    // Fill warm white background so transparent PNGs convert cleanly to JPEG
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, targetW, targetH);
+    ctx.drawImage(img, 0, 0, targetW, targetH);
+
+    let q = quality;
+    let dataUrl = canvas.toDataURL('image/jpeg', q);
+    // Estimate decoded byte size from base64 length (~0.75x)
+    while (dataUrl.length * 0.75 > maxOutputBytes && q > 0.45) {
+      q = Math.max(0.45, q - 0.12);
+      dataUrl = canvas.toDataURL('image/jpeg', q);
+    }
+    return dataUrl;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+export function useDebouncedValue<T>(value: T, delayMs = 200): T {
+  const [debounced, setDebounced] = useState<T>(value);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebounced(value), delayMs);
+    return () => window.clearTimeout(timer);
+  }, [value, delayMs]);
+  return debounced;
+}
+
+export function isDesktopPointer(): boolean {
+  if (typeof window === 'undefined' || !window.matchMedia) return false;
+  return window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+}
+
 export const EARLIEST_MANDAL_YEAR = 2000;
 
 export const PAYMENT_METHOD_OPTIONS: PaymentMethod[] = ['Cash', 'UPI', 'Bank Transfer', 'Cheque'];

@@ -1,9 +1,9 @@
 import { Eye, EyeOff, Lock, ShieldCheck } from 'lucide-react';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { api, setAuthToken, type AuthStatusResponse } from '../lib/api';
 import { useI18n } from '../lib/i18n';
-import { ASSETS } from '../lib/utils';
+import { ASSETS, isDesktopPointer } from '../lib/utils';
 import type { AuthUser } from '../types/mandal';
 import { Button, Input, Label, Modal, SafeImage } from './ui/primitives';
 
@@ -33,6 +33,7 @@ export function AuthModal({
   const [showPassword, setShowPassword] = useState(false);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [submitting, setSubmitting] = useState(false);
+  const inFlightRef = useRef(false);
 
   useEffect(() => {
     if (open) {
@@ -60,12 +61,14 @@ export function AuthModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (inFlightRef.current) return;
     setTouched({ password: true, confirmPassword: true });
     if (Object.keys(errors).length > 0) {
       toast.error(Object.values(errors)[0]);
       return;
     }
 
+    inFlightRef.current = true;
     setSubmitting(true);
     try {
       if (needsBootstrap) {
@@ -87,6 +90,7 @@ export function AuthModal({
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Sign in failed');
     } finally {
+      inFlightRef.current = false;
       setSubmitting(false);
     }
   };
@@ -108,6 +112,7 @@ export function AuthModal({
           <SafeImage
             src={ASSETS.emblem}
             alt="UtsavMandala Crest"
+            priority
             className="w-11 h-11 rounded-lg object-cover object-center shrink-0 border border-amber-200 dark:border-stone-700"
           />
           <div className="text-xs text-stone-700 dark:text-stone-300 leading-relaxed">
@@ -124,28 +129,29 @@ export function AuthModal({
               <Input
                 id="auth-pass"
                 type={showPassword ? 'text' : 'password'}
+                autoComplete={needsBootstrap ? 'new-password' : 'current-password'}
                 required
-                autoFocus
+                autoFocus={isDesktopPointer()}
                 minLength={needsBootstrap ? 8 : 1}
                 value={password}
                 onBlur={() => setTouched((p) => ({ ...p, password: true }))}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
                 className={
-                  touched.password && errors.password ? 'border-red-500 pr-10' : 'pr-10'
+                  touched.password && errors.password ? 'border-red-500 pr-12' : 'pr-12'
                 }
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-stone-500 hover:text-stone-700 dark:text-stone-400 dark:hover:text-stone-200 cursor-pointer"
+                className="absolute right-0.5 top-1/2 -translate-y-1/2 h-11 w-11 sm:h-9 sm:w-9 inline-flex items-center justify-center rounded-lg text-stone-500 hover:text-stone-700 dark:text-stone-400 dark:hover:text-stone-200 cursor-pointer"
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
             {touched.password && errors.password && (
-              <p className="text-[11px] text-red-600 dark:text-red-400 mt-1">{errors.password}</p>
+              <p className="text-xs text-red-600 dark:text-red-400 mt-1">{errors.password}</p>
             )}
           </div>
 
@@ -155,6 +161,7 @@ export function AuthModal({
               <Input
                 id="auth-confirm-pass"
                 type={showPassword ? 'text' : 'password'}
+                autoComplete="new-password"
                 required
                 minLength={8}
                 value={confirmPassword}
@@ -166,14 +173,14 @@ export function AuthModal({
                 }
               />
               {touched.confirmPassword && errors.confirmPassword && (
-                <p className="text-[11px] text-red-600 dark:text-red-400 mt-1">
+                <p className="text-xs text-red-600 dark:text-red-400 mt-1">
                   {errors.confirmPassword}
                 </p>
               )}
             </div>
           )}
 
-          <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 pt-2">
+          <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 pt-2">
             <Button variant="outline" onClick={onClose} className="w-full sm:w-auto">
               {t('cancel')}
             </Button>

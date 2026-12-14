@@ -13,16 +13,17 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { api } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 import {
+  compressImageToDataUrl,
   formatDate,
   getAllPastAndCurrentYears,
-  readFileAsDataUrl,
   todayYmd,
   useAutoCurrentYear,
+  useDebouncedValue,
 } from '../../lib/utils';
 import {
   sanitizeNameInput,
@@ -41,6 +42,7 @@ import {
   Input,
   Label,
   Modal,
+  PaginationBar,
   SafeImage,
   SegmentedTabs,
   Select,
@@ -100,6 +102,17 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
   const [mediaTypeFilter, setMediaTypeFilter] = useState<'All' | MediaType>('All');
   const [docCategoryFilter, setDocCategoryFilter] = useState<'All' | MandalDocument['category']>('All');
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 200);
+  const [galleryPage, setGalleryPage] = useState(1);
+  const [docPage, setDocPage] = useState(1);
+  const inFlightRef = useRef(false);
+  const GALLERY_PAGE_SIZE = 12;
+  const DOC_PAGE_SIZE = 15;
+
+  useEffect(() => {
+    setGalleryPage(1);
+    setDocPage(1);
+  }, [tab, yearFilter, mediaTypeFilter, docCategoryFilter, debouncedSearch]);
 
   // Gallery CRUD state
   const [mediaModal, setMediaModal] = useState(false);
@@ -151,7 +164,7 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
   );
 
   const filteredGallery = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = debouncedSearch.trim().toLowerCase();
     return gallery.filter((g) => {
       if (yearFilter !== 'All' && String(g.year) !== yearFilter) return false;
       if (mediaTypeFilter !== 'All' && g.mediaType !== mediaTypeFilter) return false;
@@ -163,10 +176,21 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
         g.uploadedBy.toLowerCase().includes(q)
       );
     });
-  }, [gallery, yearFilter, mediaTypeFilter, search]);
+  }, [gallery, yearFilter, mediaTypeFilter, debouncedSearch]);
+
+  const galleryTotalPages = Math.max(1, Math.ceil(filteredGallery.length / GALLERY_PAGE_SIZE));
+  const safeGalleryPage = Math.min(galleryPage, galleryTotalPages);
+  const pagedGallery = useMemo(
+    () =>
+      filteredGallery.slice(
+        (safeGalleryPage - 1) * GALLERY_PAGE_SIZE,
+        safeGalleryPage * GALLERY_PAGE_SIZE,
+      ),
+    [filteredGallery, safeGalleryPage],
+  );
 
   const filteredDocs = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = debouncedSearch.trim().toLowerCase();
     return documents.filter((d) => {
       if (yearFilter !== 'All' && String(d.year) !== yearFilter) return false;
       if (docCategoryFilter !== 'All' && d.category !== docCategoryFilter) return false;
@@ -179,7 +203,14 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
         (d.notes || '').toLowerCase().includes(q)
       );
     });
-  }, [documents, yearFilter, docCategoryFilter, search]);
+  }, [documents, yearFilter, docCategoryFilter, debouncedSearch]);
+
+  const docTotalPages = Math.max(1, Math.ceil(filteredDocs.length / DOC_PAGE_SIZE));
+  const safeDocPage = Math.min(docPage, docTotalPages);
+  const pagedDocs = useMemo(
+    () => filteredDocs.slice((safeDocPage - 1) * DOC_PAGE_SIZE, safeDocPage * DOC_PAGE_SIZE),
+    [filteredDocs, safeDocPage],
+  );
 
   // --- Gallery Modal Openers ---
   const openCreateMedia = () => {
@@ -253,10 +284,14 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const dataUrl = await readFileAsDataUrl(file, 2.5 * 1024 * 1024);
+      const dataUrl = await compressImageToDataUrl(file, {
+        maxDimension: 1400,
+        quality: 0.82,
+        maxOutputBytes: 1.6 * 1024 * 1024,
+      });
       setMediaForm((prev) => ({ ...prev, url: dataUrl, mediaType: 'photo' }));
       if (mediaErrors.url) setMediaErrors((p) => ({ ...p, url: '' }));
-      toast.success(`Loaded ${file.name}`);
+      toast.success(`Optimized & loaded ${file.name}`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to load photo');
     } finally {
@@ -268,7 +303,11 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const dataUrl = await readFileAsDataUrl(file, 2.5 * 1024 * 1024);
+      const dataUrl = await compressImageToDataUrl(file, {
+        maxDimension: 1600,
+        quality: 0.84,
+        maxOutputBytes: 2.2 * 1024 * 1024,
+      });
       setDocForm((prev) => ({ ...prev, fileUrl: dataUrl, fileName: file.name }));
       toast.success(`Attached ${file.name}`);
     } catch (err) {
@@ -280,6 +319,7 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
 
   const submitMedia = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (inFlightRef.current) return;
     const errs: Record<string, string> = {};
     const titleErr = validateRequiredText(mediaForm.title, 'Title', 2);
     if (titleErr) errs.title = titleErr;
@@ -298,6 +338,7 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
       return;
     }
 
+    inFlightRef.current = true;
     setSubmitting(true);
     try {
       const payload = {
@@ -318,12 +359,14 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to save gallery item');
     } finally {
+      inFlightRef.current = false;
       setSubmitting(false);
     }
   };
 
   const deleteMedia = async () => {
-    if (!deletingMedia) return;
+    if (!deletingMedia || inFlightRef.current) return;
+    inFlightRef.current = true;
     setSubmitting(true);
     try {
       await api.deleteGalleryItem(deletingMedia.id);
@@ -334,12 +377,14 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to delete media');
     } finally {
+      inFlightRef.current = false;
       setSubmitting(false);
     }
   };
 
   const submitDoc = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (inFlightRef.current) return;
     const errs: Record<string, string> = {};
     const titleErr = validateRequiredText(docForm.title, 'Document Title', 2);
     if (titleErr) errs.title = titleErr;
@@ -365,6 +410,7 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
       return;
     }
 
+    inFlightRef.current = true;
     setSubmitting(true);
     try {
       const payload = {
@@ -389,12 +435,14 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to save document');
     } finally {
+      inFlightRef.current = false;
       setSubmitting(false);
     }
   };
 
   const deleteDoc = async () => {
-    if (!deletingDoc) return;
+    if (!deletingDoc || inFlightRef.current) return;
+    inFlightRef.current = true;
     setSubmitting(true);
     try {
       await api.deleteDocument(deletingDoc.id);
@@ -405,6 +453,7 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to delete document');
     } finally {
+      inFlightRef.current = false;
       setSubmitting(false);
     }
   };
@@ -522,8 +571,9 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
             />
           </Card>
         ) : (
+          <div className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
-            {filteredGallery.map((item) => (
+            {pagedGallery.map((item) => (
               <Card key={item.id} className="overflow-hidden flex flex-col">
                 <button
                   type="button"
@@ -603,6 +653,18 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
               </Card>
             ))}
           </div>
+          {galleryTotalPages > 1 && (
+            <Card className="overflow-hidden">
+              <PaginationBar
+                page={safeGalleryPage}
+                totalPages={galleryTotalPages}
+                totalItems={filteredGallery.length}
+                pageSize={GALLERY_PAGE_SIZE}
+                onPageChange={setGalleryPage}
+              />
+            </Card>
+          )}
+          </div>
         )
       ) : (
         <Card>
@@ -624,7 +686,7 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
             <>
               {/* Mobile Document Cards */}
               <div className="md:hidden divide-y divide-stone-200/70 dark:divide-stone-800/80">
-                {filteredDocs.map((doc) => {
+                {pagedDocs.map((doc) => {
                   const expired = isDocumentExpired(doc.expiryDate);
                   return (
                     <div key={doc.id} className="px-4 py-3.5 space-y-2.5">
@@ -734,7 +796,7 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stone-200/70 dark:divide-stone-800/80 text-sm">
-                    {filteredDocs.map((doc) => {
+                    {pagedDocs.map((doc) => {
                       const expired = isDocumentExpired(doc.expiryDate);
                       return (
                         <tr key={doc.id} className="hover:bg-stone-50/80 dark:hover:bg-stone-900/40">
@@ -836,6 +898,13 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
                   </tbody>
                 </table>
               </div>
+              <PaginationBar
+                page={safeDocPage}
+                totalPages={docTotalPages}
+                totalItems={filteredDocs.length}
+                pageSize={DOC_PAGE_SIZE}
+                onPageChange={setDocPage}
+              />
             </>
           )}
         </Card>
@@ -1030,8 +1099,33 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
         }}
         title={editingMedia ? 'Edit Gallery Item' : 'Upload Festival Photo or Video'}
         subtitle="Organize your digital archive by year and program."
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5">
+            <Button
+              variant="outline"
+              onClick={() => {
+                setMediaModal(false);
+                setEditingMedia(null);
+              }}
+              className="w-full sm:w-auto"
+            >
+              {t('cancel')}
+            </Button>
+            <Button type="submit" form="gallery-media-form" disabled={submitting} className="w-full sm:w-auto">
+              {submitting
+                ? t('saving')
+                : editingMedia
+                  ? lang === 'mr'
+                    ? 'बदल जतन करा'
+                    : 'Update Item'
+                  : lang === 'mr'
+                    ? 'संग्रहात जतन करा'
+                    : 'Save to Archive'}
+            </Button>
+          </div>
+        }
       >
-        <form onSubmit={submitMedia} noValidate className="space-y-4">
+        <form id="gallery-media-form" onSubmit={submitMedia} noValidate className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="sm:col-span-2">
               <Label htmlFor="gal-title">Title *</Label>
@@ -1105,7 +1199,7 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
 
           {mediaForm.mediaType === 'photo' ? (
             <div className="space-y-2.5">
-              <Label htmlFor="gal-file">Upload Photo or Capture via Camera (max 2.5 MB)</Label>
+              <Label htmlFor="gal-file">Upload Photo or Capture via Camera (auto-compressed · up to 15 MB)</Label>
               {mediaForm.url && isSafeHref(mediaForm.url) && (
                 <div className="flex items-center gap-3 p-2.5 rounded-lg border border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/40">
                   <SafeImage
@@ -1209,29 +1303,6 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
             />
           </div>
 
-          <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 pt-2">
-            <Button
-              variant="outline"
-              onClick={() => {
-                setMediaModal(false);
-                setEditingMedia(null);
-              }}
-              className="w-full sm:w-auto"
-            >
-              {t('cancel')}
-            </Button>
-            <Button type="submit" disabled={submitting} className="w-full sm:w-auto">
-              {submitting
-                ? t('saving')
-                : editingMedia
-                  ? lang === 'mr'
-                    ? 'बदल जतन करा'
-                    : 'Update Item'
-                  : lang === 'mr'
-                    ? 'संग्रहात जतन करा'
-                    : 'Save to Archive'}
-            </Button>
-          </div>
         </form>
       </Modal>
 
@@ -1244,8 +1315,31 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
         }}
         title={editingDoc ? 'Edit Permission / Official Document' : 'Archive Permission / Official Document'}
         subtitle="Store and update NOC permits, police permissions, registrations, insurance, and bills."
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5">
+            <Button
+              variant="outline"
+              onClick={() => {
+                setDocModal(false);
+                setEditingDoc(null);
+              }}
+              className="w-full sm:w-auto"
+            >
+              {t('cancel')}
+            </Button>
+            <Button type="submit" form="gallery-doc-form" disabled={submitting} className="w-full sm:w-auto">
+              {submitting
+                ? t('saving')
+                : editingDoc
+                  ? lang === 'mr'
+                    ? 'बदल जतन करा'
+                    : 'Update Document'
+                  : t('save')}
+            </Button>
+          </div>
+        }
       >
-        <form onSubmit={submitDoc} noValidate className="space-y-4">
+        <form id="gallery-doc-form" onSubmit={submitDoc} noValidate className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="sm:col-span-2">
               <Label htmlFor="doc-title">Document Title *</Label>
@@ -1366,7 +1460,7 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="doc-file">Attach Scanned PDF or Photo (Optional, max 2.5 MB)</Label>
+            <Label htmlFor="doc-file">Attach Scanned PDF or Photo (Optional · images auto-compressed)</Label>
             <div className="flex flex-wrap items-center gap-2.5">
               <label
                 htmlFor="doc-file"
@@ -1427,27 +1521,6 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
             />
           </div>
 
-          <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 pt-2">
-            <Button
-              variant="outline"
-              onClick={() => {
-                setDocModal(false);
-                setEditingDoc(null);
-              }}
-              className="w-full sm:w-auto"
-            >
-              {t('cancel')}
-            </Button>
-            <Button type="submit" disabled={submitting} className="w-full sm:w-auto">
-              {submitting
-                ? t('saving')
-                : editingDoc
-                  ? lang === 'mr'
-                    ? 'बदल जतन करा'
-                    : 'Update Document'
-                  : t('save')}
-            </Button>
-          </div>
         </form>
       </Modal>
 

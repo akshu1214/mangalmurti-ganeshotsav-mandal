@@ -1,5 +1,3 @@
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
 import {
   AlertTriangle,
   ArrowDownRight,
@@ -22,8 +20,7 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
-import { motion } from 'motion/react';
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -34,7 +31,6 @@ import {
   YAxis,
 } from 'recharts';
 import { toast } from 'sonner';
-import * as XLSX from 'xlsx';
 import { api } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
 import {
@@ -45,6 +41,7 @@ import {
   getAllPastAndCurrentYears,
   readFileAsDataUrl,
   useAutoCurrentYear,
+  useDebouncedValue,
 } from '../../lib/utils';
 import {
   sanitizeNumberInput,
@@ -67,6 +64,7 @@ import {
   Input,
   Label,
   Modal,
+  PaginationBar,
   Select,
 } from '../ui/primitives';
 
@@ -208,16 +206,24 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
 
   // Filters & sorting for strictly-scoped selectedYear donations
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 200);
   const [paymentFilter, setPaymentFilter] = useState<'All' | PaymentMethod>('All');
   const [minAmount, setMinAmount] = useState('');
   const [maxAmount, setMaxAmount] = useState('');
   const [sortBy, setSortBy] = useState<'date-desc' | 'date-asc' | 'amount-desc' | 'amount-asc'>(
     'date-desc',
   );
+  const [page, setPage] = useState(1);
+  const inFlightRef = useRef(false);
+  const PAGE_SIZE = 20;
+
+  useEffect(() => {
+    setPage(1);
+  }, [selectedYear, debouncedSearch, paymentFilter, minAmount, maxAmount, sortBy]);
 
   const yearDonations = useMemo(() => {
     const yr = activeLedger?.year ?? selectedYear;
-    const q = search.trim().toLowerCase();
+    const q = debouncedSearch.trim().toLowerCase();
     const min = minAmount ? Number(minAmount) : null;
     const max = maxAmount ? Number(maxAmount) : null;
 
@@ -239,7 +245,14 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
         if (sortBy === 'amount-asc') return a.amount - b.amount;
         return b.date.localeCompare(a.date);
       });
-  }, [donations, activeLedger, selectedYear, search, paymentFilter, minAmount, maxAmount, sortBy]);
+  }, [donations, activeLedger, selectedYear, debouncedSearch, paymentFilter, minAmount, maxAmount, sortBy]);
+
+  const totalPages = Math.max(1, Math.ceil(yearDonations.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pagedYearDonations = useMemo(
+    () => yearDonations.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
+    [yearDonations, safePage],
+  );
 
   // Multi-Year Individual Donor History Modal
   const [selectedDonorName, setSelectedDonorName] = useState<string | null>(null);
@@ -271,11 +284,12 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
   const [deletingYearBusy, setDeletingYearBusy] = useState(false);
 
   const handleDeleteYear = async () => {
-    if (deletingYear === null) return;
+    if (deletingYear === null || inFlightRef.current) return;
     if (!permissions.canManageSettings) {
       onRequireAuth();
       return;
     }
+    inFlightRef.current = true;
     setDeletingYearBusy(true);
     try {
       const res = await api.deleteFestivalYear(deletingYear);
@@ -290,6 +304,7 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to delete festival year');
     } finally {
+      inFlightRef.current = false;
       setDeletingYearBusy(false);
     }
   };
@@ -306,6 +321,7 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
 
   const handleCreateYear = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (inFlightRef.current) return;
     if (!permissions.canRecordDonation) {
       onRequireAuth();
       return;
@@ -323,6 +339,7 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
       return;
     }
     setYearError(null);
+    inFlightRef.current = true;
     setSavingYear(true);
     try {
       await api.createFestivalYear({
@@ -342,6 +359,7 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not create year');
     } finally {
+      inFlightRef.current = false;
       setSavingYear(false);
     }
   };
@@ -360,7 +378,8 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
 
   const handleSaveOpening = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeLedger) return;
+    if (!activeLedger || inFlightRef.current) return;
+    inFlightRef.current = true;
     setSavingYear(true);
     try {
       await api.updateFestivalYear(activeLedger.year, {
@@ -378,91 +397,111 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to update opening balance');
     } finally {
+      inFlightRef.current = false;
       setSavingYear(false);
     }
   };
 
   // Export selected year to Excel (.xlsx)
-  const handleExportExcel = () => {
-    if (!activeLedger) return;
-    const rows = yearDonations.map((d) => ({
-      'Donor Name': d.donorName,
-      Date: formatDate(d.date),
-      'Festival Year': d.festivalYear,
-      'Amount (INR)': d.amount,
-      Payment: d.paymentMethod,
-      'Receipt No.': d.receiptNo,
-      Status: d.status,
-      Purpose: d.purpose,
-    }));
-    const summaryRows = [
-      { Metric: 'Mandal', Value: settings.mandalName },
-      { Metric: 'Festival Year', Value: activeLedger.year },
-      { Metric: 'Opening Balance (INR)', Value: activeLedger.openingBalance },
-      { Metric: 'Total Donations Collected (INR)', Value: activeLedger.totalCollection },
-      { Metric: 'Cash Donations (INR)', Value: activeLedger.cashCollection },
-      { Metric: 'Online / Bank Donations (INR)', Value: activeLedger.onlineCollection },
-      { Metric: 'Total Approved Expenses (INR)', Value: activeLedger.totalExpenses },
-      { Metric: 'Closing Balance (INR)', Value: activeLedger.closingBalance },
-      { Metric: 'Unique Donors', Value: activeLedger.uniqueDonors },
-      { Metric: 'Average Donation (INR)', Value: activeLedger.averageDonation },
-      { Metric: 'Pending Collection (INR)', Value: activeLedger.pendingCollection },
-    ];
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryRows), 'Summary');
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), `Donations_${activeLedger.year}`);
-    XLSX.writeFile(wb, `Mandal_Collection_${activeLedger.year}.xlsx`);
-    toast.success(`Exported ${activeLedger.year} Excel report`);
+  const handleExportExcel = async () => {
+    if (!activeLedger || inFlightRef.current) return;
+    inFlightRef.current = true;
+    try {
+      const XLSX = await import('xlsx');
+      const rows = yearDonations.map((d) => ({
+        'Donor Name': d.donorName,
+        Date: formatDate(d.date),
+        'Festival Year': d.festivalYear,
+        'Amount (INR)': d.amount,
+        Payment: d.paymentMethod,
+        'Receipt No.': d.receiptNo,
+        Status: d.status,
+        Purpose: d.purpose,
+      }));
+      const summaryRows = [
+        { Metric: 'Mandal', Value: settings.mandalName },
+        { Metric: 'Festival Year', Value: activeLedger.year },
+        { Metric: 'Opening Balance (INR)', Value: activeLedger.openingBalance },
+        { Metric: 'Total Donations Collected (INR)', Value: activeLedger.totalCollection },
+        { Metric: 'Cash Donations (INR)', Value: activeLedger.cashCollection },
+        { Metric: 'Online / Bank Donations (INR)', Value: activeLedger.onlineCollection },
+        { Metric: 'Total Approved Expenses (INR)', Value: activeLedger.totalExpenses },
+        { Metric: 'Closing Balance (INR)', Value: activeLedger.closingBalance },
+        { Metric: 'Unique Donors', Value: activeLedger.uniqueDonors },
+        { Metric: 'Average Donation (INR)', Value: activeLedger.averageDonation },
+        { Metric: 'Pending Collection (INR)', Value: activeLedger.pendingCollection },
+      ];
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryRows), 'Summary');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), `Donations_${activeLedger.year}`);
+      XLSX.writeFile(wb, `Mandal_Collection_${activeLedger.year}.xlsx`);
+      toast.success(`Exported ${activeLedger.year} Excel report`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to export Excel report');
+    } finally {
+      inFlightRef.current = false;
+    }
   };
 
   // Export selected year to PDF
-  const handleExportPDF = () => {
-    if (!activeLedger) return;
-    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-    doc.setFontSize(15);
-    doc.setTextColor(90, 24, 24);
-    doc.text(settings.mandalName, 14, 16);
-    doc.setFontSize(10);
-    doc.setTextColor(90, 80, 70);
-    doc.text(`Year-Wise Financial Collection Report — Festival Year ${activeLedger.year}`, 14, 22);
+  const handleExportPDF = async () => {
+    if (!activeLedger || inFlightRef.current) return;
+    inFlightRef.current = true;
+    try {
+      const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+        import('jspdf'),
+        import('jspdf-autotable'),
+      ]);
+      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      doc.setFontSize(15);
+      doc.setTextColor(90, 24, 24);
+      doc.text(settings.mandalName, 14, 16);
+      doc.setFontSize(10);
+      doc.setTextColor(90, 80, 70);
+      doc.text(`Year-Wise Financial Collection Report — Festival Year ${activeLedger.year}`, 14, 22);
 
-    autoTable(doc, {
-      startY: 27,
-      head: [['Financial Metric', 'Amount / Count']],
-      body: [
-        ['Opening Balance', formatINR(activeLedger.openingBalance)],
-        ['Total Donations Collected', formatINR(activeLedger.totalCollection)],
-        ['Cash Donations', formatINR(activeLedger.cashCollection)],
-        ['Online / Bank Donations', formatINR(activeLedger.onlineCollection)],
-        ['Total Approved Expenses', formatINR(activeLedger.totalExpenses)],
-        ['Closing Balance', formatINR(activeLedger.closingBalance)],
-        ['Total Donations / Unique Donors', `${activeLedger.donationCount} / ${activeLedger.uniqueDonors}`],
-        ['Average Donation', formatINR(activeLedger.averageDonation)],
-        ['Pending Collection', formatINR(activeLedger.pendingCollection)],
-      ],
-      theme: 'grid',
-      headStyles: { fillColor: [234, 88, 12] },
-      styles: { fontSize: 9 },
-    });
+      autoTable(doc, {
+        startY: 27,
+        head: [['Financial Metric', 'Amount / Count']],
+        body: [
+          ['Opening Balance', formatINR(activeLedger.openingBalance)],
+          ['Total Donations Collected', formatINR(activeLedger.totalCollection)],
+          ['Cash Donations', formatINR(activeLedger.cashCollection)],
+          ['Online / Bank Donations', formatINR(activeLedger.onlineCollection)],
+          ['Total Approved Expenses', formatINR(activeLedger.totalExpenses)],
+          ['Closing Balance', formatINR(activeLedger.closingBalance)],
+          ['Total Donations / Unique Donors', `${activeLedger.donationCount} / ${activeLedger.uniqueDonors}`],
+          ['Average Donation', formatINR(activeLedger.averageDonation)],
+          ['Pending Collection', formatINR(activeLedger.pendingCollection)],
+        ],
+        theme: 'grid',
+        headStyles: { fillColor: [234, 88, 12] },
+        styles: { fontSize: 9 },
+      });
 
-    const nextY = (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? 95;
-    autoTable(doc, {
-      startY: nextY + 8,
-      head: [['Donor Name', 'Date', 'Amount', 'Payment', 'Receipt No.']],
-      body: yearDonations.map((d) => [
-        d.donorName,
-        formatDate(d.date),
-        formatINR(d.amount),
-        d.paymentMethod,
-        d.receiptNo,
-      ]),
-      theme: 'striped',
-      headStyles: { fillColor: [90, 24, 24] },
-      styles: { fontSize: 8.5 },
-    });
+      const nextY = (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? 95;
+      autoTable(doc, {
+        startY: nextY + 8,
+        head: [['Donor Name', 'Date', 'Amount', 'Payment', 'Receipt No.']],
+        body: yearDonations.map((d) => [
+          d.donorName,
+          formatDate(d.date),
+          formatINR(d.amount),
+          d.paymentMethod,
+          d.receiptNo,
+        ]),
+        theme: 'striped',
+        headStyles: { fillColor: [90, 24, 24] },
+        styles: { fontSize: 8.5 },
+      });
 
-    doc.save(`Mandal_Collection_${activeLedger.year}.pdf`);
-    toast.success(`Exported ${activeLedger.year} PDF report`);
+      doc.save(`Mandal_Collection_${activeLedger.year}.pdf`);
+      toast.success(`Exported ${activeLedger.year} PDF report`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to export PDF report');
+    } finally {
+      inFlightRef.current = false;
+    }
   };
 
   // Historical File Selection & Dry-Run Validation
@@ -512,6 +551,7 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
   );
 
   const handleCommitImport = async () => {
+    if (inFlightRef.current) return;
     if (!permissions.canRecordDonation) {
       onRequireAuth();
       return;
@@ -527,6 +567,7 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
       );
       return;
     }
+    inFlightRef.current = true;
     setImportCommitting(true);
     try {
       const res = await api.commitAiImportedRecords({
@@ -544,6 +585,7 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Import failed');
     } finally {
+      inFlightRef.current = false;
       setImportCommitting(false);
     }
   };
@@ -633,7 +675,7 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
                       setActiveTab('ledger');
                     }}
                     className={cn(
-                      'px-3 py-1.5 rounded-lg text-xs font-semibold font-mono transition-all cursor-pointer border',
+                      'px-3.5 min-h-[40px] sm:min-h-0 sm:py-1.5 rounded-lg text-xs font-semibold font-mono transition-all cursor-pointer border',
                       active
                         ? 'bg-saffron-600 text-white border-saffron-600 shadow-xs'
                         : 'bg-white dark:bg-stone-900 text-stone-700 dark:text-stone-300 border-stone-200 dark:border-stone-800 hover:border-saffron-400',
@@ -651,7 +693,7 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
                 setSelectedYear(Number(e.target.value));
                 setActiveTab('ledger');
               }}
-              className="w-28 h-8 text-xs font-mono"
+              className="w-28 h-11 sm:h-9 text-base sm:text-xs font-mono"
             >
               {allDropdownYears.map((yr) => (
                 <option key={yr} value={yr}>
@@ -661,12 +703,12 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
             </Select>
           </div>
 
-          <div className="inline-flex p-1 rounded-lg bg-stone-100 dark:bg-stone-900 border border-stone-200 dark:border-stone-800 self-start md:self-auto">
+          <div className="grid grid-cols-2 sm:inline-flex p-1 rounded-lg bg-stone-100 dark:bg-stone-900 border border-stone-200 dark:border-stone-800 w-full md:w-auto">
             <button
               type="button"
               onClick={() => setActiveTab('ledger')}
               className={cn(
-                'px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer',
+                'px-3 min-h-[40px] sm:min-h-0 sm:py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer',
                 activeTab === 'ledger'
                   ? 'bg-white dark:bg-[#1B1714] text-saffron-700 dark:text-amber-300 shadow-xs'
                   : 'text-stone-600 dark:text-stone-400',
@@ -678,7 +720,7 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
               type="button"
               onClick={() => setActiveTab('comparison')}
               className={cn(
-                'px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer inline-flex items-center gap-1.5',
+                'px-3 min-h-[40px] sm:min-h-0 sm:py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer inline-flex items-center justify-center gap-1.5',
                 activeTab === 'comparison'
                   ? 'bg-white dark:bg-[#1B1714] text-saffron-700 dark:text-amber-300 shadow-xs'
                   : 'text-stone-600 dark:text-stone-400',
@@ -763,10 +805,11 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
                     <button
                       type="button"
                       onClick={openOpeningEditor}
-                      className="p-1 rounded hover:bg-stone-100 dark:hover:bg-stone-800 text-stone-500 hover:text-saffron-600 cursor-pointer"
+                      aria-label="Edit opening balance"
+                      className="h-10 w-10 sm:h-8 sm:w-8 -mr-2 -my-2 rounded-lg inline-flex items-center justify-center hover:bg-stone-100 dark:hover:bg-stone-800 text-stone-500 hover:text-saffron-600 cursor-pointer"
                       title={lang === 'mr' ? 'प्रारंभिक शिल्लक संपादित करा' : 'Edit opening balance'}
                     >
-                      <Edit3 className="w-3.5 h-3.5" />
+                      <Edit3 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                     </button>
                   )}
                 </div>
@@ -879,13 +922,13 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
                         ? 'देणगीदार किंवा पावती क्र. शोधा...'
                         : 'Search donor name or receipt no...'
                     }
-                    className="pl-9 h-9 text-xs"
+                    className="pl-9 h-11 sm:h-9 text-base sm:text-xs"
                   />
                 </div>
                 <Select
                   value={paymentFilter}
                   onChange={(e) => setPaymentFilter(e.target.value as 'All' | PaymentMethod)}
-                  className="h-9 text-xs"
+                  className="h-11 sm:h-9 text-base sm:text-xs"
                 >
                   <option value="All">
                     {lang === 'mr' ? 'सर्व पेमेंट पद्धती' : 'All Payments'}
@@ -901,14 +944,14 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
                     value={minAmount}
                     onChange={(e) => setMinAmount(sanitizeNumberInput(e.target.value, 8, false))}
                     placeholder="Min ₹"
-                    className="h-9 text-xs font-mono"
+                    className="h-11 sm:h-9 text-base sm:text-xs font-mono"
                     inputMode="numeric"
                   />
                   <Input
                     value={maxAmount}
                     onChange={(e) => setMaxAmount(sanitizeNumberInput(e.target.value, 8, false))}
                     placeholder="Max ₹"
-                    className="h-9 text-xs font-mono"
+                    className="h-11 sm:h-9 text-base sm:text-xs font-mono"
                     inputMode="numeric"
                   />
                 </div>
@@ -921,7 +964,7 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
                         e.target.value as 'date-desc' | 'date-asc' | 'amount-desc' | 'amount-asc',
                       )
                     }
-                    className="h-9 text-xs pl-8"
+                    className="h-11 sm:h-9 text-base sm:text-xs pl-8"
                   >
                     <option value="date-desc">Date: Newest</option>
                     <option value="date-asc">Date: Oldest</option>
@@ -972,7 +1015,7 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-stone-200/70 dark:divide-stone-800">
-                        {yearDonations.map((d: Donation) => (
+                        {pagedYearDonations.map((d: Donation) => (
                           <tr
                             key={d.id}
                             className="hover:bg-amber-50/50 dark:hover:bg-stone-900/40 transition-colors"
@@ -1011,17 +1054,17 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
 
                   {/* Mobile Responsive Cards */}
                   <div className="md:hidden divide-y divide-stone-200/80 dark:divide-stone-800">
-                    {yearDonations.map((d) => (
+                    {pagedYearDonations.map((d) => (
                       <div key={d.id} className="p-4 flex items-center justify-between gap-3">
                         <div className="min-w-0">
                           <button
                             type="button"
                             onClick={() => setSelectedDonorName(d.donorName)}
-                            className="font-semibold text-sm text-stone-900 dark:text-stone-100 hover:underline text-left truncate block max-w-full cursor-pointer"
+                            className="font-semibold text-sm text-stone-900 dark:text-stone-100 hover:underline text-left truncate block max-w-full cursor-pointer py-0.5"
                           >
                             {d.donorName}
                           </button>
-                          <p className="text-xs text-stone-500 mt-0.5 font-mono">
+                          <p className="text-xs text-stone-500 mt-0.5 font-mono truncate">
                             {formatDate(d.date)} · {d.paymentMethod} · #{d.receiptNo}
                           </p>
                         </div>
@@ -1036,6 +1079,14 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
                       </div>
                     ))}
                   </div>
+
+                  <PaginationBar
+                    page={safePage}
+                    totalPages={totalPages}
+                    totalItems={yearDonations.length}
+                    pageSize={PAGE_SIZE}
+                    onPageChange={setPage}
+                  />
                 </>
               )}
             </CardContent>
@@ -1106,7 +1157,69 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
               </CardTitle>
             </CardHeader>
             <CardContent className="p-0">
-              <div className="overflow-x-auto">
+              {/* Mobile Cards for Annual Financial Comparison */}
+              <div className="md:hidden divide-y divide-stone-200/80 dark:divide-stone-800">
+                {yearLedgers.map((y) => (
+                  <button
+                    key={y.year}
+                    type="button"
+                    onClick={() => {
+                      setSelectedYear(y.year);
+                      setActiveTab('ledger');
+                    }}
+                    className="w-full text-left p-4 space-y-2.5 hover:bg-amber-50/50 dark:hover:bg-stone-900/40 active:bg-amber-50/80 transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-base font-bold text-stone-900 dark:text-stone-100">
+                        {y.year}
+                      </span>
+                      {y.yoyDelta === null ? (
+                        <span className="text-xs text-stone-400 font-mono">Base year</span>
+                      ) : y.yoyDelta >= 0 ? (
+                        <span className="inline-flex items-center gap-0.5 text-xs font-mono text-emerald-700 dark:text-emerald-400 font-semibold">
+                          <ArrowUpRight className="w-3.5 h-3.5" />+{formatINR(y.yoyDelta)}
+                          {y.yoyPct !== null ? ` (+${y.yoyPct}%)` : ''}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-0.5 text-xs font-mono text-red-600 dark:text-red-400 font-semibold">
+                          <ArrowDownRight className="w-3.5 h-3.5" />
+                          {formatINR(y.yoyDelta)}
+                          {y.yoyPct !== null ? ` (${y.yoyPct}%)` : ''}
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <div className="rounded-lg bg-stone-50 dark:bg-stone-900/60 px-2.5 py-1.5">
+                        <span className="text-[10px] text-stone-500 block">Opening</span>
+                        <span className="font-mono tabular-nums font-medium text-stone-700 dark:text-stone-300">
+                          {formatINR(y.openingBalance)}
+                        </span>
+                      </div>
+                      <div className="rounded-lg bg-stone-50 dark:bg-stone-900/60 px-2.5 py-1.5">
+                        <span className="text-[10px] text-stone-500 block">Closing Balance</span>
+                        <span className="font-mono tabular-nums font-bold text-saffron-700 dark:text-amber-300">
+                          {formatINR(y.closingBalance)}
+                        </span>
+                      </div>
+                      <div className="rounded-lg bg-emerald-50/70 dark:bg-emerald-950/25 px-2.5 py-1.5">
+                        <span className="text-[10px] text-stone-500 block">Collection</span>
+                        <span className="font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400">
+                          {formatINR(y.totalCollection)}
+                        </span>
+                      </div>
+                      <div className="rounded-lg bg-red-50/70 dark:bg-red-950/25 px-2.5 py-1.5">
+                        <span className="text-[10px] text-stone-500 block">Expenses</span>
+                        <span className="font-mono tabular-nums font-semibold text-vermilion-600 dark:text-red-400">
+                          {formatINR(y.totalExpenses)}
+                        </span>
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+
+              {/* Desktop Table */}
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead className="bg-stone-50 dark:bg-stone-900/60 border-y border-stone-200 dark:border-stone-800 text-xs text-stone-600 dark:text-stone-400">
                     <tr>
@@ -1250,12 +1363,12 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
             {yearError && <p className="text-xs text-red-600 mt-1">{yearError}</p>}
           </div>
 
-          <label className="flex items-center gap-2.5 text-sm cursor-pointer">
+          <label className="flex items-center gap-3 py-1 text-sm cursor-pointer">
             <input
               type="checkbox"
               checked={newYearAutoCarry}
               onChange={(e) => setNewYearAutoCarry(e.target.checked)}
-              className="w-4 h-4 accent-saffron-600"
+              className="w-5 h-5 accent-saffron-600 shrink-0"
             />
             <span>
               {lang === 'mr'
@@ -1285,11 +1398,11 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="outline" onClick={() => setAddYearOpen(false)}>
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
+            <Button type="button" variant="outline" onClick={() => setAddYearOpen(false)} className="w-full sm:w-auto">
               {lang === 'mr' ? 'रद्द करा' : 'Cancel'}
             </Button>
-            <Button type="submit" disabled={savingYear || Boolean(yearError)}>
+            <Button type="submit" disabled={savingYear || Boolean(yearError)} className="w-full sm:w-auto">
               {savingYear ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
               {lang === 'mr' ? 'वर्ष जतन करा' : 'Add Year'}
             </Button>
@@ -1304,12 +1417,12 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
         title={`${activeLedger?.year ?? ''} ${lang === 'mr' ? 'प्रारंभिक शिल्लक' : 'Opening Balance'}`}
       >
         <form onSubmit={handleSaveOpening} className="space-y-4">
-          <label className="flex items-center gap-2.5 text-sm cursor-pointer">
+          <label className="flex items-center gap-3 py-1 text-sm cursor-pointer">
             <input
               type="checkbox"
               checked={editAutoCarry}
               onChange={(e) => setEditAutoCarry(e.target.checked)}
-              className="w-4 h-4 accent-saffron-600"
+              className="w-5 h-5 accent-saffron-600 shrink-0"
             />
             <span>
               {lang === 'mr'
@@ -1334,11 +1447,11 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
             <Input value={editYearNotes} onChange={(e) => setEditYearNotes(e.target.value)} />
           </div>
 
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="outline" onClick={() => setOpeningModalOpen(false)}>
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
+            <Button type="button" variant="outline" onClick={() => setOpeningModalOpen(false)} className="w-full sm:w-auto">
               {lang === 'mr' ? 'रद्द करा' : 'Cancel'}
             </Button>
-            <Button type="submit" disabled={savingYear}>
+            <Button type="submit" disabled={savingYear} className="w-full sm:w-auto">
               {savingYear && <Loader2 className="w-4 h-4 animate-spin" />}
               {lang === 'mr' ? 'जतन करा' : 'Save'}
             </Button>
@@ -1472,7 +1585,7 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
                             ),
                           );
                         }}
-                        className="h-8 text-xs"
+                        className="h-11 sm:h-8 text-base sm:text-xs"
                         placeholder="Name / Title"
                       />
                       <Input
@@ -1483,7 +1596,8 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
                             prev.map((x) => (x.id === row.id ? { ...x, amount: val } : x)),
                           );
                         }}
-                        className="h-8 text-xs font-mono"
+                        inputMode="decimal"
+                        className="h-11 sm:h-8 text-base sm:text-xs font-mono"
                         placeholder="Amount"
                       />
                       <Input
@@ -1495,7 +1609,7 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
                             prev.map((x) => (x.id === row.id ? { ...x, date: val } : x)),
                           );
                         }}
-                        className="h-8 text-xs font-mono"
+                        className="h-11 sm:h-8 text-base sm:text-xs font-mono"
                       />
                       <Input
                         value={row.referenceNo}
@@ -1505,7 +1619,7 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
                             prev.map((x) => (x.id === row.id ? { ...x, referenceNo: val } : x)),
                           );
                         }}
-                        className="h-8 text-xs font-mono"
+                        className="h-11 sm:h-8 text-base sm:text-xs font-mono"
                         placeholder="Receipt No."
                       />
                     </div>
@@ -1533,8 +1647,8 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
             </div>
           )}
 
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="outline" onClick={() => setImportModalOpen(false)}>
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
+            <Button type="button" variant="outline" onClick={() => setImportModalOpen(false)} className="w-full sm:w-auto">
               {lang === 'mr' ? 'बंद करा' : 'Close'}
             </Button>
             <Button
@@ -1546,6 +1660,7 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
                 validatedImportRows.filter((r) => r.row.approved && r.validation.status === 'valid')
                   .length === 0
               }
+              className="w-full sm:w-auto"
             >
               {importCommitting && <Loader2 className="w-4 h-4 animate-spin" />}
               {lang === 'mr' ? 'वैध नोंदी आयात करा' : 'Import Valid Records'}
@@ -1575,12 +1690,13 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
           <div className="rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 p-3 text-xs text-red-800 dark:text-red-300">
             This action cannot be undone. Deleted historical records will never be restored automatically.
           </div>
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
             <Button
               type="button"
               variant="outline"
               onClick={() => setDeletingYear(null)}
               disabled={deletingYearBusy}
+              className="w-full sm:w-auto"
             >
               {lang === 'mr' ? 'रद्द करा' : 'Cancel'}
             </Button>
@@ -1589,6 +1705,7 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
               variant="destructive"
               onClick={handleDeleteYear}
               disabled={deletingYearBusy}
+              className="w-full sm:w-auto"
             >
               {deletingYearBusy
                 ? lang === 'mr'

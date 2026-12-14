@@ -1,9 +1,14 @@
 import { Pencil, Plus, Search, Trash2, Users } from 'lucide-react';
-import { motion } from 'motion/react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { api } from '../../lib/api';
-import { getAllPastAndCurrentYears, todayYmd, useAutoCurrentYear } from '../../lib/utils';
+import {
+  getAllPastAndCurrentYears,
+  isDesktopPointer,
+  todayYmd,
+  useAutoCurrentYear,
+  useDebouncedValue,
+} from '../../lib/utils';
 import {
   sanitizeNameInput,
   sanitizePhoneInput,
@@ -18,6 +23,7 @@ import {
   Input,
   Label,
   Modal,
+  PaginationBar,
   Select,
 } from '../ui/primitives';
 
@@ -54,14 +60,22 @@ export function MembersView({
   const currentYear = useAutoCurrentYear();
 
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 200);
   const [yearFilter, setYearFilter] = useState<string>('All');
+  const [page, setPage] = useState(1);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Member | null>(null);
   const [form, setForm] = useState<MemberFormState>(EMPTY_FORM);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [deleting, setDeleting] = useState<Member | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const inFlightRef = useRef(false);
   const handledSignalRef = useRef(0);
+  const PAGE_SIZE = 18;
+
+  useEffect(() => {
+    setPage(1);
+  }, [debouncedSearch, yearFilter]);
   const latestRef = useRef({
     canManageMembers: permissions.canManageMembers,
     onRequireAuth,
@@ -102,7 +116,7 @@ export function MembersView({
   );
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = debouncedSearch.trim().toLowerCase();
     return members.filter((m) => {
       const yr = m.joiningDate?.slice(0, 4) || '';
       if (yearFilter !== 'All' && yr !== yearFilter) return false;
@@ -114,7 +128,14 @@ export function MembersView({
         m.phone.toLowerCase().includes(q)
       );
     });
-  }, [members, search, yearFilter]);
+  }, [members, debouncedSearch, yearFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pagedMembers = useMemo(
+    () => filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
+    [filtered, safePage],
+  );
 
   const openAdd = () => {
     if (!permissions.canManageMembers) {
@@ -183,6 +204,7 @@ export function MembersView({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (inFlightRef.current) return;
     const errs: Record<string, string> = {};
 
     if (liveValidation.nameErr) errs.name = liveValidation.nameErr;
@@ -195,6 +217,7 @@ export function MembersView({
       return;
     }
 
+    inFlightRef.current = true;
     setSubmitting(true);
     try {
       const payload = {
@@ -220,12 +243,14 @@ export function MembersView({
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to save member');
     } finally {
+      inFlightRef.current = false;
       setSubmitting(false);
     }
   };
 
   const handleDelete = async () => {
-    if (!deleting) return;
+    if (!deleting || inFlightRef.current) return;
+    inFlightRef.current = true;
     setSubmitting(true);
     try {
       await api.deleteMember(deleting.id);
@@ -235,6 +260,7 @@ export function MembersView({
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to delete member');
     } finally {
+      inFlightRef.current = false;
       setSubmitting(false);
     }
   };
@@ -317,8 +343,9 @@ export function MembersView({
           />
         </div>
       ) : (
+        <div className="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
-          {filtered.map((m) => {
+          {pagedMembers.map((m) => {
             const subParts = [
               m.role && m.role !== 'Member' ? m.role : '',
               m.designation,
@@ -326,13 +353,9 @@ export function MembersView({
             ].filter(Boolean);
 
             return (
-              <motion.div
+              <div
                 key={m.id}
-                layout
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.18 }}
-                className="group rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#1B1714] px-4 py-3.5 sm:px-5 sm:py-4 shadow-2xs sm:hover:shadow-md sm:hover:-translate-y-0.5 hover:border-saffron-300/80 dark:hover:border-amber-700/60 transition-all flex items-center justify-between gap-3 min-w-0"
+                className="group rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#1B1714] px-4 py-3.5 sm:px-5 sm:py-4 shadow-2xs sm:hover:shadow-md hover:border-saffron-300/80 dark:hover:border-amber-700/60 transition-colors flex items-center justify-between gap-3 min-w-0"
               >
                 <div className="min-w-0 flex-1">
                   <p className="text-[15px] font-semibold text-stone-900 dark:text-stone-50 truncate">
@@ -367,9 +390,21 @@ export function MembersView({
                     </button>
                   </div>
                 )}
-              </motion.div>
+              </div>
             );
           })}
+        </div>
+        {totalPages > 1 && (
+          <div className="rounded-2xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-[#1B1714] overflow-hidden">
+            <PaginationBar
+              page={safePage}
+              totalPages={totalPages}
+              totalItems={filtered.length}
+              pageSize={PAGE_SIZE}
+              onPageChange={setPage}
+            />
+          </div>
+        )}
         </div>
       )}
 
@@ -379,14 +414,33 @@ export function MembersView({
         onClose={() => setModalOpen(false)}
         title={editing ? 'Edit member · सदस्य संपादित करा' : 'Add member · सदस्य जोडा'}
         maxWidth="md"
+        footer={
+          <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5">
+            <Button
+              variant="outline"
+              onClick={() => setModalOpen(false)}
+              className="w-full sm:w-auto rounded-xl"
+            >
+              Cancel · रद्द करा
+            </Button>
+            <Button
+              type="submit"
+              form="member-form"
+              disabled={submitting || !liveValidation.isFormValid}
+              className="w-full sm:w-auto rounded-xl px-5"
+            >
+              {submitting ? 'Saving...' : 'Save · जतन करा'}
+            </Button>
+          </div>
+        }
       >
-        <form onSubmit={handleSubmit} noValidate className="space-y-4">
+        <form id="member-form" onSubmit={handleSubmit} noValidate className="space-y-4">
           <div>
             <Label htmlFor="m-name">Name · नाव *</Label>
             <Input
               id="m-name"
               required
-              autoFocus
+              autoFocus={isDesktopPointer()}
               value={form.name}
               onChange={(e) => {
                 setForm({ ...form, name: sanitizeNameInput(e.target.value) });
@@ -453,22 +507,6 @@ export function MembersView({
             />
           </div>
 
-          <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 pt-2">
-            <Button
-              variant="outline"
-              onClick={() => setModalOpen(false)}
-              className="w-full sm:w-auto rounded-xl"
-            >
-              Cancel · रद्द करा
-            </Button>
-            <Button
-              type="submit"
-              disabled={submitting || !liveValidation.isFormValid}
-              className="w-full sm:w-auto rounded-xl px-5"
-            >
-              {submitting ? 'Saving...' : 'Save · जतन करा'}
-            </Button>
-          </div>
         </form>
       </Modal>
 

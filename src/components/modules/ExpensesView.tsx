@@ -1,5 +1,4 @@
 import { Check, Download, Pencil, Plus, Receipt, Search, Trash2 } from 'lucide-react';
-import { motion } from 'motion/react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { api } from '../../lib/api';
@@ -8,8 +7,10 @@ import {
   formatDate,
   formatINR,
   getAllPastAndCurrentYears,
+  isDesktopPointer,
   todayYmd,
   useAutoCurrentYear,
+  useDebouncedValue,
 } from '../../lib/utils';
 import {
   sanitizeNameInput,
@@ -28,6 +29,7 @@ import {
   Input,
   Label,
   Modal,
+  PaginationBar,
   Select,
   Textarea,
 } from '../ui/primitives';
@@ -76,8 +78,10 @@ export function ExpensesView({
   const currentYear = useAutoCurrentYear();
 
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 200);
   const [yearFilter, setYearFilter] = useState<string>('All');
   const [paymentFilter, setPaymentFilter] = useState<'All' | PaymentMethod>('All');
+  const [page, setPage] = useState(1);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Expense | null>(null);
   const [form, setForm] = useState<ExpenseFormState>(EMPTY_FORM);
@@ -85,6 +89,12 @@ export function ExpensesView({
   const [deleting, setDeleting] = useState<Expense | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
+  const inFlightRef = useRef(false);
+  const PAGE_SIZE = 18;
+
+  useEffect(() => {
+    setPage(1);
+  }, [debouncedSearch, yearFilter, paymentFilter]);
 
   const availableYears = useMemo(
     () =>
@@ -150,7 +160,7 @@ export function ExpensesView({
   }, [form.quantity, form.unitPrice]);
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = debouncedSearch.trim().toLowerCase();
     return expenses.filter((e) => {
       const yr = String(e.festivalYear || Number(e.date.slice(0, 4)));
       if (yearFilter !== 'All' && yr !== yearFilter) return false;
@@ -163,7 +173,14 @@ export function ExpensesView({
         e.description.toLowerCase().includes(q)
       );
     });
-  }, [expenses, search, yearFilter, paymentFilter]);
+  }, [expenses, debouncedSearch, yearFilter, paymentFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pagedExpenses = useMemo(
+    () => filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
+    [filtered, safePage],
+  );
 
   const totalSpent = useMemo(
     () => filtered.filter((e) => e.status === 'Approved').reduce((s, e) => s + e.amount, 0),
@@ -223,17 +240,22 @@ export function ExpensesView({
       onRequireAuth();
       return;
     }
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     try {
       await api.reviewExpense(exp.id, { status: 'Approved' });
       toast.success(`Approved ${exp.title}`);
       await onRefresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Approval failed');
+    } finally {
+      inFlightRef.current = false;
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (inFlightRef.current) return;
     setErrors(liveValidation.errs);
     if (!liveValidation.isValid) {
       toast.error(Object.values(liveValidation.errs)[0]);
@@ -244,6 +266,7 @@ export function ExpensesView({
     const priceNum = Number(form.unitPrice);
     const totalAmount = Math.round(qtyNum * priceNum * 100) / 100;
 
+    inFlightRef.current = true;
     setSubmitting(true);
     try {
       const payload = {
@@ -272,12 +295,14 @@ export function ExpensesView({
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to save expense');
     } finally {
+      inFlightRef.current = false;
       setSubmitting(false);
     }
   };
 
   const handleDelete = async () => {
-    if (!deleting) return;
+    if (!deleting || inFlightRef.current) return;
+    inFlightRef.current = true;
     setSubmitting(true);
     try {
       await api.deleteExpense(deleting.id);
@@ -287,6 +312,7 @@ export function ExpensesView({
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to delete expense');
     } finally {
+      inFlightRef.current = false;
       setSubmitting(false);
     }
   };
@@ -392,15 +418,12 @@ export function ExpensesView({
           />
         </div>
       ) : (
+        <div className="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
-          {filtered.map((exp) => (
-            <motion.div
+          {pagedExpenses.map((exp) => (
+            <div
               key={exp.id}
-              layout
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.18 }}
-              className="rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#1B1714] px-4 py-3.5 sm:px-5 sm:py-4 shadow-2xs sm:hover:shadow-md hover:border-saffron-300/80 dark:hover:border-amber-700/60 transition-all flex flex-col justify-between gap-2.5 sm:gap-3 min-w-0"
+              className="rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#1B1714] px-4 py-3.5 sm:px-5 sm:py-4 shadow-2xs sm:hover:shadow-md hover:border-saffron-300/80 dark:hover:border-amber-700/60 transition-colors flex flex-col justify-between gap-2.5 sm:gap-3 min-w-0"
             >
               <div className="flex items-start justify-between gap-3 min-w-0">
                 <div className="min-w-0 flex-1">
@@ -469,8 +492,20 @@ export function ExpensesView({
                   )}
                 </div>
               </div>
-            </motion.div>
+            </div>
           ))}
+        </div>
+        {totalPages > 1 && (
+          <div className="rounded-2xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-[#1B1714] overflow-hidden">
+            <PaginationBar
+              page={safePage}
+              totalPages={totalPages}
+              totalItems={filtered.length}
+              pageSize={PAGE_SIZE}
+              onPageChange={setPage}
+            />
+          </div>
+        )}
         </div>
       )}
 
@@ -480,14 +515,45 @@ export function ExpensesView({
         onClose={() => setModalOpen(false)}
         title={editing ? 'Edit expense · खर्च संपादित करा' : 'Add expense · खर्च जोडा'}
         maxWidth="lg"
+        footer={
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between text-sm">
+              <span className="font-medium text-stone-700 dark:text-stone-300">Total · एकूण</span>
+              <span className="font-mono tabular-nums font-bold text-vermilion-600 dark:text-red-400 text-base">
+                ₹
+                {computedTotal.toLocaleString('en-IN', {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}
+              </span>
+            </div>
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5">
+              <Button
+                variant="outline"
+                onClick={() => setModalOpen(false)}
+                className="w-full sm:w-auto rounded-xl"
+              >
+                Cancel · रद्द करा
+              </Button>
+              <Button
+                type="submit"
+                form="expense-form"
+                disabled={submitting || !liveValidation.isValid}
+                className="w-full sm:w-auto rounded-xl px-5"
+              >
+                {submitting ? 'Saving...' : 'Save expense · खर्च जतन करा'}
+              </Button>
+            </div>
+          </div>
+        }
       >
-        <form onSubmit={handleSubmit} noValidate className="space-y-4">
+        <form id="expense-form" onSubmit={handleSubmit} noValidate className="space-y-4">
           <div>
             <Label htmlFor="e-title">Title · खर्चाचे नाव *</Label>
             <Input
               id="e-title"
               required
-              autoFocus
+              autoFocus={isDesktopPointer()}
               value={form.title}
               onChange={(e) => {
                 setForm({ ...form, title: e.target.value });
@@ -659,36 +725,6 @@ export function ExpensesView({
             />
           </div>
 
-          {/* Live Calculated Total */}
-          <div className="flex items-center justify-between pt-1">
-            <span className="text-sm font-medium text-stone-700 dark:text-stone-300">
-              Total · एकूण:{' '}
-              <span className="font-mono tabular-nums font-bold text-vermilion-600 dark:text-red-400 text-base">
-                ₹
-                {computedTotal.toLocaleString('en-IN', {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                })}
-              </span>
-            </span>
-          </div>
-
-          <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 pt-2">
-            <Button
-              variant="outline"
-              onClick={() => setModalOpen(false)}
-              className="w-full sm:w-auto rounded-xl"
-            >
-              Cancel · रद्द करा
-            </Button>
-            <Button
-              type="submit"
-              disabled={submitting || !liveValidation.isValid}
-              className="w-full sm:w-auto rounded-xl px-5"
-            >
-              {submitting ? 'Saving...' : 'Save expense · खर्च जतन करा'}
-            </Button>
-          </div>
         </form>
       </Modal>
 

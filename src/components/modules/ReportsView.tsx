@@ -1,5 +1,5 @@
 import { Download, FileSpreadsheet, FileText, HeartHandshake, Receipt } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
   exportDonationsReport,
@@ -26,6 +26,7 @@ import {
   CardTitle,
   Input,
   Label,
+  PaginationBar,
   SegmentedTabs,
   Select,
 } from '../ui/primitives';
@@ -47,7 +48,14 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [exportFormat, setExportFormat] = useState<ExportFormat>('excel');
-  const [exportingKind, setExportingKind] = useState<'donations' | 'expenses' | null>(null);
+  const [exportingKind, setExportingKind] = useState<'donations' | 'expenses' | 'quick' | null>(null);
+  const [page, setPage] = useState(1);
+  const exportInFlightRef = useRef(false);
+  const PAGE_SIZE = 20;
+
+  useEffect(() => {
+    setPage(1);
+  }, [tab, yearFilter, paymentFilter, startDate, endDate]);
 
   const availableYears = useMemo(
     () =>
@@ -129,6 +137,35 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
         .filter((e) => e.status === 'Approved')
         .reduce((s, e) => s + e.amount, 0),
     [filteredExpenses],
+  );
+
+  const activeTotal =
+    tab === 'financial'
+      ? monthlySummary.length
+      : tab === 'donations'
+        ? filteredDonations.length
+        : tab === 'expenses'
+          ? filteredExpenses.length
+          : members.length;
+  const totalPages = Math.max(1, Math.ceil(activeTotal / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageStart = (safePage - 1) * PAGE_SIZE;
+
+  const pagedMonthly = useMemo(
+    () => monthlySummary.slice(pageStart, pageStart + PAGE_SIZE),
+    [monthlySummary, pageStart],
+  );
+  const pagedDonations = useMemo(
+    () => filteredDonations.slice(pageStart, pageStart + PAGE_SIZE),
+    [filteredDonations, pageStart],
+  );
+  const pagedExpenses = useMemo(
+    () => filteredExpenses.slice(pageStart, pageStart + PAGE_SIZE),
+    [filteredExpenses, pageStart],
+  );
+  const pagedMembers = useMemo(
+    () => members.slice(pageStart, pageStart + PAGE_SIZE),
+    [members, pageStart],
   );
 
   const buildReportExportData = (): {
@@ -215,6 +252,7 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
   };
 
   const handleExportDonations = async (overrideFormat?: ExportFormat) => {
+    if (exportInFlightRef.current) return;
     const fmt = overrideFormat ?? exportFormat;
     if (startDate && endDate && startDate > endDate) {
       toast.error('From Date cannot be later than To Date.');
@@ -224,6 +262,7 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
       toast.info('No donation records match the selected year or date range.');
       return;
     }
+    exportInFlightRef.current = true;
     setExportingKind('donations');
     try {
       const res = await exportDonationsReport(filteredDonations, settings, fmt, {
@@ -238,11 +277,13 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Donation export failed');
     } finally {
+      exportInFlightRef.current = false;
       setExportingKind(null);
     }
   };
 
   const handleExportExpenses = async (overrideFormat?: ExportFormat) => {
+    if (exportInFlightRef.current) return;
     const fmt = overrideFormat ?? exportFormat;
     if (startDate && endDate && startDate > endDate) {
       toast.error('From Date cannot be later than To Date.');
@@ -252,6 +293,7 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
       toast.info('No expense records match the selected year or date range.');
       return;
     }
+    exportInFlightRef.current = true;
     setExportingKind('expenses');
     try {
       const res = await exportExpensesReport(filteredExpenses, settings, fmt, {
@@ -266,11 +308,13 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Expense export failed');
     } finally {
+      exportInFlightRef.current = false;
       setExportingKind(null);
     }
   };
 
   const handleExport = async (format: ExportFormat) => {
+    if (exportInFlightRef.current) return;
     if (tab === 'donations') {
       await handleExportDonations(format);
       return;
@@ -279,6 +323,8 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
       await handleExportExpenses(format);
       return;
     }
+    exportInFlightRef.current = true;
+    setExportingKind('quick');
     const data = buildReportExportData();
     try {
       if (format === 'csv') {
@@ -288,7 +334,7 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
         await exportToExcel(data.filename, tab.toUpperCase(), data.headers, data.rows);
         toast.success('Exported Excel (.xlsx) workbook');
       } else {
-        exportToPDF(
+        await exportToPDF(
           data.filename,
           data.title,
           `Generated on ${new Date().toLocaleDateString('en-IN')} · Reg. ${settings.registrationNumber}`,
@@ -300,6 +346,9 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Export failed');
+    } finally {
+      exportInFlightRef.current = false;
+      setExportingKind(null);
     }
   };
 
@@ -316,15 +365,32 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
         </div>
 
         <div className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
-          <Button variant="outline" size="sm" onClick={() => handleExport('csv')} className="px-2 sm:px-3">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={exportingKind !== null}
+            onClick={() => void handleExport('csv')}
+            className="px-2 sm:px-3"
+          >
             <Download className="w-3.5 h-3.5 shrink-0" />
             <span className="truncate">{t('exportCsv')}</span>
           </Button>
-          <Button variant="outline" size="sm" onClick={() => handleExport('excel')} className="px-2 sm:px-3">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={exportingKind !== null}
+            onClick={() => void handleExport('excel')}
+            className="px-2 sm:px-3"
+          >
             <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
             <span className="truncate">{t('exportExcel')}</span>
           </Button>
-          <Button size="sm" onClick={() => handleExport('pdf')} className="px-2 sm:px-3">
+          <Button
+            size="sm"
+            disabled={exportingKind !== null}
+            onClick={() => void handleExport('pdf')}
+            className="px-2 sm:px-3"
+          >
             <FileText className="w-3.5 h-3.5 shrink-0" />
             <span className="truncate">{t('exportPdf')}</span>
           </Button>
@@ -536,12 +602,12 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
         {/* Mobile Card Lists */}
         <div className="md:hidden divide-y divide-stone-200/70 dark:divide-stone-800/80">
           {tab === 'financial' &&
-            (monthlySummary.length === 0 ? (
+            (pagedMonthly.length === 0 ? (
               <p className="p-6 text-center text-xs text-stone-500">
                 {lang === 'mr' ? 'निवडलेल्या कालावधीत नोंदी नाहीत.' : 'No financial entries in this range.'}
               </p>
             ) : (
-              monthlySummary.map((r) => (
+              pagedMonthly.map((r) => (
                 <div key={r.period} className="p-4 space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="font-mono tabular-nums text-sm font-semibold text-stone-900 dark:text-stone-100">
@@ -568,12 +634,12 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
             ))}
 
           {tab === 'donations' &&
-            (filteredDonations.length === 0 ? (
+            (pagedDonations.length === 0 ? (
               <p className="p-6 text-center text-xs text-stone-500">
                 {lang === 'mr' ? 'कोणतीही देणगी आढळली नाही.' : 'No donations match the filters.'}
               </p>
             ) : (
-              filteredDonations.map((d) => (
+              pagedDonations.map((d) => (
                 <div key={d.id} className="p-4 space-y-1.5">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
@@ -596,12 +662,12 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
             ))}
 
           {tab === 'expenses' &&
-            (filteredExpenses.length === 0 ? (
+            (pagedExpenses.length === 0 ? (
               <p className="p-6 text-center text-xs text-stone-500">
                 {lang === 'mr' ? 'कोणताही खर्च आढळला नाही.' : 'No expenses match the filters.'}
               </p>
             ) : (
-              filteredExpenses.map((e) => (
+              pagedExpenses.map((e) => (
                 <div key={e.id} className="p-4 space-y-1.5">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
@@ -629,24 +695,30 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
             ))}
 
           {tab === 'members' &&
-            members.map((m) => (
-              <div key={m.id} className="p-4 space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
-                    {m.name}
-                  </span>
-                  <span className="font-mono text-[11px] text-saffron-700 dark:text-amber-400 shrink-0">
-                    {m.memberCode}
-                  </span>
+            (pagedMembers.length === 0 ? (
+              <p className="p-6 text-center text-xs text-stone-500">
+                {lang === 'mr' ? 'कोणताही सदस्य आढळला नाही.' : 'No members recorded.'}
+              </p>
+            ) : (
+              pagedMembers.map((m) => (
+                <div key={m.id} className="p-4 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
+                      {m.name}
+                    </span>
+                    <span className="font-mono text-[11px] text-saffron-700 dark:text-amber-400 shrink-0">
+                      {m.memberCode}
+                    </span>
+                  </div>
+                  <p className="text-xs text-stone-600 dark:text-stone-300">
+                    {m.designation} · {m.role}
+                  </p>
+                  <div className="flex items-center justify-between text-[11px] text-stone-500 pt-0.5">
+                    <span className="font-mono">{formatDate(m.joiningDate)}</span>
+                    <span>{tStatus(m.status)}</span>
+                  </div>
                 </div>
-                <p className="text-xs text-stone-600 dark:text-stone-300">
-                  {m.designation} · {m.role}
-                </p>
-                <div className="flex items-center justify-between text-[11px] text-stone-500 pt-0.5">
-                  <span className="font-mono">{formatDate(m.joiningDate)}</span>
-                  <span>{tStatus(m.status)}</span>
-                </div>
-              </div>
+              ))
             ))}
         </div>
 
@@ -663,7 +735,7 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-200/70 dark:divide-stone-800/80 text-sm">
-                {monthlySummary.map((r) => (
+                {pagedMonthly.map((r) => (
                   <tr key={r.period}>
                     <td className="py-3 px-5 font-mono tabular-nums">{r.period}</td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
@@ -694,7 +766,7 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-200/70 dark:divide-stone-800/80 text-sm">
-                {filteredDonations.map((d) => (
+                {pagedDonations.map((d) => (
                   <tr key={d.id}>
                     <td className="py-3 px-5 font-mono text-xs">{d.receiptNo}</td>
                     <td className="py-3 px-4 font-mono text-xs">{d.festivalYear || d.date.slice(0, 4)}</td>
@@ -724,7 +796,7 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-200/70 dark:divide-stone-800/80 text-sm">
-                {filteredExpenses.map((e) => (
+                {pagedExpenses.map((e) => (
                   <tr key={e.id}>
                     <td className="py-3 px-5 font-mono text-xs">{e.festivalYear || e.date.slice(0, 4)}</td>
                     <td className="py-3 px-4 font-mono text-xs">{formatDate(e.date)}</td>
@@ -754,7 +826,7 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-200/70 dark:divide-stone-800/80 text-sm">
-                {members.map((m) => (
+                {pagedMembers.map((m) => (
                   <tr key={m.id}>
                     <td className="py-3 px-5 font-mono text-xs">{m.memberCode}</td>
                     <td className="py-3 px-4 font-medium">{m.name}</td>
@@ -768,6 +840,14 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
             </table>
           )}
         </div>
+
+        <PaginationBar
+          page={safePage}
+          totalPages={totalPages}
+          totalItems={activeTotal}
+          pageSize={PAGE_SIZE}
+          onPageChange={setPage}
+        />
       </Card>
     </div>
   );

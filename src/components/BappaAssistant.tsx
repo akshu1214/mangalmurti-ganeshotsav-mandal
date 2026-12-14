@@ -46,7 +46,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner';
 import { api, streamBappaConversationMessage } from '../lib/api';
 import { useI18n } from '../lib/i18n';
-import { ASSETS, cn, formatDate, formatINR, readFileAsDataUrl } from '../lib/utils';
+import { ASSETS, cn, compressImageToDataUrl, formatDate, formatINR, readFileAsDataUrl } from '../lib/utils';
 import {
   sanitizeNameInput,
   sanitizeNumberInput,
@@ -1093,18 +1093,25 @@ export function BappaAssistant({
     const added: QueuedAttachment[] = [];
 
     for (const file of toProcess) {
-      if (file.size > MAX_FILE_BYTES) {
+      const { kind, supported } = detectClientFileKind(file.name, file.type);
+      const isImage = kind === 'image' || file.type.startsWith('image/');
+      if (!isImage && file.size > MAX_FILE_BYTES) {
         toast.error(`"${file.name}" is larger than 4.2 MB.`);
         continue;
       }
-      const { kind, supported } = detectClientFileKind(file.name, file.type);
       try {
-        const dataUrl = await readFileAsDataUrl(file, MAX_FILE_BYTES);
+        const dataUrl = isImage
+          ? await compressImageToDataUrl(file, {
+              maxDimension: 1400,
+              quality: 0.82,
+              maxOutputBytes: 1.8 * 1024 * 1024,
+            })
+          : await readFileAsDataUrl(file, MAX_FILE_BYTES);
         added.push({
           id: `q-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           fileName: file.name,
-          mimeType: file.type || 'application/octet-stream',
-          sizeBytes: file.size,
+          mimeType: isImage && dataUrl.startsWith('data:image/jpeg') ? 'image/jpeg' : file.type || 'application/octet-stream',
+          sizeBytes: Math.round((dataUrl.length * 3) / 4),
           dataUrl,
           kind,
           supported,
@@ -1114,8 +1121,8 @@ export function BappaAssistant({
             `"${file.name}" is an unsupported format. Send it and Bappa will guide you on converting it to PDF, DOCX, XLSX, CSV, or JPG/PNG.`,
           );
         }
-      } catch {
-        toast.error(`Could not read "${file.name}".`);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : `Could not read "${file.name}".`);
       }
     }
 
@@ -2032,9 +2039,9 @@ export function BappaAssistant({
                   }}
                   aria-label="Back and minimize chat"
                   title="Back / Minimize"
-                  className="sm:hidden p-2 rounded-xl hover:bg-white/20 transition-colors cursor-pointer shrink-0"
+                  className="sm:hidden h-11 w-11 inline-flex items-center justify-center rounded-xl hover:bg-white/20 active:bg-white/25 transition-colors cursor-pointer shrink-0"
                 >
-                  <ArrowLeft className="w-4 h-4" />
+                  <ArrowLeft className="w-5 h-5" />
                 </button>
 
                 {/* Sidebar toggle (mobile drawer / desktop collapse) */}
@@ -2049,7 +2056,7 @@ export function BappaAssistant({
                   }}
                   aria-label="Toggle chat history sidebar"
                   title="Chat History"
-                  className="p-2 rounded-xl hover:bg-white/20 transition-colors cursor-pointer shrink-0"
+                  className="h-11 w-11 sm:h-9 sm:w-9 inline-flex items-center justify-center rounded-xl hover:bg-white/20 active:bg-white/25 transition-colors cursor-pointer shrink-0"
                 >
                   <PanelLeft className="w-4 h-4" />
                 </button>
@@ -2099,7 +2106,7 @@ export function BappaAssistant({
                   onClick={handleNewChat}
                   aria-label="Start new conversation"
                   title="New Chat"
-                  className="p-2 rounded-xl hover:bg-white/20 transition-colors cursor-pointer"
+                  className="h-11 w-11 sm:h-9 sm:w-9 inline-flex items-center justify-center rounded-xl hover:bg-white/20 active:bg-white/25 transition-colors cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                 </button>
@@ -2109,7 +2116,7 @@ export function BappaAssistant({
                   onClick={() => setExpanded((e) => !e)}
                   aria-label={expanded ? 'Restore window size' : 'Expand assistant'}
                   title={expanded ? 'Compact view' : 'Expand view'}
-                  className="hidden sm:inline-flex p-2 rounded-xl hover:bg-white/20 transition-colors cursor-pointer"
+                  className="hidden sm:inline-flex h-9 w-9 items-center justify-center rounded-xl hover:bg-white/20 transition-colors cursor-pointer"
                 >
                   {expanded ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
                 </button>
@@ -2122,7 +2129,7 @@ export function BappaAssistant({
                   }}
                   aria-label="Close Bappa Assistant"
                   title="Close"
-                  className="p-2 rounded-xl hover:bg-white/20 transition-colors cursor-pointer"
+                  className="h-11 w-11 sm:h-9 sm:w-9 inline-flex items-center justify-center rounded-xl hover:bg-white/20 active:bg-white/25 transition-colors cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -2195,7 +2202,7 @@ export function BappaAssistant({
                 {/* Outer Scrollable Timeline — Individual text cards NEVER scroll */}
                 <div
                   onClick={() => menuOpenConvId && setMenuOpenConvId(null)}
-                  className="flex-1 overflow-y-auto px-3.5 sm:px-5 py-4 flex flex-col gap-4"
+                  className="flex-1 overflow-y-auto touch-scroll px-3.5 sm:px-5 py-4 flex flex-col gap-4"
                 >
                   {loadingMessages ? (
                     <div className="my-auto py-12 flex flex-col items-center justify-center gap-2 text-stone-500 text-xs">
@@ -3025,7 +3032,7 @@ export function BappaAssistant({
                                                     module: e.target.value as AiRecordModule,
                                                   }))
                                                 }
-                                                className="h-8 text-xs"
+                                                className="h-11 sm:h-8 text-base sm:text-xs"
                                               >
                                                 <option value="donation">Donations</option>
                                                 <option value="expense">Expenses</option>
@@ -3051,7 +3058,7 @@ export function BappaAssistant({
                                                     festivalYear: yr || prev.festivalYear,
                                                   }));
                                                 }}
-                                                className="h-8 text-xs font-mono"
+                                                className="h-11 sm:h-8 text-base sm:text-xs font-mono"
                                               />
                                             </div>
                                             <div>
@@ -3069,7 +3076,7 @@ export function BappaAssistant({
                                                     ),
                                                   }))
                                                 }
-                                                className="h-8 text-xs"
+                                                className="h-11 sm:h-8 text-base sm:text-xs"
                                               />
                                             </div>
                                             <div>
@@ -3084,7 +3091,7 @@ export function BappaAssistant({
                                                     title: e.target.value,
                                                   }))
                                                 }
-                                                className="h-8 text-xs"
+                                                className="h-11 sm:h-8 text-base sm:text-xs"
                                               />
                                             </div>
                                             <div>
@@ -3106,7 +3113,7 @@ export function BappaAssistant({
                                                     amount: Number(clean) || 0,
                                                   }));
                                                 }}
-                                                className="h-8 text-xs font-mono"
+                                                className="h-11 sm:h-8 text-base sm:text-xs font-mono"
                                               />
                                             </div>
                                             <div>
@@ -3115,6 +3122,7 @@ export function BappaAssistant({
                                               </label>
                                               <Input
                                                 type="tel"
+                                                inputMode="numeric"
                                                 value={row.phone}
                                                 onChange={(e) =>
                                                   updateExtractedRecord(msg.id, row.id, (prev) => ({
@@ -3122,7 +3130,7 @@ export function BappaAssistant({
                                                     phone: sanitizePhoneInput(e.target.value),
                                                   }))
                                                 }
-                                                className="h-8 text-xs font-mono"
+                                                className="h-11 sm:h-8 text-base sm:text-xs font-mono"
                                               />
                                             </div>
                                             <div>
@@ -3138,7 +3146,7 @@ export function BappaAssistant({
                                                     date: e.target.value,
                                                   }))
                                                 }
-                                                className="h-8 text-xs"
+                                                className="h-11 sm:h-8 text-base sm:text-xs"
                                               />
                                             </div>
                                             <div>
@@ -3153,7 +3161,7 @@ export function BappaAssistant({
                                                     paymentMethod: e.target.value as PaymentMethod,
                                                   }))
                                                 }
-                                                className="h-8 text-xs"
+                                                className="h-11 sm:h-8 text-base sm:text-xs"
                                               >
                                                 {(
                                                   [
@@ -3375,7 +3383,7 @@ export function BappaAssistant({
                         }
                       }}
                       placeholder="Ask Bappa anything in Marathi, Hindi, or English..."
-                      className="w-full bg-transparent px-2 py-1.5 text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none resize-none overflow-hidden leading-relaxed"
+                      className="w-full bg-transparent px-2 py-1.5 text-base sm:text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none resize-none overflow-hidden leading-relaxed"
                     />
 
                     <div className="flex items-center justify-between gap-2 pt-1.5 mt-1 border-t border-[#E6D8C0]/70 dark:border-stone-800/80">
@@ -3388,7 +3396,7 @@ export function BappaAssistant({
                               disabled={streaming}
                               title="Upload PDF, Word, Excel, CSV, or Image"
                               aria-label="Upload file"
-                              className="h-9 w-9 rounded-xl inline-flex items-center justify-center text-stone-600 dark:text-stone-300 hover:bg-[#EBDDC6] dark:hover:bg-stone-800 transition-colors cursor-pointer disabled:opacity-50"
+                              className="h-11 w-11 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-stone-600 dark:text-stone-300 hover:bg-[#EBDDC6] dark:hover:bg-stone-800 transition-colors cursor-pointer disabled:opacity-50"
                             >
                               <Paperclip className="w-4 h-4" />
                             </button>
@@ -3399,7 +3407,7 @@ export function BappaAssistant({
                               disabled={streaming}
                               title="Scan receipt or register with camera"
                               aria-label="Capture photo with camera"
-                              className="h-9 w-9 rounded-xl inline-flex items-center justify-center text-stone-600 dark:text-stone-300 hover:bg-[#EBDDC6] dark:hover:bg-stone-800 transition-colors cursor-pointer disabled:opacity-50"
+                              className="h-11 w-11 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-stone-600 dark:text-stone-300 hover:bg-[#EBDDC6] dark:hover:bg-stone-800 transition-colors cursor-pointer disabled:opacity-50"
                             >
                               <Camera className="w-4 h-4" />
                             </button>
@@ -3412,7 +3420,7 @@ export function BappaAssistant({
                             aria-label="Voice input language"
                             value={inputVoiceLang}
                             onChange={(e) => setInputVoiceLang(e.target.value as InputVoiceLang)}
-                            className="h-8 bg-transparent pl-2 pr-1 text-[11px] font-medium text-stone-700 dark:text-stone-200 focus:outline-none cursor-pointer"
+                            className="h-10 sm:h-8 bg-transparent pl-2 pr-1 text-base sm:text-[11px] font-medium text-stone-700 dark:text-stone-200 focus:outline-none cursor-pointer"
                           >
                             <option value="mr-IN">मराठी</option>
                             <option value="hi-IN">हिन्दी</option>
@@ -3425,7 +3433,7 @@ export function BappaAssistant({
                             title={listening ? 'Stop voice input' : 'Speak to Bappa'}
                             aria-label={listening ? 'Stop voice input' : 'Start voice input'}
                             className={cn(
-                              'h-8 w-8 rounded-lg inline-flex items-center justify-center transition-colors cursor-pointer',
+                              'h-10 w-10 sm:h-8 sm:w-8 rounded-lg inline-flex items-center justify-center transition-colors cursor-pointer',
                               listening
                                 ? 'bg-red-600 text-white'
                                 : 'text-stone-700 dark:text-stone-200 hover:bg-white/70 dark:hover:bg-stone-700',
@@ -3441,7 +3449,7 @@ export function BappaAssistant({
                           <button
                             type="button"
                             onClick={handleStopGenerating}
-                            className="h-9 px-3.5 rounded-xl bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
+                            className="h-11 sm:h-9 px-4 sm:px-3.5 rounded-xl bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
                           >
                             <Square className="w-3 h-3 fill-current" />
                             Stop
@@ -3452,9 +3460,9 @@ export function BappaAssistant({
                             onClick={() => void sendMessage()}
                             disabled={!input.trim() && queuedAttachments.length === 0}
                             aria-label="Send message"
-                            className="h-9 px-3.5 rounded-xl bg-gradient-to-r from-saffron-600 to-orange-500 hover:from-saffron-700 hover:to-orange-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-xs disabled:opacity-45 disabled:cursor-not-allowed transition-all cursor-pointer whitespace-nowrap"
+                            className="h-11 sm:h-9 px-4 sm:px-3.5 rounded-xl bg-gradient-to-r from-saffron-600 to-orange-500 hover:from-saffron-700 hover:to-orange-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-xs disabled:opacity-45 disabled:cursor-not-allowed transition-all cursor-pointer whitespace-nowrap"
                           >
-                            <Send className="w-3.5 h-3.5" />
+                            <Send className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                             <span className="hidden sm:inline">Send</span>
                           </button>
                         )}
@@ -3475,18 +3483,18 @@ export function BappaAssistant({
         animate={
           reduceMotion || open
             ? undefined
-            : { y: [0, -4, 0] }
+            : { y: [0, -3, 0] }
         }
         transition={{ duration: 3.2, repeat: Infinity, ease: 'easeInOut' }}
         whileHover={{ scale: 1.04 }}
         whileTap={{ scale: 0.96 }}
         aria-label={open ? 'Close Bappa Assistant' : 'Ask Bappa'}
         className={cn(
-          'fixed bottom-20 lg:bottom-6 right-4 sm:right-6 z-40 group flex items-center gap-2.5 rounded-full pl-1.5 pr-4 py-1.5 text-white shadow-[0_12px_28px_-8px_rgba(234,88,12,0.55)] border border-amber-200/70 bg-gradient-to-r from-[#EA580C] via-[#F97316] to-[#F59E0B] hover:from-[#DC4F09] hover:to-[#E08A08] transition-all cursor-pointer',
+          'fixed bottom-[76px] lg:bottom-6 right-3 sm:right-6 z-40 group flex items-center gap-2 sm:gap-2.5 rounded-full pl-1.5 pr-3.5 sm:pr-4 py-1.5 min-h-[48px] text-white shadow-[0_12px_28px_-8px_rgba(234,88,12,0.55)] border border-amber-200/70 bg-gradient-to-r from-[#EA580C] via-[#F97316] to-[#F59E0B] hover:from-[#DC4F09] hover:to-[#E08A08] transition-all cursor-pointer',
           open && 'hidden sm:flex',
         )}
       >
-        <span className="relative w-10 h-10 rounded-full overflow-hidden ring-2 ring-white/85 bg-[#FFF6EA] shrink-0">
+        <span className="relative w-9 h-9 sm:w-10 sm:h-10 rounded-full overflow-hidden ring-2 ring-white/85 bg-[#FFF6EA] shrink-0">
           <img
             src={ASSETS.emblem}
             alt="Bappa"

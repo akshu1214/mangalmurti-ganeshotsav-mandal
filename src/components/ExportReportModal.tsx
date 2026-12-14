@@ -1,5 +1,5 @@
 import { Download, FileSpreadsheet, FileText } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
   exportDonationsReport,
@@ -38,6 +38,7 @@ export function ExportReportModal({
   const [endDate, setEndDate] = useState<string>('');
   const [format, setFormat] = useState<ExportFormat>('excel');
   const [exporting, setExporting] = useState(false);
+  const inFlightRef = useRef(false);
 
   useEffect(() => {
     if (open) {
@@ -80,6 +81,7 @@ export function ExportReportModal({
   }, [kind, matchedDonations, matchedExpenses]);
 
   const handleDownload = async () => {
+    if (inFlightRef.current) return;
     if (startDate && endDate && startDate > endDate) {
       toast.error('From Date cannot be later than To Date.');
       return;
@@ -93,6 +95,7 @@ export function ExportReportModal({
       return;
     }
 
+    inFlightRef.current = true;
     setExporting(true);
     try {
       const filters = {
@@ -116,6 +119,7 @@ export function ExportReportModal({
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to export report.');
     } finally {
+      inFlightRef.current = false;
       setExporting(false);
     }
   };

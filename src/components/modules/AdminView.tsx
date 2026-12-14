@@ -1,5 +1,5 @@
 import { AlertTriangle, Check, DatabaseBackup, Lock, Shield, Trash2, UserCog } from 'lucide-react';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { api, type HealthStatusResponse } from '../../lib/api';
 import { useI18n } from '../../lib/i18n';
@@ -20,6 +20,7 @@ import {
   Input,
   Label,
   Modal,
+  PaginationBar,
   SegmentedTabs,
 } from '../ui/primitives';
 
@@ -54,6 +55,16 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
   const [purgeModalOpen, setPurgeModalOpen] = useState(false);
   const [purgeConfirmText, setPurgeConfirmText] = useState('');
   const [purging, setPurging] = useState(false);
+  const [auditPage, setAuditPage] = useState(1);
+  const inFlightRef = useRef(false);
+  const AUDIT_PAGE_SIZE = 20;
+
+  const auditTotalPages = Math.max(1, Math.ceil(auditLogs.length / AUDIT_PAGE_SIZE));
+  const safeAuditPage = Math.min(auditPage, auditTotalPages);
+  const pagedAuditLogs = useMemo(
+    () => auditLogs.slice((safeAuditPage - 1) * AUDIT_PAGE_SIZE, safeAuditPage * AUDIT_PAGE_SIZE),
+    [auditLogs, safeAuditPage],
+  );
 
   useEffect(() => {
     setSettingsForm(settings);
@@ -84,6 +95,7 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
     snapshot.documents.length;
 
   const handlePurgeAllData = async () => {
+    if (inFlightRef.current) return;
     if (!permissions.canManageSettings) {
       onRequireAuth();
       return;
@@ -92,6 +104,7 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
       toast.error('Please type DELETE ALL to confirm permanent deletion.');
       return;
     }
+    inFlightRef.current = true;
     setPurging(true);
     try {
       const res = await api.purgeAllData();
@@ -106,12 +119,14 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Permanent deletion failed');
     } finally {
+      inFlightRef.current = false;
       setPurging(false);
     }
   };
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (inFlightRef.current) return;
     if (!permissions.canManageSettings) {
       onRequireAuth();
       return;
@@ -132,6 +147,7 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
       return;
     }
 
+    inFlightRef.current = true;
     setSavingSettings(true);
     try {
       await api.updateSettings({
@@ -143,15 +159,18 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to update settings');
     } finally {
+      inFlightRef.current = false;
       setSavingSettings(false);
     }
   };
 
   const handleBackup = async () => {
+    if (inFlightRef.current) return;
     if (!permissions.canManageSettings) {
       onRequireAuth();
       return;
     }
+    inFlightRef.current = true;
     try {
       const backup = await api.downloadBackup();
       const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
@@ -167,6 +186,8 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
       await onRefresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Backup download failed');
+    } finally {
+      inFlightRef.current = false;
     }
   };
 
@@ -474,7 +495,35 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
             </div>
           </CardContent>
 
-          <div className="overflow-x-auto">
+          {/* Mobile Access Policy Cards */}
+          <div className="md:hidden divide-y divide-stone-200/70 dark:divide-stone-800/80 border-t border-stone-200/80 dark:border-stone-800">
+            {ACCESS_ROWS.map((row) => (
+              <div key={row.capability} className="px-4 py-3 space-y-1.5">
+                <p className="text-xs font-medium text-stone-800 dark:text-stone-200">
+                  {row.capability}
+                </p>
+                <div className="flex items-center gap-4 text-[11px]">
+                  <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium">
+                    <Check className="w-3.5 h-3.5" />
+                    {lang === 'mr' ? 'मुख्य प्रशासक' : 'Super Admin'}
+                  </span>
+                  <span
+                    className={
+                      row.visitor
+                        ? 'inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium'
+                        : 'text-stone-400 dark:text-stone-500'
+                    }
+                  >
+                    {row.visitor ? <Check className="w-3.5 h-3.5" /> : null}
+                    {lang === 'mr' ? 'प्रेक्षक' : 'Visitors'}: {row.visitor ? 'Allowed' : 'View Only'}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Desktop Access Policy Table */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-y border-stone-200/80 dark:border-stone-800 text-xs font-medium text-stone-500">
@@ -540,7 +589,7 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
           ) : (
             <>
               <div className="md:hidden divide-y divide-stone-200/70 dark:divide-stone-800/80">
-                {auditLogs.map((log) => (
+                {pagedAuditLogs.map((log) => (
                   <div key={log.id} className="p-4 space-y-1.5">
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="font-mono font-semibold text-saffron-700 dark:text-amber-400">
@@ -569,7 +618,7 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stone-200/70 dark:divide-stone-800/80 text-sm">
-                    {auditLogs.map((log) => (
+                    {pagedAuditLogs.map((log) => (
                       <tr key={log.id}>
                         <td className="py-3 px-5 font-mono tabular-nums text-xs text-stone-500 whitespace-nowrap">
                           {formatDateTime(log.timestamp)}
@@ -591,6 +640,14 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
                   </tbody>
                 </table>
               </div>
+
+              <PaginationBar
+                page={safeAuditPage}
+                totalPages={auditTotalPages}
+                totalItems={auditLogs.length}
+                pageSize={AUDIT_PAGE_SIZE}
+                onPageChange={setAuditPage}
+              />
             </>
           )}
         </Card>
@@ -628,12 +685,13 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
               autoComplete="off"
             />
           </div>
-          <div className="flex justify-end gap-2 pt-1">
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
             <Button
               type="button"
               variant="outline"
               onClick={() => setPurgeModalOpen(false)}
               disabled={purging}
+              className="w-full sm:w-auto"
             >
               Cancel
             </Button>
@@ -642,6 +700,7 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
               variant="destructive"
               onClick={handlePurgeAllData}
               disabled={purging || purgeConfirmText.trim().toUpperCase() !== 'DELETE ALL'}
+              className="w-full sm:w-auto"
             >
               {purging ? 'Deleting...' : 'Permanently Delete All'}
             </Button>

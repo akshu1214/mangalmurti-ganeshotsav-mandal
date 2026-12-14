@@ -12,7 +12,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { motion } from 'motion/react';
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -60,13 +60,89 @@ const cardContainerVariants = {
 };
 
 const cardItemVariants = {
-  hidden: { opacity: 0, y: 12 },
+  hidden: { opacity: 0, y: 10 },
   show: {
     opacity: 1,
     y: 0,
-    transition: { duration: 0.24, ease: [0.22, 1, 0.36, 1] as const },
+    transition: { duration: 0.2, ease: [0.22, 1, 0.36, 1] as const },
   },
 };
+
+// Isolated memoized countdown so 1-second ticks never re-render KPI cards or Recharts
+const FestivalCountdown = memo(function FestivalCountdown({
+  festivalName,
+  festivalStartDate,
+}: {
+  festivalName: string;
+  festivalStartDate: string;
+}) {
+  const { t } = useI18n();
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    let timer: number | null = null;
+    const start = () => {
+      if (timer !== null) return;
+      timer = window.setInterval(() => {
+        if (!document.hidden) setNow(Date.now());
+      }, 1000);
+    };
+    const onVisibility = () => {
+      if (!document.hidden) setNow(Date.now());
+    };
+    start();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      if (timer !== null) window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
+
+  const countdown = useMemo(() => {
+    const target = new Date(`${festivalStartDate}T06:00:00`).getTime();
+    const diff = Math.max(0, target - now);
+    const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+    const hours = Math.floor((diff / (1000 * 60 * 60)) % 24);
+    const minutes = Math.floor((diff / (1000 * 60)) % 60);
+    const seconds = Math.floor((diff / 1000) % 60);
+    return { days, hours, minutes, seconds, started: diff === 0 };
+  }, [festivalStartDate, now]);
+
+  return (
+    <div className="bg-stone-950/80 sm:backdrop-blur-sm border border-amber-400/25 rounded-xl p-3 sm:p-5 w-full lg:w-auto lg:min-w-[280px] shrink-0">
+      <div className="flex items-center justify-between gap-2 text-[11px] sm:text-xs text-amber-300 font-medium">
+        <span className="truncate">
+          {festivalName} {t('countdownLabel')}
+        </span>
+        <span className="font-mono tabular-nums shrink-0">{formatDate(festivalStartDate)}</span>
+      </div>
+      {countdown.started ? (
+        <p className="text-base sm:text-lg font-semibold text-white mt-2.5">{t('festivalUnderway')}</p>
+      ) : (
+        <div className="grid grid-cols-4 gap-1.5 sm:gap-2.5 mt-2.5 text-center">
+          {[
+            { label: t('days'), value: countdown.days },
+            { label: t('hours'), value: countdown.hours },
+            { label: t('mins'), value: countdown.minutes },
+            { label: t('secs'), value: countdown.seconds },
+          ].map((unit) => (
+            <div
+              key={unit.label}
+              className="rounded-lg bg-white/10 border border-white/10 px-1 sm:px-2 py-1.5 sm:py-2.5 min-w-0"
+            >
+              <div className="font-mono tabular-nums text-base min-[360px]:text-lg sm:text-2xl font-bold text-white leading-none">
+                {String(unit.value).padStart(2, '0')}
+              </div>
+              <div className="text-[10px] sm:text-[11px] text-stone-300 mt-1 truncate">
+                {unit.label}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+});
 
 export function DashboardView({
   snapshot,
@@ -115,23 +191,6 @@ export function DashboardView({
       }),
     [expenses, selectedYear, paymentFilter],
   );
-
-  // Live Ganeshotsav Countdown
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
-
-  const countdown = useMemo(() => {
-    const target = new Date(`${settings.festivalStartDate}T06:00:00`).getTime();
-    const diff = Math.max(0, target - now);
-    const days = Math.floor(diff / (1000 * 60 * 60 * 24));
-    const hours = Math.floor((diff / (1000 * 60 * 60)) % 24);
-    const minutes = Math.floor((diff / (1000 * 60)) % 60);
-    const seconds = Math.floor((diff / 1000) % 60);
-    return { days, hours, minutes, seconds, started: diff === 0 };
-  }, [settings.festivalStartDate, now]);
 
   // Core KPI Calculations
   const metrics = useMemo(() => {
@@ -253,23 +312,24 @@ export function DashboardView({
   );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {/* Hero Banner & Ganeshotsav Countdown */}
       <motion.div
-        initial={{ opacity: 0, y: 12 }}
+        initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-        className="relative overflow-hidden rounded-xl border border-stone-200 dark:border-stone-800 bg-[#240F05] min-h-[250px] sm:min-h-[275px] lg:min-h-[300px] flex items-center"
+        transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+        className="relative overflow-hidden rounded-xl border border-stone-200 dark:border-stone-800 bg-[#240F05] min-h-[210px] sm:min-h-[275px] lg:min-h-[300px] flex items-center"
       >
         {/* Full-bleed Bappa portrait spanning the entire card, framed on mukut, tilak, and eyes */}
         <SafeImage
           src={ASSETS.heroMandap}
           alt="Ganpati Bappa on festive mandap sinhasan"
+          priority
           className="absolute inset-0 w-full h-full object-cover object-[50%_35%]"
           fallbackTitle={settings.mandalName}
         />
         {/* Soft edge scrims keeping text & countdown legible while Bappa's face stays bright across the card */}
-        <div className="absolute inset-0 bg-gradient-to-r from-[#240F05]/80 via-[#240F05]/18 to-[#240F05]/55" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#240F05]/85 via-[#240F05]/30 to-[#240F05]/65" />
 
         <svg
           viewBox="0 0 180 180"
@@ -286,15 +346,15 @@ export function DashboardView({
           />
         </svg>
 
-        <div className="relative z-10 w-full p-4 sm:p-6 lg:p-8 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5 lg:gap-6">
+        <div className="relative z-10 w-full p-3.5 sm:p-6 lg:p-8 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 lg:gap-6">
           <div className="max-w-xl lg:max-w-[430px] xl:max-w-[470px] min-w-0">
-            <p className="text-xs font-medium text-amber-300 tracking-wide truncate">
+            <p className="text-[11px] sm:text-xs font-medium text-amber-300 tracking-wide truncate">
               {settings.festivalName} · Reg. {settings.registrationNumber}
             </p>
-            <h1 className="text-xl sm:text-3xl font-bold text-white mt-1.5 leading-tight break-words">
+            <h1 className="text-lg min-[360px]:text-xl sm:text-3xl font-bold text-white mt-1 leading-tight break-words">
               {settings.mandalName}
             </h1>
-            <p className="text-xs sm:text-sm text-stone-200 mt-2 leading-relaxed">
+            <p className="text-xs sm:text-sm text-stone-200 mt-1.5 sm:mt-2 leading-relaxed line-clamp-2 sm:line-clamp-none">
               {t('heroDesc')}
             </p>
 
@@ -302,24 +362,24 @@ export function DashboardView({
             {(snapshot.permissions.canRecordDonation ||
               snapshot.permissions.canSubmitExpense ||
               snapshot.permissions.canManageMembers) && (
-              <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 mt-4 sm:mt-5">
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5 mt-3.5 sm:mt-5">
                 {snapshot.permissions.canRecordDonation && (
-                  <Button variant="primary" size="sm" onClick={() => onQuickAction('donation')}>
-                    <Plus className="w-3.5 h-3.5" />
-                    {t('quickRecordDonation')}
+                  <Button variant="primary" size="sm" onClick={() => onQuickAction('donation')} className="px-2.5 sm:px-3">
+                    <Plus className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{t('quickRecordDonation')}</span>
                   </Button>
                 )}
                 {snapshot.permissions.canSubmitExpense && (
-                  <Button variant="gold" size="sm" onClick={() => onQuickAction('expense')}>
-                    <Plus className="w-3.5 h-3.5" />
-                    {t('quickAddExpense')}
+                  <Button variant="gold" size="sm" onClick={() => onQuickAction('expense')} className="px-2.5 sm:px-3">
+                    <Plus className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{t('quickAddExpense')}</span>
                   </Button>
                 )}
                 {snapshot.permissions.canManageMembers && (
                   <Button
                     variant="outline"
                     size="sm"
-                    className="bg-white/10 text-white border-white/25 hover:bg-white/20 dark:bg-white/10 dark:text-white dark:border-white/25 dark:hover:bg-white/20"
+                    className="col-span-2 sm:col-span-1 bg-white/10 text-white border-white/25 hover:bg-white/20 dark:bg-white/10 dark:text-white dark:border-white/25 dark:hover:bg-white/20"
                     onClick={() => onQuickAction('member')}
                   >
                     {t('quickAddMember')}
@@ -329,39 +389,11 @@ export function DashboardView({
             )}
           </div>
 
-          {/* Ganeshotsav Countdown Widget */}
-          <div className="bg-stone-950/70 backdrop-blur-sm border border-amber-400/25 rounded-xl p-3.5 sm:p-5 w-full lg:w-auto lg:min-w-[280px] shrink-0">
-            <div className="flex items-center justify-between gap-2 text-[11px] sm:text-xs text-amber-300 font-medium">
-              <span className="truncate">
-                {settings.festivalName} {t('countdownLabel')}
-              </span>
-              <span className="font-mono tabular-nums shrink-0">{formatDate(settings.festivalStartDate)}</span>
-            </div>
-            {countdown.started ? (
-              <p className="text-base sm:text-lg font-semibold text-white mt-3">{t('festivalUnderway')}</p>
-            ) : (
-              <div className="grid grid-cols-4 gap-1.5 sm:gap-2.5 mt-3 text-center">
-                {[
-                  { label: t('days'), value: countdown.days },
-                  { label: t('hours'), value: countdown.hours },
-                  { label: t('mins'), value: countdown.minutes },
-                  { label: t('secs'), value: countdown.seconds },
-                ].map((unit) => (
-                  <div
-                    key={unit.label}
-                    className="rounded-lg bg-white/10 border border-white/10 px-1.5 sm:px-2 py-2 sm:py-2.5 min-w-0"
-                  >
-                    <div className="font-mono tabular-nums text-lg sm:text-2xl font-bold text-white leading-none">
-                      {String(unit.value).padStart(2, '0')}
-                    </div>
-                    <div className="text-[10px] sm:text-[11px] text-stone-300 mt-1 truncate">
-                      {unit.label}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          {/* Ganeshotsav Countdown Widget (isolated to avoid parent re-renders) */}
+          <FestivalCountdown
+            festivalName={settings.festivalName}
+            festivalStartDate={settings.festivalStartDate}
+          />
         </div>
       </motion.div>
 
@@ -431,7 +463,7 @@ export function DashboardView({
                   <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
               </div>
-              <div className="font-mono tabular-nums text-base min-[400px]:text-lg sm:text-2xl font-bold text-stone-900 dark:text-stone-50 mt-2 truncate">
+              <div className="font-mono tabular-nums text-[15px] min-[360px]:text-lg sm:text-2xl font-bold text-stone-900 dark:text-stone-50 mt-2 truncate">
                 <AnimatedCounter value={metrics.totalMembers} format={formatNumber} />
               </div>
               <p className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1 truncate">
@@ -464,7 +496,7 @@ export function DashboardView({
                   <IndianRupee className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
               </div>
-              <div className="font-mono tabular-nums text-base min-[400px]:text-lg sm:text-2xl font-bold text-emerald-700 dark:text-emerald-400 mt-2 truncate">
+              <div className="font-mono tabular-nums text-[15px] min-[360px]:text-lg sm:text-2xl font-bold text-emerald-700 dark:text-emerald-400 mt-2 truncate">
                 <AnimatedCounter value={metrics.completedDonations} format={formatINR} />
               </div>
               <p className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1 tabular-nums truncate">
@@ -497,7 +529,7 @@ export function DashboardView({
                   <Receipt className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
               </div>
-              <div className="font-mono tabular-nums text-base min-[400px]:text-lg sm:text-2xl font-bold text-vermilion-600 dark:text-red-400 mt-2 truncate">
+              <div className="font-mono tabular-nums text-[15px] min-[360px]:text-lg sm:text-2xl font-bold text-vermilion-600 dark:text-red-400 mt-2 truncate">
                 <AnimatedCounter value={metrics.approvedExpenses} format={formatINR} />
               </div>
               <p className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1 tabular-nums truncate">
@@ -530,7 +562,7 @@ export function DashboardView({
                   <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
               </div>
-              <div className="font-mono tabular-nums text-base min-[400px]:text-lg sm:text-2xl font-bold text-stone-900 dark:text-stone-50 mt-2 truncate">
+              <div className="font-mono tabular-nums text-[15px] min-[360px]:text-lg sm:text-2xl font-bold text-stone-900 dark:text-stone-50 mt-2 truncate">
                 <AnimatedCounter value={metrics.availableBalance} format={formatINR} />
               </div>
               <div className="mt-2">
@@ -625,13 +657,10 @@ export function DashboardView({
           </CardHeader>
           <CardContent className="p-0">
             <div className="divide-y divide-stone-200/80 dark:divide-stone-800">
-              {recentTransactions.map((tx, idx) => (
-                <motion.button
+              {recentTransactions.map((tx) => (
+                <button
                   key={tx.id}
                   type="button"
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.2, delay: idx * 0.03 }}
                   onClick={() => onNavigate(tx.kind === 'donation' ? 'donations' : 'expenses')}
                   className="w-full text-left flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 min-h-[60px] hover:bg-stone-50/90 dark:hover:bg-stone-900/50 active:bg-stone-100/80 dark:active:bg-stone-800/60 transition-colors cursor-pointer"
                 >
@@ -673,8 +702,13 @@ export function DashboardView({
                       <StatusLabel status={tx.status} />
                     </div>
                   </div>
-                </motion.button>
+                </button>
               ))}
+              {recentTransactions.length === 0 && (
+                <div className="px-4 sm:px-5 py-8 text-center text-xs text-stone-500 dark:text-stone-400">
+                  No transactions recorded yet.
+                </div>
+              )}
             </div>
           </CardContent>
         </Card>

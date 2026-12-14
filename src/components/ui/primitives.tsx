@@ -79,8 +79,8 @@ const buttonVariants = cva(
           'bg-marigold-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-stone-950 dark:hover:bg-amber-400',
       },
       size: {
-        sm: 'h-10 sm:h-9 px-3 text-xs',
-        md: 'h-11 sm:h-10 px-4 text-sm',
+        sm: 'min-h-[44px] sm:min-h-0 h-11 sm:h-9 px-3.5 sm:px-3 text-xs',
+        md: 'min-h-[44px] sm:min-h-0 h-11 sm:h-10 px-4 text-sm',
         lg: 'h-12 sm:h-11 px-5 text-sm',
         icon: 'h-11 w-11 sm:h-10 sm:w-10 p-0',
       },
@@ -164,7 +164,7 @@ export function Input({ className, ...props }: React.InputHTMLAttributes<HTMLInp
   return (
     <input
       className={cn(
-        'w-full h-11 sm:h-10 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#120F0D] px-3 text-base sm:text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:border-saffron-600 dark:focus:border-saffron-500 focus:ring-2 focus:ring-saffron-500/20 dark:focus:ring-amber-400/20 focus:outline-none transition-all duration-150',
+        'w-full min-h-[44px] sm:min-h-0 h-11 sm:h-10 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#120F0D] px-3 text-base sm:text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:border-saffron-600 dark:focus:border-saffron-500 focus:ring-2 focus:ring-saffron-500/20 dark:focus:ring-amber-400/20 focus:outline-none transition-colors duration-150',
         className,
       )}
       {...props}
@@ -176,7 +176,7 @@ export function Select({ className, ...props }: React.SelectHTMLAttributes<HTMLS
   return (
     <select
       className={cn(
-        'w-full h-11 sm:h-10 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#120F0D] px-3 text-base sm:text-sm text-stone-900 dark:text-stone-100 focus:border-saffron-600 dark:focus:border-saffron-500 focus:ring-2 focus:ring-saffron-500/20 dark:focus:ring-amber-400/20 focus:outline-none transition-all duration-150',
+        'w-full min-h-[44px] sm:min-h-0 h-11 sm:h-10 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#120F0D] px-3 text-base sm:text-sm text-stone-900 dark:text-stone-100 focus:border-saffron-600 dark:focus:border-saffron-500 focus:ring-2 focus:ring-saffron-500/20 dark:focus:ring-amber-400/20 focus:outline-none transition-colors duration-150',
         className,
       )}
       {...props}
@@ -191,7 +191,7 @@ export function Textarea({
   return (
     <textarea
       className={cn(
-        'w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#120F0D] px-3 py-2.5 text-base sm:text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:border-saffron-600 dark:focus:border-saffron-500 focus:ring-2 focus:ring-saffron-500/20 dark:focus:ring-amber-400/20 focus:outline-none transition-all duration-150',
+        'w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#120F0D] px-3 py-2.5 text-base sm:text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:border-saffron-600 dark:focus:border-saffron-500 focus:ring-2 focus:ring-saffron-500/20 dark:focus:ring-amber-400/20 focus:outline-none transition-colors duration-150',
         className,
       )}
       {...props}
@@ -206,6 +206,7 @@ interface ModalProps {
   title: string;
   subtitle?: string;
   maxWidth?: 'sm' | 'md' | 'lg' | 'xl';
+  footer?: React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -215,6 +216,7 @@ export function Modal({
   title,
   subtitle,
   maxWidth = 'lg',
+  footer,
   children,
 }: ModalProps) {
   useEffect(() => {
@@ -245,9 +247,9 @@ export function Modal({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.16, ease: 'easeOut' }}
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-stone-950/60 backdrop-blur-[2px]"
-          onMouseDown={(e) => {
+          transition={{ duration: 0.14, ease: 'easeOut' }}
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-stone-950/60 sm:backdrop-blur-[2px]"
+          onClick={(e) => {
             if (e.target === e.currentTarget) onClose();
           }}
           role="dialog"
@@ -255,10 +257,10 @@ export function Modal({
           aria-label={title}
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.98, y: 28 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.98, y: 20 }}
-            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            initial={{ opacity: 0, y: 24 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 16 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
             className={cn(
               'w-full rounded-t-3xl sm:rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1B1714] text-stone-900 dark:text-stone-100 shadow-2xl max-h-[92dvh] sm:max-h-[90vh] flex flex-col overflow-hidden',
               widthClass,
@@ -278,11 +280,18 @@ export function Modal({
                   </p>
                 )}
               </div>
-              <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close dialog" className="shrink-0">
+              <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close dialog" className="shrink-0 -mr-1">
                 <X className="w-5 h-5 sm:w-4 sm:h-4" />
               </Button>
             </div>
-            <div className="p-4 sm:p-5 overflow-y-auto overscroll-contain flex-1 pb-safe">{children}</div>
+            <div className={cn('p-4 sm:p-5 overflow-y-auto touch-scroll flex-1', !footer && 'pb-safe')}>
+              {children}
+            </div>
+            {footer && (
+              <div className="px-4 sm:px-5 py-3 border-t border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1B1714] shrink-0 pb-safe">
+                {footer}
+              </div>
+            )}
           </motion.div>
         </motion.div>
       )}
@@ -389,30 +398,36 @@ export function EmptyState({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center text-center py-12 px-6">
+    <div className="flex flex-col items-center justify-center text-center py-10 sm:py-12 px-5 sm:px-6">
       <div className="w-12 h-12 rounded-xl bg-saffron-50 dark:bg-saffron-600/15 text-saffron-600 dark:text-saffron-400 flex items-center justify-center mb-3">
         {icon}
       </div>
       <h4 className="text-base font-semibold text-stone-900 dark:text-stone-100">{title}</h4>
       <p className="text-sm text-stone-500 dark:text-stone-400 mt-1 max-w-md">{description}</p>
-      {action && <div className="mt-4">{action}</div>}
+      {action && <div className="mt-4 w-full sm:w-auto flex justify-center">{action}</div>}
     </div>
   );
 }
 
-// --- Safe Image with Zero-Broken-Image Fallback ---
+// --- Safe Image with Zero-Broken-Image Fallback + Lazy Async Decoding ---
 export function SafeImage({
   src,
   alt,
   className,
   fallbackTitle,
+  priority = false,
 }: {
   src?: string;
   alt: string;
   className?: string;
   fallbackTitle?: string;
+  priority?: boolean;
 }) {
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
 
   if (!src || failed) {
     return (
@@ -440,6 +455,8 @@ export function SafeImage({
     <img
       src={src}
       alt={alt}
+      loading={priority ? 'eager' : 'lazy'}
+      decoding="async"
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
       className={className}
@@ -462,25 +479,26 @@ export function PaginationBar({
   onPageChange: (next: number) => void;
 }) {
   const { t } = useI18n();
-  if (totalItems === 0) return null;
+  if (totalItems === 0 || totalPages <= 1) return null;
   const start = (page - 1) * pageSize + 1;
   const end = Math.min(page * pageSize, totalItems);
   return (
-    <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 sm:px-5 py-3 border-t border-stone-200/80 dark:border-stone-800 text-xs text-stone-600 dark:text-stone-400">
+    <div className="flex flex-col sm:flex-row items-center justify-between gap-2.5 px-3.5 sm:px-5 py-3 border-t border-stone-200/80 dark:border-stone-800 text-xs text-stone-600 dark:text-stone-400">
       <span className="tabular-nums text-center sm:text-left">
         {t('showingRecords')} {start}–{end} {t('ofRecords')} {totalItems} {t('recordsLabel')}
       </span>
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
         <Button
           variant="outline"
           size="sm"
           disabled={page <= 1}
           onClick={() => onPageChange(page - 1)}
+          className="flex-1 sm:flex-initial"
         >
-          <ChevronLeft className="w-3.5 h-3.5" />
+          <ChevronLeft className="w-4 h-4" />
           {t('previous')}
         </Button>
-        <span className="font-mono tabular-nums px-2">
+        <span className="font-mono tabular-nums px-2 shrink-0 font-semibold">
           {page} / {Math.max(1, totalPages)}
         </span>
         <Button
@@ -488,9 +506,10 @@ export function PaginationBar({
           size="sm"
           disabled={page >= totalPages}
           onClick={() => onPageChange(page + 1)}
+          className="flex-1 sm:flex-initial"
         >
           {t('next')}
-          <ChevronRight className="w-3.5 h-3.5" />
+          <ChevronRight className="w-4 h-4" />
         </Button>
       </div>
     </div>
@@ -509,7 +528,7 @@ export function SegmentedTabs<T extends string>({
 }) {
   const groupId = useId();
   return (
-    <div className="inline-flex max-w-full overflow-x-auto no-scrollbar items-center gap-1 p-1 rounded-lg bg-stone-100 dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800">
+    <div className="inline-flex max-w-full overflow-x-auto no-scrollbar items-center gap-1 p-1 rounded-xl bg-stone-100 dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800">
       {options.map((opt) => {
         const active = opt.value === value;
         return (
@@ -518,7 +537,7 @@ export function SegmentedTabs<T extends string>({
             type="button"
             onClick={() => onChange(opt.value)}
             className={cn(
-              'relative px-3 py-2 sm:py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer',
+              'relative min-h-[40px] sm:min-h-0 px-3 py-2 sm:py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer',
               active
                 ? 'text-stone-900 dark:text-stone-50'
                 : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200',
@@ -528,7 +547,7 @@ export function SegmentedTabs<T extends string>({
               <motion.span
                 layoutId={`segmented-active-${groupId}`}
                 transition={{ type: 'spring', stiffness: 460, damping: 34 }}
-                className="absolute inset-0 rounded-md bg-white dark:bg-[#1B1714] shadow-xs"
+                className="absolute inset-0 rounded-lg bg-white dark:bg-[#1B1714] shadow-xs"
               />
             )}
             <span className="relative z-10 inline-flex items-center">

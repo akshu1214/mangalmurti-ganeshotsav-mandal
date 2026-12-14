@@ -22,23 +22,60 @@ import {
   X,
 } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Toaster, toast } from 'sonner';
-import { AuthModal, type AuthModalMode } from './components/AuthModal';
-import { BappaAssistant } from './components/BappaAssistant';
-import { AdminView } from './components/modules/AdminView';
+import type { AuthModalMode } from './components/AuthModal';
 import { DashboardView } from './components/modules/DashboardView';
-import { DonationsView } from './components/modules/DonationsView';
-import { ExpensesView } from './components/modules/ExpensesView';
-import { GalleryView } from './components/modules/GalleryView';
-import { MembersView } from './components/modules/MembersView';
-import { ReportsView } from './components/modules/ReportsView';
-import { YearWiseView } from './components/modules/YearWiseView';
 import { Button, SafeImage } from './components/ui/primitives';
 import { api, setAuthToken, type AuthStatusResponse } from './lib/api';
 import { useI18n, type TranslationKey } from './lib/i18n';
 import { ASSETS, cn, formatINR } from './lib/utils';
 import type { AuthUser, MandalSnapshot, NavSection } from './types/mandal';
+
+// Lazy-load secondary modules & heavy PDF/Excel/AI bundles for fast mobile startup
+const AuthModal = lazy(() =>
+  import('./components/AuthModal').then((m) => ({ default: m.AuthModal })),
+);
+const BappaAssistant = lazy(() =>
+  import('./components/BappaAssistant').then((m) => ({ default: m.BappaAssistant })),
+);
+const AdminView = lazy(() =>
+  import('./components/modules/AdminView').then((m) => ({ default: m.AdminView })),
+);
+const DonationsView = lazy(() =>
+  import('./components/modules/DonationsView').then((m) => ({ default: m.DonationsView })),
+);
+const ExpensesView = lazy(() =>
+  import('./components/modules/ExpensesView').then((m) => ({ default: m.ExpensesView })),
+);
+const GalleryView = lazy(() =>
+  import('./components/modules/GalleryView').then((m) => ({ default: m.GalleryView })),
+);
+const MembersView = lazy(() =>
+  import('./components/modules/MembersView').then((m) => ({ default: m.MembersView })),
+);
+const ReportsView = lazy(() =>
+  import('./components/modules/ReportsView').then((m) => ({ default: m.ReportsView })),
+);
+const YearWiseView = lazy(() =>
+  import('./components/modules/YearWiseView').then((m) => ({ default: m.YearWiseView })),
+);
+
+function SectionSkeleton() {
+  return (
+    <div className="space-y-4">
+      <div className="h-12 w-56 rounded-xl bg-stone-200/80 dark:bg-stone-800/80 skeleton-shimmer" />
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+        {[1, 2, 3].map((i) => (
+          <div
+            key={i}
+            className="h-28 rounded-2xl bg-stone-200/80 dark:bg-stone-800/80 skeleton-shimmer"
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
 
 interface NavItem {
   id: NavSection;
@@ -132,6 +169,11 @@ export default function App() {
   const [authModalMode, setAuthModalMode] = useState<AuthModalMode>('login');
 
   const [snapshot, setSnapshot] = useState<MandalSnapshot | null>(null);
+  const snapshotRef = useRef<MandalSnapshot | null>(null);
+  snapshotRef.current = snapshot;
+  const loadAbortRef = useRef<AbortController | null>(null);
+  const lastNavTimeRef = useRef(0);
+  const lastBackTimeRef = useRef(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -175,6 +217,13 @@ export default function App() {
   }, [mobileMenuOpen]);
 
   const navigateTo = useCallback((target: NavSection) => {
+    const now = Date.now();
+    // Prevent accidental rapid double-taps from pushing duplicate history states
+    if (target === sectionRef.current && now - lastNavTimeRef.current < 240 && !menuHistoryPushedRef.current) {
+      return;
+    }
+    lastNavTimeRef.current = now;
+
     setNotificationsOpen(false);
     const wasMenuOpen = menuHistoryPushedRef.current;
     if (wasMenuOpen) {
@@ -240,6 +289,11 @@ export default function App() {
   }, []);
 
   const handleHeaderBack = useCallback(() => {
+    const now = Date.now();
+    // Guard against accidental double-taps on the Back button
+    if (now - lastBackTimeRef.current < 260) return;
+    lastBackTimeRef.current = now;
+
     if (typeof window !== 'undefined') {
       try {
         const st = window.history.state as MandalHistoryState | null;
@@ -369,21 +423,52 @@ export default function App() {
   }, [navigateTo]);
 
   const loadAll = useCallback(async () => {
+    // Cancel any previous in-flight load to prevent stale race overwrites on mobile
+    loadAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
+
+    if (!snapshotRef.current) {
+      setLoading(true);
+    }
     setError(null);
     try {
-      const [statusRes, snapRes] = await Promise.all([api.getAuthStatus(), api.getSnapshot()]);
+      const [statusRes, snapRes] = await Promise.all([
+        api.getAuthStatus(controller.signal),
+        api.getSnapshot(controller.signal),
+      ]);
+      if (controller.signal.aborted) return;
       setAuthStatus(statusRes);
       setCurrentUser(statusRes.user);
       setSnapshot(snapRes);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to reach Mandal server.');
+      if ((err as { name?: string })?.name === 'AbortError') {
+        return;
+      }
+      const message = err instanceof Error ? err.message : 'Unable to reach Mandal server.';
+      if (snapshotRef.current) {
+        // Keep current visible data instead of blanking the mobile screen on transient refresh failure
+        toast.error(message, {
+          action: {
+            label: 'Retry',
+            onClick: () => void loadAll(),
+          },
+        });
+      } else {
+        setError(message);
+      }
     } finally {
-      setLoading(false);
+      if (loadAbortRef.current === controller) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    loadAll();
+    void loadAll();
+    return () => {
+      loadAbortRef.current?.abort();
+    };
   }, [loadAll]);
 
   // Live Actionable Notifications derived from real Ganpati Mandal records
@@ -490,6 +575,7 @@ export default function App() {
           <SafeImage
             src={ASSETS.emblem}
             alt="Mangalmurti Ganeshotsav Mandal"
+            priority
             className="w-9 h-9 rounded-lg object-cover object-center ring-2 ring-white/75 shrink-0"
           />
           {!collapsed && (
@@ -607,7 +693,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setDarkMode((d) => !d)}
-              className="flex-1 h-10 px-3 rounded-xl bg-white/75 dark:bg-stone-900/70 border border-[#EBBF8B]/80 dark:border-stone-800 text-xs font-medium text-[#5A2D0C] dark:text-stone-200 inline-flex items-center justify-center gap-2 active:scale-95 transition-transform cursor-pointer"
+              className="flex-1 h-11 px-3 rounded-xl bg-white/75 dark:bg-stone-900/70 border border-[#EBBF8B]/80 dark:border-stone-800 text-xs font-medium text-[#5A2D0C] dark:text-stone-200 inline-flex items-center justify-center gap-2 active:scale-95 transition-transform cursor-pointer"
             >
               {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-saffron-600" />}
               <span>{darkMode ? t('lightMode') : t('darkMode')}</span>
@@ -695,8 +781,8 @@ export default function App() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.18 }}
-              className="fixed inset-0 z-50 lg:hidden flex bg-stone-950/60 backdrop-blur-[1px]"
-              onMouseDown={(e) => {
+              className="fixed inset-0 z-50 lg:hidden flex bg-stone-950/60"
+              onClick={(e) => {
                 if (e.target === e.currentTarget) setMobileMenuOpen(false);
               }}
             >
@@ -724,14 +810,14 @@ export default function App() {
         {/* Main Content Shell */}
         <div className="flex-1 min-w-0 flex flex-col">
           {/* Clean Contextual Top Bar */}
-          <header className="sticky top-0 z-30 pt-safe bg-[#FFF3E3]/95 dark:bg-[#19120D]/95 backdrop-blur-md border-b border-[#EBBF8B] dark:border-amber-900/40 px-3 sm:px-6 transition-colors duration-200">
-            <div className="h-14 sm:h-15 flex items-center justify-between gap-2 sm:gap-3">
-            <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
+          <header className="sticky top-0 z-30 pt-safe bg-[#FFF3E3]/[0.98] dark:bg-[#19120D]/[0.98] lg:backdrop-blur-md border-b border-[#EBBF8B] dark:border-amber-900/40 px-2.5 sm:px-6 transition-colors duration-200">
+            <div className="h-14 sm:h-15 flex items-center justify-between gap-1.5 sm:gap-3">
+            <div className="flex items-center gap-1 sm:gap-3 min-w-0">
               {section !== 'dashboard' ? (
                 <button
                   type="button"
                   onClick={handleHeaderBack}
-                  className="h-11 w-11 lg:h-9 lg:w-9 -ml-1.5 lg:ml-0 flex items-center justify-center rounded-xl lg:rounded-lg text-[#7C2D12] dark:text-amber-200 hover:bg-[#F7DCBC] dark:hover:bg-amber-900/30 active:scale-95 transition-transform cursor-pointer shrink-0"
+                  className="h-11 w-11 lg:h-9 lg:w-9 -ml-1 lg:ml-0 flex items-center justify-center rounded-xl lg:rounded-lg text-[#7C2D12] dark:text-amber-200 hover:bg-[#F7DCBC] dark:hover:bg-amber-900/30 active:scale-95 transition-transform cursor-pointer shrink-0"
                   aria-label="Go back"
                   title="Back"
                 >
@@ -741,7 +827,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setMobileMenuOpen(true)}
-                  className="lg:hidden h-11 w-11 -ml-1.5 flex items-center justify-center rounded-xl text-[#7C2D12] dark:text-amber-200 hover:bg-[#F7DCBC] dark:hover:bg-amber-900/30 active:scale-95 transition-transform cursor-pointer shrink-0"
+                  className="lg:hidden h-11 w-11 -ml-1 flex items-center justify-center rounded-xl text-[#7C2D12] dark:text-amber-200 hover:bg-[#F7DCBC] dark:hover:bg-amber-900/30 active:scale-95 transition-transform cursor-pointer shrink-0"
                   aria-label="Open menu"
                 >
                   <Menu className="w-5 h-5" />
@@ -752,7 +838,7 @@ export default function App() {
                   {t('appName')}
                 </span>
                 <span className="text-[#E0A76B] dark:text-amber-800 hidden md:inline">/</span>
-                <span className="font-semibold text-[#431E0C] dark:text-amber-50 truncate text-base">
+                <span className="font-semibold text-[#431E0C] dark:text-amber-50 truncate text-[15px] sm:text-base">
                   {activeNavLabel}
                 </span>
               </div>
@@ -769,7 +855,7 @@ export default function App() {
                   type="button"
                   onClick={() => setLang('en')}
                   className={cn(
-                    'min-h-[34px] px-2 sm:px-2.5 py-1.5 rounded-md text-[11px] sm:text-xs font-medium transition-all whitespace-nowrap cursor-pointer',
+                    'min-h-[38px] sm:min-h-[32px] px-2 sm:px-2.5 py-1.5 rounded-md text-[11px] sm:text-xs font-medium transition-all whitespace-nowrap cursor-pointer',
                     lang === 'en'
                       ? 'bg-white dark:bg-[#1B1714] text-stone-900 dark:text-stone-50 shadow-xs'
                       : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200',
@@ -781,7 +867,7 @@ export default function App() {
                   type="button"
                   onClick={() => setLang('mr')}
                   className={cn(
-                    'min-h-[34px] px-2 sm:px-2.5 py-1.5 rounded-md text-[11px] sm:text-xs font-medium transition-all whitespace-nowrap cursor-pointer inline-flex items-center gap-1',
+                    'min-h-[38px] sm:min-h-[32px] px-2 sm:px-2.5 py-1.5 rounded-md text-[11px] sm:text-xs font-medium transition-all whitespace-nowrap cursor-pointer inline-flex items-center gap-1',
                     lang === 'mr'
                       ? 'bg-saffron-600 text-white shadow-xs'
                       : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200',
@@ -801,11 +887,11 @@ export default function App() {
                   aria-label={t('notificationsTitle')}
                   aria-expanded={notificationsOpen}
                   title={t('notificationsTitle')}
-                  className="relative h-10 w-10"
+                  className="relative h-11 w-11 sm:h-10 sm:w-10"
                 >
                   <Bell className="w-4 h-4" />
                   {liveNotifications.length > 0 && (
-                    <span className="absolute top-1 right-1 min-w-4 h-4 px-1 rounded-full bg-vermilion-600 text-white font-mono text-[10px] font-bold flex items-center justify-center leading-none">
+                    <span className="absolute top-1.5 right-1.5 min-w-4 h-4 px-1 rounded-full bg-vermilion-600 text-white font-mono text-[10px] font-bold flex items-center justify-center leading-none">
                       {liveNotifications.length > 9 ? '9+' : liveNotifications.length}
                     </span>
                   )}
@@ -818,7 +904,7 @@ export default function App() {
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, y: -6, scale: 0.97 }}
                       transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                      className="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-15 sm:top-auto sm:mt-2 sm:w-80 rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1B1714] shadow-xl overflow-hidden z-40"
+                      className="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-[calc(3.75rem+env(safe-area-inset-top,0px))] sm:top-auto sm:mt-2 sm:w-80 rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1B1714] shadow-xl overflow-hidden z-40"
                     >
                       <div className="px-4 py-3 border-b border-stone-200/80 dark:border-stone-800 flex items-center justify-between">
                         <span className="text-xs font-semibold text-stone-900 dark:text-stone-100">
@@ -828,7 +914,7 @@ export default function App() {
                           {liveNotifications.length}
                         </span>
                       </div>
-                      <div className="max-h-80 overflow-y-auto divide-y divide-stone-100 dark:divide-stone-800/80">
+                      <div className="max-h-80 overflow-y-auto touch-scroll divide-y divide-stone-100 dark:divide-stone-800/80">
                         {liveNotifications.length === 0 ? (
                           <p className="px-4 py-6 text-center text-xs text-stone-500 dark:text-stone-400">
                             {t('noNotifications')}
@@ -841,7 +927,7 @@ export default function App() {
                               onClick={() => {
                                 navigateTo(item.section);
                               }}
-                              className="w-full text-left px-4 py-3 hover:bg-stone-50 dark:hover:bg-stone-900/60 transition-colors flex items-start gap-2.5 cursor-pointer"
+                              className="w-full text-left px-4 py-3 min-h-[48px] hover:bg-stone-50 dark:hover:bg-stone-900/60 transition-colors flex items-start gap-2.5 cursor-pointer"
                             >
                               <div
                                 className={cn(
@@ -886,7 +972,7 @@ export default function App() {
                   variant="outline"
                   size="sm"
                   onClick={() => navigateTo('admin')}
-                  className="h-10 sm:h-9 px-2.5 sm:px-3"
+                  className="h-11 sm:h-9 px-2.5 sm:px-3"
                 >
                   <Shield className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-saffron-600 dark:text-amber-400" />
                   <span className="hidden sm:inline max-w-[120px] truncate">{currentUser.name}</span>
@@ -897,9 +983,10 @@ export default function App() {
                   <Button
                     size="sm"
                     onClick={() => handleRequireAuth('login')}
-                    className="h-10 sm:h-9 px-2.5 sm:px-3"
+                    aria-label={t('signIn')}
+                    className="h-11 sm:h-9 px-3 sm:px-3"
                   >
-                    <Lock className="w-3.5 h-3.5" />
+                    <Lock className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                     <span className="hidden min-[390px]:inline">
                       {authStatus && !authStatus.hasAdmin && !authStatus.envAdminConfigured
                         ? t('setupAdmin')
@@ -967,14 +1054,13 @@ export default function App() {
                   </Button>
                 </div>
               ) : (
-                <AnimatePresence mode="wait">
-                  <motion.div
-                    key={section}
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -6 }}
-                    transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                  >
+                <motion.div
+                  key={section}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  transition={{ duration: 0.12, ease: 'easeOut' }}
+                >
+                  <Suspense fallback={<SectionSkeleton />}>
                     {section === 'dashboard' && (
                       <DashboardView
                         snapshot={snapshot}
@@ -1032,8 +1118,8 @@ export default function App() {
                         onRequireAuth={() => handleRequireAuth('login')}
                       />
                     )}
-                  </motion.div>
-                </AnimatePresence>
+                  </Suspense>
+                </motion.div>
               )}
             </div>
           </main>
@@ -1042,7 +1128,7 @@ export default function App() {
         {/* Compact Mobile Bottom Navigation Bar */}
         <nav
           aria-label="Mobile quick navigation"
-          className="lg:hidden fixed bottom-0 inset-x-0 z-30 pb-safe bg-[#FFF3E3]/95 dark:bg-[#19120D]/95 backdrop-blur-md border-t border-[#EBBF8B] dark:border-[#3A281D] shadow-[0_-4px_20px_-6px_rgba(43,22,8,0.12)] grid grid-cols-5 items-center px-1"
+          className="lg:hidden fixed bottom-0 inset-x-0 z-30 pb-safe bg-[#FFF3E3]/[0.98] dark:bg-[#19120D]/[0.98] border-t border-[#EBBF8B] dark:border-[#3A281D] shadow-[0_-4px_16px_-6px_rgba(43,22,8,0.12)] grid grid-cols-5 items-center px-1"
         >
           {MOBILE_BOTTOM_TABS.map((tab) => {
             const Icon = tab.icon;
@@ -1053,7 +1139,7 @@ export default function App() {
                 type="button"
                 onClick={() => navigateTo(tab.id)}
                 className={cn(
-                  'relative flex flex-col items-center justify-center min-h-[56px] py-1.5 gap-1 text-[10px] font-semibold transition-colors active:scale-95 cursor-pointer min-w-0',
+                  'relative flex flex-col items-center justify-center min-h-[54px] py-1.5 gap-1 text-[10px] font-semibold transition-colors active:scale-95 cursor-pointer min-w-0',
                   active
                     ? 'text-[#C2410C] dark:text-amber-400'
                     : 'text-[#7C4724] dark:text-stone-400',
@@ -1073,33 +1159,39 @@ export default function App() {
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
-            className="flex flex-col items-center justify-center min-h-[56px] py-1.5 gap-1 text-[10px] font-semibold text-[#7C4724] dark:text-stone-400 active:scale-95 cursor-pointer min-w-0"
+            className="flex flex-col items-center justify-center min-h-[54px] py-1.5 gap-1 text-[10px] font-semibold text-[#7C4724] dark:text-stone-400 active:scale-95 cursor-pointer min-w-0"
           >
             <Menu className="w-[19px] h-[19px] shrink-0" />
             <span className="truncate max-w-full px-0.5 leading-none">{t('mobileMenuLabel')}</span>
           </button>
         </nav>
 
-        {/* Bappa's Assistant Floating AI Chatbot (Fixed on Every Page) */}
-        <BappaAssistant
-          snapshot={snapshot}
-          currentUser={currentUser}
-          onRefresh={loadAll}
-          onRequireAuth={handleRequireAuth}
-          onNavigate={navigateTo}
-        />
+        {/* Bappa's Assistant Floating AI Chatbot (Lazy-loaded, Fixed on Every Page) */}
+        <Suspense fallback={null}>
+          <BappaAssistant
+            snapshot={snapshot}
+            currentUser={currentUser}
+            onRefresh={loadAll}
+            onRequireAuth={handleRequireAuth}
+            onNavigate={navigateTo}
+          />
+        </Suspense>
 
         {/* Sign In / Create Account / First-Run Super Admin Modal */}
-        <AuthModal
-          open={authModalOpen}
-          onClose={() => setAuthModalOpen(false)}
-          authStatus={authStatus}
-          initialMode={authModalMode}
-          onAuthenticated={async (user) => {
-            setCurrentUser(user);
-            await loadAll();
-          }}
-        />
+        {authModalOpen && (
+          <Suspense fallback={null}>
+            <AuthModal
+              open={authModalOpen}
+              onClose={() => setAuthModalOpen(false)}
+              authStatus={authStatus}
+              initialMode={authModalMode}
+              onAuthenticated={async (user) => {
+                setCurrentUser(user);
+                await loadAll();
+              }}
+            />
+          </Suspense>
+        )}
       </div>
     </MotionConfig>
   );

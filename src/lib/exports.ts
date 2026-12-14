@@ -1,6 +1,4 @@
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
-import writeXlsxFile, { type Row } from 'write-excel-file/browser';
+import type { Row } from 'write-excel-file/browser';
 import type { Donation, Expense, MandalSettings } from '../types/mandal';
 import { formatDate, numberToIndianWords } from './utils';
 
@@ -149,6 +147,7 @@ export async function exportToExcel(
     );
   }
 
+  const { default: writeXlsxFile } = await import('write-excel-file/browser');
   const columns = options?.columnWidths?.map((w) => ({ width: w }));
   await writeXlsxFile(sheetRows, {
     sheet: sheetName.slice(0, 31),
@@ -156,7 +155,7 @@ export async function exportToExcel(
   }).toFile(`${filename}.xlsx`);
 }
 
-export function exportToPDF(
+export async function exportToPDF(
   filename: string,
   title: string,
   subtitle: string,
@@ -167,7 +166,11 @@ export function exportToPDF(
     footerRow?: (string | number)[];
     rightAlignColumns?: number[];
   },
-): void {
+): Promise<void> {
+  const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+  ]);
   const doc = new jsPDF({ orientation: headers.length >= 6 ? 'landscape' : 'portrait' });
   const pageWidth = doc.internal.pageSize.getWidth();
 
@@ -338,7 +341,7 @@ export async function exportDonationsReport(
         pendingList.length > 0 ? `  |  Pending: ${formatRupeesPlain(pendingAmount)} (${pendingList.length})` : ''
       }`,
     ];
-    exportToPDF(
+    await exportToPDF(
       filename,
       `${settings.mandalName} — Donations Report`,
       generatedLabel,
@@ -458,7 +461,7 @@ export async function exportExpensesReport(
         pendingList.length > 0 ? `  |  Pending: ${formatRupeesPlain(pendingAmount)} (${pendingList.length})` : ''
       }`,
     ];
-    exportToPDF(
+    await exportToPDF(
       filename,
       `${settings.mandalName} — Expenses Report`,
       generatedLabel,
@@ -475,7 +478,11 @@ export async function exportExpensesReport(
   return { count: sorted.length, total: totalAmount, filename };
 }
 
-export function downloadDonationReceiptPDF(donation: Donation, settings: MandalSettings): void {
+export async function downloadDonationReceiptPDF(
+  donation: Donation,
+  settings: MandalSettings,
+): Promise<void> {
+  const { default: jsPDF } = await import('jspdf');
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a5' });
   const width = doc.internal.pageSize.getWidth();
 

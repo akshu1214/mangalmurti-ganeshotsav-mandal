@@ -1,4 +1,5 @@
-import { Eye, EyeOff, Lock, ShieldCheck } from 'lucide-react';
+import { Eye, EyeOff, Loader2, Lock, ShieldCheck } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { api, setAuthToken, type AuthStatusResponse } from '../lib/api';
@@ -150,9 +151,20 @@ export function AuthModal({
                 {showPassword ? <EyeOff className="w-5 h-5 sm:w-4 sm:h-4" /> : <Eye className="w-5 h-5 sm:w-4 sm:h-4" />}
               </button>
             </div>
-            {touched.password && errors.password && (
-              <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5 leading-snug">{errors.password}</p>
-            )}
+            <AnimatePresence initial={false}>
+              {touched.password && errors.password && (
+                <motion.p
+                  key="auth-pass-err"
+                  initial={{ opacity: 0, y: -4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.16, ease: 'easeOut' }}
+                  className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5 leading-snug animate-shake-x"
+                >
+                  {errors.password}
+                </motion.p>
+              )}
+            </AnimatePresence>
           </div>
 
           {needsBootstrap && (
@@ -172,11 +184,20 @@ export function AuthModal({
                   touched.confirmPassword && errors.confirmPassword ? 'border-red-500' : undefined
                 }
               />
-              {touched.confirmPassword && errors.confirmPassword && (
-                <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5 leading-snug">
-                  {errors.confirmPassword}
-                </p>
-              )}
+              <AnimatePresence initial={false}>
+                {touched.confirmPassword && errors.confirmPassword && (
+                  <motion.p
+                    key="auth-confirm-err"
+                    initial={{ opacity: 0, y: -4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    transition={{ duration: 0.16, ease: 'easeOut' }}
+                    className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5 leading-snug animate-shake-x"
+                  >
+                    {errors.confirmPassword}
+                  </motion.p>
+                )}
+              </AnimatePresence>
             </div>
           )}
 
@@ -187,12 +208,20 @@ export function AuthModal({
             <Button type="submit" disabled={submitting} className="w-full sm:w-auto">
               {needsBootstrap ? (
                 <>
-                  <ShieldCheck className="w-4 h-4" />
+                  {submitting ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <ShieldCheck className="w-4 h-4" />
+                  )}
                   {submitting ? t('settingUp') : t('claimSuperAdminBtn')}
                 </>
               ) : (
                 <>
-                  <Lock className="w-4 h-4" />
+                  {submitting ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Lock className="w-4 h-4" />
+                  )}
                   {submitting ? t('signingIn') : t('signIn')}
                 </>
               )}

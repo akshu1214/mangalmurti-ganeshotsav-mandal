@@ -26,9 +26,12 @@ import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useStat
 import { Toaster, toast } from 'sonner';
 import type { AuthModalMode } from './components/AuthModal';
 import { DashboardView } from './components/modules/DashboardView';
+import { ConfettiBurst } from './components/ui/ConfettiBurst';
+import { FestiveParticles } from './components/ui/FestiveParticles';
 import { Button, SafeImage } from './components/ui/primitives';
 import { api, setAuthToken, type AuthStatusResponse } from './lib/api';
 import { useI18n, type TranslationKey } from './lib/i18n';
+import { installGlobalButtonRipples } from './lib/motion';
 import { ASSETS, cn, formatINR } from './lib/utils';
 import type { AuthUser, MandalSnapshot, NavSection } from './types/mandal';
 
@@ -63,13 +66,15 @@ const YearWiseView = lazy(() =>
 
 function SectionSkeleton() {
   return (
-    <div className="space-y-4">
-      <div className="h-12 w-56 rounded-xl bg-stone-200/80 dark:bg-stone-800/80 skeleton-shimmer" />
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-        {[1, 2, 3].map((i) => (
+    <div className="space-y-5 animate-subtle-pop">
+      <div className="h-10 w-56 rounded-xl bg-stone-200/80 dark:bg-stone-800/80 skeleton-shimmer" />
+      <div className="h-36 rounded-2xl bg-stone-200/75 dark:bg-stone-800/75 skeleton-shimmer" />
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        {[1, 2, 3, 4].map((i) => (
           <div
             key={i}
             className="h-28 rounded-2xl bg-stone-200/80 dark:bg-stone-800/80 skeleton-shimmer"
+            style={{ ['--shimmer-delay' as string]: `${i * 120}ms` }}
           />
         ))}
       </div>
@@ -215,6 +220,11 @@ export default function App() {
       document.body.style.overflow = prev;
     };
   }, [mobileMenuOpen]);
+
+  // Install single delegated JS button ripple listener across the entire app
+  useEffect(() => {
+    return installGlobalButtonRipples();
+  }, []);
 
   const navigateTo = useCallback((target: NavSection) => {
     const now = Date.now();
@@ -559,24 +569,28 @@ export default function App() {
     <div className="flex flex-col h-full bg-[#FFF2E0] dark:bg-[#19120D] border-r border-[#EBBD89] dark:border-amber-900/40 transition-colors duration-200">
       <div
         className={cn(
-          'py-4 flex items-center bg-gradient-to-r from-[#EA580C] via-[#F97316] to-[#F59E0B] text-white shadow-xs shrink-0',
+          'relative py-4 flex items-center bg-gradient-to-r from-[#EA580C] via-[#F97316] to-[#F59E0B] text-white shadow-sm shrink-0 overflow-hidden',
           isMobile && 'pt-safe',
           collapsed ? 'px-3 justify-center' : 'px-4 justify-between gap-2',
         )}
       >
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[1px] bg-gradient-to-r from-transparent via-amber-200/80 to-transparent"
+        />
         <button
           type="button"
           onClick={() => {
             navigateTo('dashboard');
           }}
-          className="flex items-center gap-3 text-left cursor-pointer min-w-0"
+          className="group/brand flex items-center gap-3 text-left cursor-pointer min-w-0"
           title={t('appName')}
         >
           <SafeImage
             src={ASSETS.emblem}
             alt="Mangalmurti Ganeshotsav Mandal"
             priority
-            className="w-9 h-9 rounded-lg object-cover object-center ring-2 ring-white/75 shrink-0"
+            className="w-9 h-9 rounded-lg object-cover object-center ring-2 ring-white/80 shadow-xs shrink-0 transition-transform duration-300 group-hover/brand:scale-105"
           />
           {!collapsed && (
             <div className="min-w-0">
@@ -655,12 +669,12 @@ export default function App() {
                       navigateTo(item.id);
                     }}
                     className={cn(
-                      'relative w-full flex items-center rounded-xl font-medium transition-colors whitespace-nowrap cursor-pointer',
+                      'group relative w-full flex items-center rounded-xl font-medium transition-all duration-200 whitespace-nowrap cursor-pointer',
                       isMobile
                         ? 'min-h-[50px] gap-3.5 px-3.5 py-2.5 text-base font-semibold'
                         : collapsed
                           ? 'justify-center px-2 py-2.5 text-sm'
-                          : 'gap-3 px-3 py-2.5 text-sm',
+                          : 'gap-3 px-3 py-2.5 text-sm sm:hover:translate-x-0.5',
                       active
                         ? 'text-white dark:text-white'
                         : 'text-[#6B3716] dark:text-stone-400 hover:bg-[#F7D7B2]/75 dark:hover:bg-stone-800/70 hover:text-[#3A1A06] dark:hover:text-stone-100',
@@ -675,7 +689,7 @@ export default function App() {
                     )}
                     <Icon
                       className={cn(
-                        'relative z-10 shrink-0',
+                        'relative z-10 shrink-0 transition-transform duration-200 group-hover:scale-110',
                         isMobile ? 'w-5 h-5' : 'w-4 h-4',
                         active
                           ? 'text-white'
@@ -765,15 +779,25 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-[100dvh] bg-[var(--background)] text-[var(--foreground)] flex">
-        <Toaster position="top-center" richColors />
+      <div className="relative min-h-[100dvh] bg-[var(--background)] text-[var(--foreground)] flex">
+        <FestiveParticles variant="ambient" />
+        <ConfettiBurst />
+        <Toaster
+          position="top-center"
+          richColors
+          closeButton
+          toastOptions={{
+            className: 'border border-saffron-200/80 dark:border-amber-900/50 font-sans',
+            duration: 3200,
+          }}
+        />
 
         {/* Desktop Collapsible Sidebar */}
         <motion.aside
           initial={false}
           animate={{ width: sidebarCollapsed ? 72 : 256 }}
           transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-          className="hidden lg:block shrink-0 sticky top-0 h-screen overflow-hidden"
+          className="relative z-10 hidden lg:block shrink-0 sticky top-0 h-screen overflow-hidden"
         >
           {renderSidebarContent(sidebarCollapsed, false)}
         </motion.aside>
@@ -813,9 +837,10 @@ export default function App() {
         </AnimatePresence>
 
         {/* Main Content Shell */}
-        <div className="flex-1 min-w-0 flex flex-col">
+        <div className="relative z-10 flex-1 min-w-0 flex flex-col">
           {/* Clean Contextual Top Bar */}
           <header className="sticky top-0 z-30 pt-safe bg-[#FFF3E3]/[0.98] dark:bg-[#19120D]/[0.98] lg:backdrop-blur-md border-b border-[#EBBF8B] dark:border-amber-900/40 px-2.5 sm:px-6 transition-colors duration-200">
+            <div className="festive-hairline absolute top-0 inset-x-0 h-[2px] pointer-events-none" aria-hidden="true" />
             <div className="h-[60px] sm:h-15 flex items-center justify-between gap-1.5 sm:gap-3">
             <div className="flex items-center gap-1 sm:gap-3 min-w-0">
               {section !== 'dashboard' ? (
@@ -850,7 +875,7 @@ export default function App() {
             </div>
 
             <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-              {/* Bilingual Marathi / English Segmented Switch */}
+              {/* Bilingual Marathi / English Segmented Switch with Smooth Sliding Pill */}
               <div
                 className="inline-flex items-center p-0.5 rounded-lg border border-stone-200 dark:border-stone-800 bg-stone-100 dark:bg-stone-900"
                 role="group"
@@ -860,26 +885,40 @@ export default function App() {
                   type="button"
                   onClick={() => setLang('en')}
                   className={cn(
-                    'min-h-[40px] sm:min-h-[32px] px-2 sm:px-2.5 py-1.5 rounded-md text-[13px] sm:text-xs font-semibold sm:font-medium transition-all whitespace-nowrap cursor-pointer',
+                    'relative min-h-[40px] sm:min-h-[32px] px-2 sm:px-2.5 py-1.5 rounded-md text-[13px] sm:text-xs font-semibold sm:font-medium transition-colors whitespace-nowrap cursor-pointer',
                     lang === 'en'
-                      ? 'bg-white dark:bg-[#1B1714] text-stone-900 dark:text-stone-50 shadow-xs'
+                      ? 'text-stone-900 dark:text-stone-50'
                       : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200',
                   )}
                 >
-                  EN
+                  {lang === 'en' && (
+                    <motion.span
+                      layoutId="lang-switch-pill"
+                      transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                      className="absolute inset-0 rounded-md bg-white dark:bg-[#1B1714] shadow-xs"
+                    />
+                  )}
+                  <span className="relative z-10">EN</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setLang('mr')}
                   className={cn(
-                    'min-h-[40px] sm:min-h-[32px] px-2 sm:px-2.5 py-1.5 rounded-md text-[13px] sm:text-xs font-semibold sm:font-medium transition-all whitespace-nowrap cursor-pointer inline-flex items-center gap-1',
+                    'relative min-h-[40px] sm:min-h-[32px] px-2 sm:px-2.5 py-1.5 rounded-md text-[13px] sm:text-xs font-semibold sm:font-medium transition-colors whitespace-nowrap cursor-pointer inline-flex items-center gap-1',
                     lang === 'mr'
-                      ? 'bg-saffron-600 text-white shadow-xs'
+                      ? 'text-white'
                       : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200',
                   )}
                 >
-                  <Languages className="w-3.5 h-3.5 hidden sm:inline" />
-                  मराठी
+                  {lang === 'mr' && (
+                    <motion.span
+                      layoutId="lang-switch-pill"
+                      transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                      className="absolute inset-0 rounded-md bg-gradient-to-r from-saffron-600 to-marigold-500 shadow-xs"
+                    />
+                  )}
+                  <Languages className="relative z-10 w-3.5 h-3.5 hidden sm:inline" />
+                  <span className="relative z-10">मराठी</span>
                 </button>
               </div>
 
@@ -894,9 +933,9 @@ export default function App() {
                   title={t('notificationsTitle')}
                   className="relative h-12 w-12 sm:h-10 sm:w-10"
                 >
-                  <Bell className="w-5 h-5 sm:w-4 sm:h-4" />
+                  <Bell className="w-5 h-5 sm:w-4 sm:h-4 transition-transform duration-200 group-hover:rotate-12" />
                   {liveNotifications.length > 0 && (
-                    <span className="absolute top-1.5 right-1.5 min-w-4 h-4 px-1 rounded-full bg-vermilion-600 text-white font-mono text-[11px] font-bold flex items-center justify-center leading-none">
+                    <span className="absolute top-1.5 right-1.5 min-w-4 h-4 px-1 rounded-full bg-vermilion-600 text-white font-mono text-[11px] font-bold flex items-center justify-center leading-none animate-badge-pulse">
                       {liveNotifications.length > 9 ? '9+' : liveNotifications.length}
                     </span>
                   )}
@@ -925,10 +964,13 @@ export default function App() {
                             {t('noNotifications')}
                           </p>
                         ) : (
-                          liveNotifications.map((item) => (
-                            <button
+                          liveNotifications.map((item, idx) => (
+                            <motion.button
                               key={item.id}
                               type="button"
+                              initial={{ opacity: 0, x: 8 }}
+                              animate={{ opacity: 1, x: 0 }}
+                              transition={{ duration: 0.18, delay: Math.min(idx * 0.04, 0.24) }}
                               onClick={() => {
                                 navigateTo(item.section);
                               }}
@@ -952,7 +994,7 @@ export default function App() {
                                   {item.detail}
                                 </p>
                               </div>
-                            </button>
+                            </motion.button>
                           ))
                         )}
                       </div>
@@ -967,9 +1009,20 @@ export default function App() {
                 onClick={() => setDarkMode((d) => !d)}
                 aria-label={darkMode ? t('lightMode') : t('darkMode')}
                 title={darkMode ? t('lightMode') : t('darkMode')}
-                className="hidden sm:inline-flex h-10 w-10"
+                className="hidden sm:inline-flex h-10 w-10 overflow-hidden"
               >
-                {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.span
+                    key={darkMode ? 'sun' : 'moon'}
+                    initial={{ opacity: 0, rotate: -45, scale: 0.7 }}
+                    animate={{ opacity: 1, rotate: 0, scale: 1 }}
+                    exit={{ opacity: 0, rotate: 45, scale: 0.7 }}
+                    transition={{ duration: 0.18, ease: 'easeOut' }}
+                    className="inline-flex items-center justify-center"
+                  >
+                    {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+                  </motion.span>
+                </AnimatePresence>
               </Button>
 
               {currentUser ? (
@@ -1006,8 +1059,13 @@ export default function App() {
 
           {/* Read-Only Preview Banner (Unauthenticated Users Only) */}
           {!loading && !error && !currentUser && (
-            <div className="px-3 sm:px-6 pt-3 sm:pt-4">
-              <div className="max-w-[1400px] mx-auto rounded-xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/80 dark:bg-amber-950/25 px-4 py-3 sm:py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-[15px] sm:text-xs leading-relaxed">
+            <motion.div
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+              className="px-3 sm:px-6 pt-3 sm:pt-4"
+            >
+              <div className="max-w-[1400px] mx-auto rounded-xl border border-amber-200/90 dark:border-amber-900/50 bg-amber-50/85 dark:bg-amber-950/30 glass-warm shadow-[0_2px_10px_-6px_rgba(217,119,6,0.2)] px-4 py-3 sm:py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-[15px] sm:text-xs leading-relaxed">
                 <span className="text-stone-800 dark:text-stone-200">
                   <strong>{t('readOnlyTitle')}</strong> —{' '}
                   {authStatus && !authStatus.hasAdmin && !authStatus.envAdminConfigured
@@ -1026,7 +1084,7 @@ export default function App() {
                   </button>
                 </div>
               </div>
-            </div>
+            </motion.div>
           )}
 
           {/* Main Viewport with Smooth Page Transitions */}
@@ -1061,9 +1119,9 @@ export default function App() {
               ) : (
                 <motion.div
                   key={section}
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  transition={{ duration: 0.12, ease: 'easeOut' }}
+                  initial={{ opacity: 0, y: 12, scale: 0.992 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
                 >
                   <Suspense fallback={<SectionSkeleton />}>
                     {section === 'dashboard' && (
@@ -1150,13 +1208,20 @@ export default function App() {
                     : 'text-[#7C4724] dark:text-stone-400',
                 )}
               >
+
                 {active && (
                   <motion.span
                     layoutId="mobile-bottom-indicator"
-                    className="absolute top-0 left-2 right-2 h-[3px] rounded-full bg-gradient-to-r from-[#EA580C] to-[#F59E0B] dark:bg-amber-400"
+                    transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                    className="absolute top-0 left-2 right-2 h-[3px] rounded-full bg-gradient-to-r from-[#EA580C] to-[#F59E0B] dark:from-amber-400 dark:to-saffron-400 shadow-[0_2px_8px_-1px_rgba(234,88,12,0.45)]"
                   />
                 )}
-                <Icon className="w-[22px] h-[22px] shrink-0" />
+                <Icon
+                  className={cn(
+                    'w-[22px] h-[22px] shrink-0 transition-transform duration-250 ease-[cubic-bezier(0.22,1,0.36,1)]',
+                    active && 'scale-110 -translate-y-0.5',
+                  )}
+                />
                 <span className="truncate max-w-full px-0.5 leading-tight">{t(tab.labelKey)}</span>
               </button>
             );

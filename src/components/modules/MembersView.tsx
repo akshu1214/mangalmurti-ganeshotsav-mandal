@@ -15,8 +15,11 @@ import {
   validateName,
   validatePhone,
 } from '../../lib/validation';
+import { triggerConfetti } from '../../lib/motion';
 import type { MandalSnapshot, Member } from '../../types/mandal';
+import { Reveal } from '../ui/Reveal';
 import {
+  AnimatedCounter,
   Button,
   ConfirmDialog,
   EmptyState,
@@ -236,6 +239,7 @@ export function MembersView({
         toast.success(`Updated ${payload.name}`);
       } else {
         await api.createMember(payload);
+        triggerConfetti({ count: 52 });
         toast.success(`Added ${payload.name}`);
       }
       setModalOpen(false);
@@ -285,7 +289,10 @@ export function MembersView({
             Members
           </h1>
           <p className="text-base sm:text-sm text-stone-600 dark:text-stone-400 mt-1">
-            मंडळ सदस्य · <span className="font-mono font-semibold text-stone-900 dark:text-stone-100">{members.length}</span>
+            मंडळ सदस्य ·{' '}
+            <span className="font-mono font-semibold text-stone-900 dark:text-stone-100">
+              <AnimatedCounter value={members.length} />
+            </span>
           </p>
         </div>
 
@@ -349,8 +356,9 @@ export function MembersView({
         </div>
       ) : (
         <div className="space-y-4">
+        <Reveal direction="up" delay={30}>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
-          {pagedMembers.map((m) => {
+          {pagedMembers.map((m, idx) => {
             const subParts = [
               m.role && m.role !== 'Member' ? m.role : '',
               m.designation,
@@ -360,7 +368,8 @@ export function MembersView({
             return (
               <div
                 key={m.id}
-                className="group rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#1B1714] px-4 py-4 sm:px-5 sm:py-4 shadow-2xs sm:hover:shadow-md hover:border-saffron-300/80 dark:hover:border-amber-700/60 transition-colors flex items-center justify-between gap-3 min-w-0"
+                style={{ animationDelay: `${Math.min((idx % 6) * 45, 240)}ms` }}
+                className="group smooth-hover-card card-festive-sheen stagger-card-in rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#1B1714] px-4 py-4 sm:px-5 sm:py-4 shadow-[0_2px_10px_-4px_rgba(43,22,8,0.08)] dark:shadow-[0_4px_14px_-6px_rgba(0,0,0,0.42)] hover:border-saffron-300/80 dark:hover:border-amber-700/60 flex items-center justify-between gap-3 min-w-0"
               >
                 <div className="min-w-0 flex-1">
                   <p className="text-[19px] sm:text-[15px] font-semibold leading-snug text-stone-900 dark:text-stone-50 truncate">
@@ -399,6 +408,7 @@ export function MembersView({
             );
           })}
         </div>
+        </Reveal>
         {totalPages > 1 && (
           <div className="rounded-2xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-[#1B1714] overflow-hidden">
             <PaginationBar
@@ -455,7 +465,7 @@ export function MembersView({
               className={`rounded-xl ${fieldRing(form.name, form.name ? liveValidation.nameErr : errors.name || null)}`}
             />
             {(errors.name || (form.name && liveValidation.nameErr)) && (
-              <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5">
+              <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5 animate-shake-x">
                 {errors.name || liveValidation.nameErr}
               </p>
             )}

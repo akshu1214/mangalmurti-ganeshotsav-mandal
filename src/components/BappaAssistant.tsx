@@ -2331,8 +2331,8 @@ export function BappaAssistant({
           <motion.section
             initial={{ opacity: 0, y: 24, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 18, scale: 0.96 }}
-            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+            exit={{ opacity: 0, y: 16, scale: 0.96 }}
+            transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
             onDragEnter={(e) => {
               e.preventDefault();
               setDragActive(true);
@@ -2577,9 +2577,9 @@ export function BappaAssistant({
                         return (
                           <motion.div
                             key={msg.id}
-                            initial={{ opacity: 0, y: 8 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            transition={{ duration: 0.18, ease: 'easeOut' }}
+                            initial={{ opacity: 0, y: 10, scale: 0.985 }}
+                            animate={{ opacity: 1, y: 0, scale: 1 }}
+                            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
                             className={cn(
                               'flex flex-col gap-2',
                               isUser ? 'items-end' : 'items-start',
@@ -3666,7 +3666,12 @@ export function BappaAssistant({
 
                       {/* Live Streaming Assistant Response or Typing Indicator */}
                       {streaming && (
-                        <div className="flex items-start gap-2.5 max-w-[92%] sm:max-w-[88%]">
+                        <motion.div
+                          initial={{ opacity: 0, y: 8, scale: 0.985 }}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                          className="flex items-start gap-2.5 max-w-[92%] sm:max-w-[88%]"
+                        >
                           <div className="w-8 h-8 rounded-full bg-[#FFF4E3] dark:bg-amber-950/60 border border-[#F0C698] dark:border-amber-800/60 flex items-center justify-center shrink-0 mt-0.5">
                             <CuteBappaMascot size="sm" mood="thinking" />
                           </div>
@@ -3674,13 +3679,27 @@ export function BappaAssistant({
                             {streamingText ? (
                               streamingText
                             ) : (
-                              <span className="inline-flex items-center gap-1.5 text-stone-500 dark:text-stone-400">
-                                <Sparkles className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-saffron-500 animate-pulse" />
+                              <span className="inline-flex items-center gap-2 text-stone-500 dark:text-stone-400">
+                                <Sparkles className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-saffron-500 animate-pulse shrink-0" />
+                                <span className="inline-flex items-center gap-1" aria-hidden="true">
+                                  <span
+                                    className="w-1.5 h-1.5 rounded-full bg-saffron-500 bappa-typing-dot"
+                                    style={{ animationDelay: '0ms' }}
+                                  />
+                                  <span
+                                    className="w-1.5 h-1.5 rounded-full bg-amber-500 bappa-typing-dot"
+                                    style={{ animationDelay: '160ms' }}
+                                  />
+                                  <span
+                                    className="w-1.5 h-1.5 rounded-full bg-orange-400 bappa-typing-dot"
+                                    style={{ animationDelay: '320ms' }}
+                                  />
+                                </span>
                                 <span>Processing… Bappa is preparing your response</span>
                               </span>
                             )}
                           </div>
-                        </div>
+                        </motion.div>
                       )}
                     </>
                   )}
@@ -3865,11 +3884,11 @@ export function BappaAssistant({
         animate={
           reduceMotion || open
             ? undefined
-            : { y: [0, -7, 0] }
+            : { y: [0, -6, 0] }
         }
-        transition={{ duration: 2.8, repeat: Infinity, ease: 'easeInOut' }}
-        whileHover={{ scale: 1.06, y: -2 }}
-        whileTap={{ scale: 0.95 }}
+        transition={{ duration: 3.4, repeat: Infinity, ease: 'easeInOut' }}
+        whileHover={{ scale: 1.05, y: -2 }}
+        whileTap={{ scale: 0.94 }}
         aria-label={open ? 'Close Bappa Assistant' : 'Ask Bappa'}
         className={cn(
           'fixed bottom-[88px] lg:bottom-7 right-3.5 sm:right-6 z-40 group flex items-center gap-3 rounded-full pl-2 pr-5 py-2 min-h-[56px] text-white shadow-[0_18px_36px_-8px_rgba(234,88,12,0.65),0_0_0_4px_rgba(251,146,60,0.22)] border border-amber-200/85 bg-gradient-to-r from-[#DC4F09] via-[#F97316] to-[#F59E0B] hover:from-[#C84304] hover:to-[#E08A08] transition-all cursor-pointer',
@@ -3879,7 +3898,7 @@ export function BappaAssistant({
         {!open && !reduceMotion && (
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute -inset-1 rounded-full bg-orange-400/25 blur-md animate-pulse"
+            className="pointer-events-none absolute -inset-1.5 rounded-full bg-gradient-to-r from-orange-400/35 via-amber-300/35 to-saffron-500/35 blur-lg animate-bappa-glow"
           />
         )}
         <span className="relative w-11 h-11 rounded-full overflow-hidden ring-2 ring-white/95 bg-[#FFF6EA] shrink-0 shadow-sm">
@@ -3887,36 +3906,11 @@ export function BappaAssistant({
             src={ASSETS.emblem}
             alt="Bappa"
             referrerPolicy="no-referrer"
-            className="w-full h-full object-cover object-center"
-          />
-          <span
-            aria-hidden="true"
-            className={cn(
-              'absolute bottom-0 right-0 w-3 h-3 rounded-full ring-2 ring-white',
-              requestPhase === 'processing' || streaming
-                ? 'bg-amber-300 animate-ping'
-                : requestPhase === 'failed'
-                  ? 'bg-red-500'
-                  : unreadCompleted
-                    ? 'bg-emerald-400'
-                    : 'bg-emerald-400',
-            )}
+            className="w-full h-full object-cover object-center transition-transform duration-300 group-hover:scale-105"
           />
         </span>
-        <span className="relative flex flex-col items-start leading-tight">
-          <span className="text-[15px] sm:text-[13.5px] font-bold tracking-tight whitespace-nowrap">
-            {open ? 'Bappa Open' : 'Ask Bappa 🧡'}
-          </span>
-          {(requestPhase === 'processing' || streaming) && (
-            <span className="text-[11px] sm:text-[10px] font-medium text-amber-100 whitespace-nowrap">
-              Processing…
-            </span>
-          )}
-          {!streaming && unreadCompleted && !open && (
-            <span className="text-[11px] sm:text-[10px] font-medium text-emerald-100 whitespace-nowrap">
-              Reply ready
-            </span>
-          )}
+        <span className="relative text-[15px] sm:text-[13.5px] font-bold tracking-tight whitespace-nowrap">
+          {open ? 'Bappa Open' : 'Ask Bappa 🧡'}
         </span>
       </motion.button>
     </>

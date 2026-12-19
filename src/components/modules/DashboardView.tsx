@@ -11,7 +11,7 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
-import { motion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
 import { memo, useEffect, useMemo, useState } from 'react';
 import {
   Bar,
@@ -23,6 +23,7 @@ import {
   YAxis,
 } from 'recharts';
 import { useI18n } from '../../lib/i18n';
+import { useHeroParallax } from '../../lib/motion';
 import {
   ASSETS,
   formatDate,
@@ -33,6 +34,8 @@ import {
   useAutoCurrentYear,
 } from '../../lib/utils';
 import type { MandalSnapshot, NavSection, PaymentMethod } from '../../types/mandal';
+import { FestiveParticles } from '../ui/FestiveParticles';
+import { Reveal } from '../ui/Reveal';
 import {
   AnimatedCounter,
   Button,
@@ -55,16 +58,17 @@ const cardContainerVariants = {
   hidden: { opacity: 0 },
   show: {
     opacity: 1,
-    transition: { staggerChildren: 0.06 },
+    transition: { staggerChildren: 0.065, delayChildren: 0.04 },
   },
 };
 
 const cardItemVariants = {
-  hidden: { opacity: 0, y: 10 },
+  hidden: { opacity: 0, y: 12, scale: 0.985 },
   show: {
     opacity: 1,
     y: 0,
-    transition: { duration: 0.2, ease: [0.22, 1, 0.36, 1] as const },
+    scale: 1,
+    transition: { duration: 0.28, ease: [0.22, 1, 0.36, 1] as const },
   },
 };
 
@@ -128,11 +132,17 @@ const FestivalCountdown = memo(function FestivalCountdown({
           ].map((unit) => (
             <div
               key={unit.label}
-              className="rounded-lg bg-white/10 border border-white/10 px-1.5 sm:px-2 py-2 sm:py-2.5 min-w-0"
+              className="rounded-lg bg-white/10 border border-white/12 px-1.5 sm:px-2 py-2 sm:py-2.5 min-w-0 transition-colors hover:bg-white/15"
             >
-              <div className="font-mono tabular-nums text-[22px] sm:text-2xl font-bold text-white leading-none">
+              <motion.div
+                key={unit.value}
+                initial={{ opacity: 0.55, y: -3 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.22, ease: 'easeOut' }}
+                className="font-mono tabular-nums text-[22px] sm:text-2xl font-bold text-white leading-none"
+              >
                 {String(unit.value).padStart(2, '0')}
-              </div>
+              </motion.div>
               <div className="text-xs sm:text-[11px] text-stone-200 mt-1.5 truncate">
                 {unit.label}
               </div>
@@ -150,6 +160,8 @@ export function DashboardView({
   onQuickAction,
 }: DashboardViewProps) {
   const { t } = useI18n();
+  const reducedMotion = useReducedMotion();
+  const heroParallaxRef = useHeroParallax<HTMLDivElement>(14);
   const { settings, members, donations, expenses, festivalYears = [] } = snapshot;
   const currentYear = useAutoCurrentYear();
 
@@ -315,10 +327,11 @@ export function DashboardView({
     <div className="space-y-4 sm:space-y-6">
       {/* Hero Banner & Ganeshotsav Countdown */}
       <motion.div
-        initial={{ opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-        className="relative overflow-hidden rounded-xl border border-stone-200 dark:border-stone-800 bg-[#240F05] min-h-[210px] sm:min-h-[275px] lg:min-h-[300px] flex items-center"
+        ref={heroParallaxRef}
+        initial={{ opacity: 0, y: 10, scale: 0.99 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+        className="relative overflow-hidden rounded-2xl border border-amber-400/20 dark:border-stone-800 bg-[#240F05] min-h-[210px] sm:min-h-[275px] lg:min-h-[300px] flex items-center shadow-[0_18px_42px_-18px_rgba(43,22,8,0.45)]"
       >
         {/* Full-bleed Bappa portrait spanning the entire card, framed on mukut, tilak, and eyes */}
         <SafeImage
@@ -329,22 +342,32 @@ export function DashboardView({
           fallbackTitle={settings.mandalName}
         />
         {/* Soft edge scrims keeping text & countdown legible while Bappa's face stays bright across the card */}
-        <div className="absolute inset-0 bg-gradient-to-r from-[#240F05]/85 via-[#240F05]/30 to-[#240F05]/65" />
+        <div className="absolute inset-0 bg-gradient-to-r from-[#240F05]/86 via-[#240F05]/30 to-[#240F05]/68" />
+        <div className="festive-hairline absolute top-0 inset-x-0 h-[2px] z-20 pointer-events-none opacity-85" aria-hidden="true" />
 
-        <svg
-          viewBox="0 0 180 180"
+        {/* Subtle floating golden particles over hero banner with gentle counter-parallax */}
+        <div className="hero-parallax-layer-soft absolute inset-0 pointer-events-none z-[1]" aria-hidden="true">
+          <FestiveParticles variant="hero" />
+        </div>
+
+        <div
           aria-hidden="true"
-          className="pointer-events-none absolute -right-10 -top-10 w-56 h-56 text-amber-300/12 hidden md:block"
-          fill="none"
+          className="hero-parallax-layer pointer-events-none absolute -right-10 -top-10 w-56 h-56 hidden md:block z-[2]"
         >
-          <circle cx="90" cy="90" r="78" stroke="currentColor" strokeWidth="1" strokeDasharray="4 6" />
-          <circle cx="90" cy="90" r="56" stroke="currentColor" strokeWidth="1" />
-          <path
-            d="M90 14L104 60L150 44L120 82L166 90L120 98L150 136L104 120L90 166L76 120L30 136L60 98L14 90L60 82L30 44L76 60Z"
-            stroke="currentColor"
-            strokeWidth="0.9"
-          />
-        </svg>
+          <svg
+            viewBox="0 0 180 180"
+            className="w-full h-full text-amber-300/18 animate-mandala-spin"
+            fill="none"
+          >
+            <circle cx="90" cy="90" r="78" stroke="currentColor" strokeWidth="1" strokeDasharray="4 6" />
+            <circle cx="90" cy="90" r="56" stroke="currentColor" strokeWidth="1" />
+            <path
+              d="M90 14L104 60L150 44L120 82L166 90L120 98L150 136L104 120L90 166L76 120L30 136L60 98L14 90L60 82L30 44L76 60Z"
+              stroke="currentColor"
+              strokeWidth="0.9"
+            />
+          </svg>
+        </div>
 
         <div className="relative z-10 w-full p-4 sm:p-6 lg:p-8 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5 lg:gap-6">
           <div className="max-w-xl lg:max-w-[430px] xl:max-w-[470px] min-w-0">
@@ -443,6 +466,7 @@ export function DashboardView({
         <motion.div variants={cardItemVariants}>
           <Card
             interactive
+            tilt
             role="button"
             tabIndex={0}
             onClick={() => onNavigate('members')}
@@ -459,12 +483,12 @@ export function DashboardView({
                 <span className="text-base sm:text-xs font-semibold sm:font-medium text-stone-600 dark:text-stone-400 truncate">
                   {t('kpiMembers')}
                 </span>
-                <div className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl sm:rounded-lg bg-orange-50 dark:bg-orange-500/15 text-saffron-600 dark:text-saffron-400 flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl sm:rounded-lg bg-orange-50 dark:bg-orange-500/15 text-saffron-600 dark:text-saffron-400 flex items-center justify-center shrink-0 transition-transform duration-200 sm:group-hover:scale-110">
                   <Users className="w-5 h-5 sm:w-4 sm:h-4" />
                 </div>
               </div>
               <div className="font-mono tabular-nums text-[28px] min-[375px]:text-[30px] sm:text-2xl font-bold leading-tight text-stone-900 dark:text-stone-50 mt-2 truncate">
-                <AnimatedCounter value={metrics.totalMembers} format={formatNumber} />
+                <AnimatedCounter value={metrics.totalMembers} format={(n) => formatNumber(Math.round(n))} />
               </div>
               <p className="text-[15px] sm:text-xs text-stone-600 dark:text-stone-400 mt-1.5 truncate">
                 {metrics.activeMembers} {t('kpiActiveHonorary')}
@@ -476,6 +500,7 @@ export function DashboardView({
         <motion.div variants={cardItemVariants}>
           <Card
             interactive
+            tilt
             role="button"
             tabIndex={0}
             onClick={() => onNavigate('donations')}
@@ -492,7 +517,7 @@ export function DashboardView({
                 <span className="text-base sm:text-xs font-semibold sm:font-medium text-stone-600 dark:text-stone-400 truncate">
                   {t('kpiDonations')}
                 </span>
-                <div className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl sm:rounded-lg bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl sm:rounded-lg bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0 transition-transform duration-200 sm:group-hover:scale-110">
                   <IndianRupee className="w-5 h-5 sm:w-4 sm:h-4" />
                 </div>
               </div>
@@ -509,6 +534,7 @@ export function DashboardView({
         <motion.div variants={cardItemVariants}>
           <Card
             interactive
+            tilt
             role="button"
             tabIndex={0}
             onClick={() => onNavigate('expenses')}
@@ -525,7 +551,7 @@ export function DashboardView({
                 <span className="text-base sm:text-xs font-semibold sm:font-medium text-stone-600 dark:text-stone-400 truncate">
                   {t('kpiExpenses')}
                 </span>
-                <div className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl sm:rounded-lg bg-red-50 dark:bg-red-500/15 text-vermilion-600 dark:text-red-400 flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl sm:rounded-lg bg-red-50 dark:bg-red-500/15 text-vermilion-600 dark:text-red-400 flex items-center justify-center shrink-0 transition-transform duration-200 sm:group-hover:scale-110">
                   <Receipt className="w-5 h-5 sm:w-4 sm:h-4" />
                 </div>
               </div>
@@ -542,6 +568,7 @@ export function DashboardView({
         <motion.div variants={cardItemVariants}>
           <Card
             interactive
+            tilt
             role="button"
             tabIndex={0}
             onClick={() => onNavigate('reports')}
@@ -558,7 +585,7 @@ export function DashboardView({
                 <span className="text-base sm:text-xs font-semibold sm:font-medium text-stone-600 dark:text-stone-400 truncate">
                   {t('kpiBalance')}
                 </span>
-                <div className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl sm:rounded-lg bg-amber-50 dark:bg-amber-500/15 text-marigold-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl sm:rounded-lg bg-amber-50 dark:bg-amber-500/15 text-marigold-600 dark:text-amber-400 flex items-center justify-center shrink-0 transition-transform duration-200 sm:group-hover:scale-110">
                   <Wallet className="w-5 h-5 sm:w-4 sm:h-4" />
                 </div>
               </div>
@@ -568,14 +595,20 @@ export function DashboardView({
               <div className="mt-2.5">
                 <div className="flex items-center justify-between text-sm sm:text-[11px] text-stone-600 dark:text-stone-400 tabular-nums mb-1.5 gap-1">
                   <span className="truncate">{t('kpiAnnualBudgetUsed')}</span>
-                  <span className="shrink-0 font-semibold">{metrics.budgetUsedPct}%</span>
+                  <span className="shrink-0 font-semibold">
+                    <AnimatedCounter
+                      value={metrics.budgetUsedPct}
+                      format={(n) => `${Math.round(n)}%`}
+                      duration={780}
+                    />
+                  </span>
                 </div>
                 <div className="h-2 sm:h-1.5 w-full rounded-full bg-stone-100 dark:bg-stone-800 overflow-hidden">
                   <motion.div
-                    initial={{ width: 0 }}
-                    animate={{ width: `${metrics.budgetUsedPct}%` }}
-                    transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
-                    className="h-full rounded-full bg-gradient-to-r from-saffron-600 to-marigold-500 dark:from-saffron-500 dark:to-amber-400"
+                    initial={{ scaleX: 0 }}
+                    animate={{ scaleX: Math.max(0, Math.min(1, metrics.budgetUsedPct / 100)) }}
+                    transition={{ duration: 0.72, delay: 0.14, ease: [0.22, 1, 0.36, 1] }}
+                    className="h-full w-full origin-left rounded-full bg-gradient-to-r from-saffron-600 to-marigold-500 dark:from-saffron-500 dark:to-amber-400"
                   />
                 </div>
               </div>
@@ -584,71 +617,78 @@ export function DashboardView({
         </motion.div>
       </motion.div>
 
-      {/* Single Overview Graph */}
-      <Card>
-        <CardHeader className="px-4 sm:px-5">
-          <div className="min-w-0">
-            <CardTitle className="text-[20px] sm:text-base">{t('chartDonationsVsExpenses')}</CardTitle>
-            <p className="text-[15px] sm:text-xs text-stone-600 dark:text-stone-400 mt-1 leading-relaxed">
-              {t('chartCashflowSub')}
-            </p>
-          </div>
-          <Button variant="ghost" size="sm" onClick={() => onNavigate('reports')}>
-            {t('fullReports')}
-            <ArrowRight className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-          </Button>
-        </CardHeader>
-        <CardContent className="p-3 sm:p-5">
-          <div className="h-[230px] sm:h-[290px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={monthlyData} margin={{ top: 8, right: 6, left: -12, bottom: 0 }}>
-                <CartesianGrid
-                  strokeDasharray="3 3"
-                  stroke="currentColor"
-                  className="text-stone-200 dark:text-stone-800"
-                />
-                <XAxis dataKey="month" tick={{ fontSize: 12 }} stroke="#78716C" />
-                <YAxis
-                  tick={{ fontSize: 12 }}
-                  stroke="#78716C"
-                  tickFormatter={(v) => `₹${Math.round(Number(v) / 1000)}k`}
-                />
-                <Tooltip
-                  formatter={(value: unknown) => formatINR(Number(value))}
-                  contentStyle={{
-                    borderRadius: '10px',
-                    border: '1px solid var(--border)',
-                    backgroundColor: 'var(--card)',
-                    color: 'var(--card-foreground)',
-                    fontSize: '12px',
-                  }}
-                />
-                <Bar
-                  dataKey="donations"
-                  name={t('navDonations')}
-                  fill="#EA580C"
-                  radius={[5, 5, 0, 0]}
-                  isAnimationActive
-                  animationDuration={550}
-                />
-                <Bar
-                  dataKey="expenses"
-                  name={t('navExpenses')}
-                  fill="#D97706"
-                  radius={[5, 5, 0, 0]}
-                  isAnimationActive
-                  animationDuration={550}
-                />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </CardContent>
-      </Card>
+      {/* Single Overview Graph (IntersectionObserver Scroll Reveal) */}
+      <Reveal direction="up" delay={60}>
+        <Card>
+          <CardHeader className="px-4 sm:px-5">
+            <div className="min-w-0">
+              <CardTitle className="text-[20px] sm:text-base">{t('chartDonationsVsExpenses')}</CardTitle>
+              <p className="text-[15px] sm:text-xs text-stone-600 dark:text-stone-400 mt-1 leading-relaxed">
+                {t('chartCashflowSub')}
+              </p>
+            </div>
+            <Button variant="ghost" size="sm" onClick={() => onNavigate('reports')}>
+              {t('fullReports')}
+              <ArrowRight className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+            </Button>
+          </CardHeader>
+          <CardContent className="p-3 sm:p-5">
+            <div className="h-[230px] sm:h-[290px] w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={monthlyData} margin={{ top: 8, right: 6, left: -12, bottom: 0 }}>
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    stroke="currentColor"
+                    className="text-stone-200 dark:text-stone-800"
+                  />
+                  <XAxis dataKey="month" tick={{ fontSize: 12 }} stroke="#78716C" />
+                  <YAxis
+                    tick={{ fontSize: 12 }}
+                    stroke="#78716C"
+                    tickFormatter={(v) => `₹${Math.round(Number(v) / 1000)}k`}
+                  />
+                  <Tooltip
+                    formatter={(value: unknown) => formatINR(Number(value))}
+                    contentStyle={{
+                      borderRadius: '10px',
+                      border: '1px solid var(--border)',
+                      backgroundColor: 'var(--card)',
+                      color: 'var(--card-foreground)',
+                      fontSize: '12px',
+                    }}
+                  />
+                  <Bar
+                    dataKey="donations"
+                    name={t('navDonations')}
+                    fill="#EA580C"
+                    radius={[5, 5, 0, 0]}
+                    isAnimationActive={!reducedMotion}
+                    animationBegin={100}
+                    animationDuration={750}
+                    animationEasing="ease-out"
+                  />
+                  <Bar
+                    dataKey="expenses"
+                    name={t('navExpenses')}
+                    fill="#D97706"
+                    radius={[5, 5, 0, 0]}
+                    isAnimationActive={!reducedMotion}
+                    animationBegin={220}
+                    animationDuration={750}
+                    animationEasing="ease-out"
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </CardContent>
+        </Card>
+      </Reveal>
 
-      {/* Bottom 3-Column Mandal Summary Feed */}
+      {/* Bottom 3-Column Mandal Summary Feed (Scroll-Triggered Stagger) */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
         {/* Recent Transactions */}
-        <Card>
+        <Reveal direction="up" delay={0} className="min-w-0">
+          <Card className="h-full">
           <CardHeader>
             <CardTitle>{t('recentTransactions')}</CardTitle>
             <Button variant="ghost" size="sm" onClick={() => onNavigate('donations')}>
@@ -662,7 +702,7 @@ export function DashboardView({
                   key={tx.id}
                   type="button"
                   onClick={() => onNavigate(tx.kind === 'donation' ? 'donations' : 'expenses')}
-                  className="w-full text-left flex items-center justify-between gap-3 px-4 sm:px-5 py-4 sm:py-3.5 min-h-[68px] sm:min-h-[60px] hover:bg-stone-50/90 dark:hover:bg-stone-900/50 active:bg-stone-100/80 dark:active:bg-stone-800/60 transition-colors cursor-pointer"
+                  className="group/row w-full text-left flex items-center justify-between gap-3 px-4 sm:px-5 py-4 sm:py-3.5 min-h-[68px] sm:min-h-[60px] hover:bg-orange-50/60 dark:hover:bg-stone-900/55 active:bg-stone-100/80 dark:active:bg-stone-800/60 transition-all duration-200 sm:hover:translate-x-0.5 cursor-pointer"
                 >
                   <div className="flex items-start gap-3 min-w-0">
                     <div
@@ -711,10 +751,12 @@ export function DashboardView({
               )}
             </div>
           </CardContent>
-        </Card>
+          </Card>
+        </Reveal>
 
         {/* Pending Approvals & Clearances */}
-        <Card>
+        <Reveal direction="up" delay={75} className="min-w-0">
+          <Card className="h-full">
           <CardHeader>
             <CardTitle>{t('pendingApprovalsTitle')}</CardTitle>
             <Button variant="ghost" size="sm" onClick={() => onNavigate('expenses')}>
@@ -728,7 +770,7 @@ export function DashboardView({
                   key={item.id}
                   type="button"
                   onClick={() => onNavigate(item.kind === 'expense' ? 'expenses' : 'donations')}
-                  className="w-full text-left px-4 sm:px-5 py-4 sm:py-3.5 min-h-[68px] sm:min-h-[60px] hover:bg-stone-50/90 dark:hover:bg-stone-900/50 active:bg-stone-100/80 dark:active:bg-stone-800/60 transition-colors flex items-center justify-between gap-3 cursor-pointer"
+                  className="w-full text-left px-4 sm:px-5 py-4 sm:py-3.5 min-h-[68px] sm:min-h-[60px] hover:bg-amber-50/60 dark:hover:bg-stone-900/55 active:bg-stone-100/80 dark:active:bg-stone-800/60 transition-all duration-200 sm:hover:translate-x-0.5 flex items-center justify-between gap-3 cursor-pointer"
                 >
                   <div className="flex items-start gap-3 min-w-0">
                     <div className="w-9 h-9 sm:w-7 sm:h-7 rounded-lg bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0 mt-0.5">
@@ -756,10 +798,12 @@ export function DashboardView({
               )}
             </div>
           </CardContent>
-        </Card>
+          </Card>
+        </Reveal>
 
         {/* Mandal Committee Members */}
-        <Card>
+        <Reveal direction="up" delay={150} className="min-w-0">
+          <Card className="h-full">
           <CardHeader>
             <CardTitle>{t('committeeMembersTitle')}</CardTitle>
             <Button variant="ghost" size="sm" onClick={() => onNavigate('members')}>
@@ -773,7 +817,7 @@ export function DashboardView({
                   key={member.id}
                   type="button"
                   onClick={() => onNavigate('members')}
-                  className="w-full text-left px-4 sm:px-5 py-4 sm:py-3.5 min-h-[68px] sm:min-h-[60px] hover:bg-stone-50/90 dark:hover:bg-stone-900/50 active:bg-stone-100/80 dark:active:bg-stone-800/60 transition-colors flex items-center justify-between gap-3 cursor-pointer"
+                  className="w-full text-left px-4 sm:px-5 py-4 sm:py-3.5 min-h-[68px] sm:min-h-[60px] hover:bg-orange-50/60 dark:hover:bg-stone-900/55 active:bg-stone-100/80 dark:active:bg-stone-800/60 transition-all duration-200 sm:hover:translate-x-0.5 flex items-center justify-between gap-3 cursor-pointer"
                 >
                   <div className="min-w-0">
                     <p className="text-[17px] sm:text-sm font-semibold sm:font-medium text-stone-900 dark:text-stone-100 truncate leading-snug">
@@ -790,7 +834,8 @@ export function DashboardView({
               ))}
             </div>
           </CardContent>
-        </Card>
+          </Card>
+        </Reveal>
       </div>
     </div>
   );

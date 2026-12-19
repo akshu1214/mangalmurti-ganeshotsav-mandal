@@ -20,6 +20,7 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
+import { motion, useReducedMotion } from 'motion/react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bar,
@@ -48,13 +49,16 @@ import {
   validateExtractedRecord,
   validateYear,
 } from '../../lib/validation';
+import { triggerConfetti } from '../../lib/motion';
 import type {
   AiExtractedRecordItem,
   Donation,
   MandalSnapshot,
   PaymentMethod,
 } from '../../types/mandal';
+import { Reveal } from '../ui/Reveal';
 import {
+  AnimatedCounter,
   Button,
   Card,
   CardContent,
@@ -97,6 +101,7 @@ interface ComputedYearLedger {
 
 export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseViewProps) {
   const { lang } = useI18n();
+  const reducedMotion = useReducedMotion();
   const { donations, expenses, festivalYears = [], settings, permissions } = snapshot;
   const currentYear = useAutoCurrentYear();
 
@@ -348,6 +353,7 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
         openingBalance: newYearAutoCarry ? undefined : Number(newYearOpening) || 0,
         notes: newYearNotes.trim() || undefined,
       });
+      triggerConfetti();
       toast.success(
         lang === 'mr' ? `उत्सव वर्ष ${yearNum} जोडले गेले.` : `Added festival year ${yearNum}`,
       );
@@ -708,26 +714,42 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
               type="button"
               onClick={() => setActiveTab('ledger')}
               className={cn(
-                'px-3 min-h-[48px] sm:min-h-0 sm:py-1.5 rounded-md text-base sm:text-xs font-semibold transition-all cursor-pointer',
+                'relative px-3 min-h-[48px] sm:min-h-0 sm:py-1.5 rounded-md text-base sm:text-xs font-semibold transition-colors cursor-pointer',
                 activeTab === 'ledger'
-                  ? 'bg-white dark:bg-[#1B1714] text-saffron-700 dark:text-amber-300 shadow-xs'
-                  : 'text-stone-600 dark:text-stone-400',
+                  ? 'text-saffron-700 dark:text-amber-300'
+                  : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200',
               )}
             >
-              {lang === 'mr' ? `${activeLedger?.year} हिशोब` : `${activeLedger?.year} Ledger`}
+              {activeTab === 'ledger' && (
+                <motion.span
+                  layoutId="yearwise-tab-pill"
+                  transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                  className="absolute inset-0 rounded-md bg-white dark:bg-[#1B1714] shadow-xs"
+                />
+              )}
+              <span className="relative z-10">
+                {lang === 'mr' ? `${activeLedger?.year} हिशोब` : `${activeLedger?.year} Ledger`}
+              </span>
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('comparison')}
               className={cn(
-                'px-3 min-h-[48px] sm:min-h-0 sm:py-1.5 rounded-md text-base sm:text-xs font-semibold transition-all cursor-pointer inline-flex items-center justify-center gap-1.5',
+                'relative px-3 min-h-[48px] sm:min-h-0 sm:py-1.5 rounded-md text-base sm:text-xs font-semibold transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5',
                 activeTab === 'comparison'
-                  ? 'bg-white dark:bg-[#1B1714] text-saffron-700 dark:text-amber-300 shadow-xs'
-                  : 'text-stone-600 dark:text-stone-400',
+                  ? 'text-saffron-700 dark:text-amber-300'
+                  : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200',
               )}
             >
-              <TrendingUp className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
-              <span className="truncate">{lang === 'mr' ? 'वर्ष तुलना' : 'Comparison'}</span>
+              {activeTab === 'comparison' && (
+                <motion.span
+                  layoutId="yearwise-tab-pill"
+                  transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                  className="absolute inset-0 rounded-md bg-white dark:bg-[#1B1714] shadow-xs"
+                />
+              )}
+              <TrendingUp className="relative z-10 w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+              <span className="relative z-10 truncate">{lang === 'mr' ? 'वर्ष तुलना' : 'Comparison'}</span>
             </button>
           </div>
         </CardContent>
@@ -737,17 +759,17 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
         <>
           {/* 10-Metric Year-Wise Collection Dashboard */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
-            <Card>
+            <Card interactive tilt>
               <CardContent className="p-4">
                 <div className="flex items-center justify-between text-base sm:text-xs font-medium text-stone-500">
                   <span>{lang === 'mr' ? 'एकूण देणगी संकलन' : 'Total Collection'}</span>
                   <IndianRupee className="w-5 h-5 sm:w-4 sm:h-4 text-emerald-600 shrink-0" />
                 </div>
                 <div className="mt-1.5 text-[28px] min-[375px]:text-[30px] sm:text-xl font-bold font-mono text-emerald-700 dark:text-emerald-400 tabular-nums leading-tight">
-                  {formatINR(activeLedger.totalCollection)}
+                  <AnimatedCounter value={activeLedger.totalCollection} format={formatINR} />
                 </div>
                 <div className="text-[15px] sm:text-[11px] text-stone-500 mt-1.5 sm:mt-1">
-                  {formatNumber(activeLedger.donationCount)}{' '}
+                  <AnimatedCounter value={activeLedger.donationCount} format={(n) => formatNumber(Math.round(n))} />{' '}
                   {lang === 'mr' ? 'देणग्या' : 'donations'}
                   {activeLedger.yoyPct !== null && (
                     <span
@@ -759,45 +781,51 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
                       )}
                     >
                       ({activeLedger.yoyDelta && activeLedger.yoyDelta >= 0 ? '+' : ''}
-                      {activeLedger.yoyPct}%)
+                      <AnimatedCounter
+                        value={activeLedger.yoyPct}
+                        format={(n) => `${Math.round(n * 10) / 10}%`}
+                      />
+                      )
                     </span>
                   )}
                 </div>
               </CardContent>
             </Card>
 
-            <Card>
+            <Card interactive tilt>
               <CardContent className="p-4">
                 <div className="flex items-center justify-between text-base sm:text-xs font-medium text-stone-500">
                   <span>{lang === 'mr' ? 'रोख विरुद्ध ऑनलाईन' : 'Cash vs Online'}</span>
                   <Wallet className="w-5 h-5 sm:w-4 sm:h-4 text-saffron-600 shrink-0" />
                 </div>
                 <div className="mt-2 sm:mt-1.5 text-[18px] sm:text-sm font-semibold font-mono text-stone-900 dark:text-stone-100 tabular-nums">
-                  {lang === 'mr' ? 'रोख:' : 'Cash:'} {formatINR(activeLedger.cashCollection)}
+                  {lang === 'mr' ? 'रोख:' : 'Cash:'}{' '}
+                  <AnimatedCounter value={activeLedger.cashCollection} format={formatINR} />
                 </div>
                 <div className="text-[18px] sm:text-sm font-semibold font-mono text-saffron-700 dark:text-amber-400 tabular-nums mt-1 sm:mt-0.5">
-                  {lang === 'mr' ? 'ऑनलाईन:' : 'Online:'} {formatINR(activeLedger.onlineCollection)}
+                  {lang === 'mr' ? 'ऑनलाईन:' : 'Online:'}{' '}
+                  <AnimatedCounter value={activeLedger.onlineCollection} format={formatINR} />
                 </div>
               </CardContent>
             </Card>
 
-            <Card>
+            <Card interactive tilt>
               <CardContent className="p-4">
                 <div className="flex items-center justify-between text-base sm:text-xs font-medium text-stone-500">
                   <span>{lang === 'mr' ? 'एकूण खर्च' : 'Total Expenses'}</span>
                   <FileText className="w-5 h-5 sm:w-4 sm:h-4 text-vermilion-600 shrink-0" />
                 </div>
                 <div className="mt-1.5 text-[28px] min-[375px]:text-[30px] sm:text-xl font-bold font-mono text-vermilion-600 dark:text-red-400 tabular-nums leading-tight">
-                  {formatINR(activeLedger.totalExpenses)}
+                  <AnimatedCounter value={activeLedger.totalExpenses} format={formatINR} />
                 </div>
                 <div className="text-[15px] sm:text-[11px] text-stone-500 mt-1.5 sm:mt-1">
-                  {formatNumber(activeLedger.expenseCount)}{' '}
+                  <AnimatedCounter value={activeLedger.expenseCount} format={(n) => formatNumber(Math.round(n))} />{' '}
                   {lang === 'mr' ? 'खर्च नोंदी' : 'expense entries'}
                 </div>
               </CardContent>
             </Card>
 
-            <Card>
+            <Card interactive tilt>
               <CardContent className="p-4">
                 <div className="flex items-center justify-between text-base sm:text-xs font-medium text-stone-500">
                   <span>{lang === 'mr' ? 'प्रारंभिक शिल्लक' : 'Opening Balance'}</span>
@@ -814,7 +842,7 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
                   )}
                 </div>
                 <div className="mt-1.5 text-[28px] min-[375px]:text-[30px] sm:text-xl font-bold font-mono text-stone-900 dark:text-stone-100 tabular-nums leading-tight">
-                  {formatINR(activeLedger.openingBalance)}
+                  <AnimatedCounter value={activeLedger.openingBalance} format={formatINR} />
                 </div>
                 <div className="text-[15px] sm:text-[11px] text-stone-500 mt-1.5 sm:mt-1">
                   {activeLedger.useAutoCarryForward
@@ -828,14 +856,14 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
               </CardContent>
             </Card>
 
-            <Card className="border-saffron-300/80 dark:border-amber-800/60">
+            <Card interactive tilt className="border-saffron-300/80 dark:border-amber-800/60">
               <CardContent className="p-4">
                 <div className="flex items-center justify-between text-base sm:text-xs font-medium text-stone-500">
                   <span>{lang === 'mr' ? 'अंतिम शिल्लक' : 'Closing Balance'}</span>
                   <CheckCircle2 className="w-5 h-5 sm:w-4 sm:h-4 text-saffron-600 shrink-0" />
                 </div>
                 <div className="mt-1.5 text-[28px] min-[375px]:text-[30px] sm:text-xl font-bold font-mono text-saffron-700 dark:text-amber-300 tabular-nums leading-tight">
-                  {formatINR(activeLedger.closingBalance)}
+                  <AnimatedCounter value={activeLedger.closingBalance} format={formatINR} />
                 </div>
                 <div className="text-[15px] sm:text-[11px] text-stone-500 mt-1.5 sm:mt-1">
                   {lang === 'mr' ? 'पुढील वर्षासाठी शिल्लक' : 'Carried to next year'}
@@ -845,49 +873,51 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
           </div>
 
           {/* Secondary Donor & Pending Metrics Strip */}
+          <Reveal direction="up" delay={40}>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-            <Card>
+            <Card interactive>
               <CardContent className="p-4 sm:p-3.5 flex items-center justify-between">
                 <div>
                   <p className="text-base sm:text-xs font-medium text-stone-500">
                     {lang === 'mr' ? 'एकूण स्वतंत्र देणगीदार' : 'Unique Donors'}
                   </p>
                   <p className="text-[24px] sm:text-lg font-bold font-mono text-stone-900 dark:text-stone-100 mt-0.5">
-                    {formatNumber(activeLedger.uniqueDonors)}
+                    <AnimatedCounter value={activeLedger.uniqueDonors} format={(n) => formatNumber(Math.round(n))} />
                   </p>
                 </div>
                 <Users className="w-6 h-6 sm:w-5 sm:h-5 text-amber-600 shrink-0" />
               </CardContent>
             </Card>
 
-            <Card>
+            <Card interactive>
               <CardContent className="p-4 sm:p-3.5 flex items-center justify-between">
                 <div>
                   <p className="text-base sm:text-xs font-medium text-stone-500">
                     {lang === 'mr' ? 'सरासरी देणगी' : 'Average Donation'}
                   </p>
                   <p className="text-[24px] sm:text-lg font-bold font-mono text-stone-900 dark:text-stone-100 mt-0.5">
-                    {formatINR(activeLedger.averageDonation)}
+                    <AnimatedCounter value={activeLedger.averageDonation} format={formatINR} />
                   </p>
                 </div>
                 <IndianRupee className="w-6 h-6 sm:w-5 sm:h-5 text-saffron-600 shrink-0" />
               </CardContent>
             </Card>
 
-            <Card>
+            <Card interactive>
               <CardContent className="p-4 sm:p-3.5 flex items-center justify-between">
                 <div>
                   <p className="text-base sm:text-xs font-medium text-stone-500">
                     {lang === 'mr' ? 'प्रलंबित संकलन' : 'Pending Collection'}
                   </p>
                   <p className="text-[24px] sm:text-lg font-bold font-mono text-amber-700 dark:text-amber-400 mt-0.5">
-                    {formatINR(activeLedger.pendingCollection)}
+                    <AnimatedCounter value={activeLedger.pendingCollection} format={formatINR} />
                   </p>
                 </div>
                 <History className="w-6 h-6 sm:w-5 sm:h-5 text-amber-600 shrink-0" />
               </CardContent>
             </Card>
           </div>
+          </Reveal>
 
           {/* Donation History Filters & Table */}
           <Card>
@@ -1018,7 +1048,7 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
                         {pagedYearDonations.map((d: Donation) => (
                           <tr
                             key={d.id}
-                            className="hover:bg-amber-50/50 dark:hover:bg-stone-900/40 transition-colors"
+                            className="premium-table-row"
                           >
                             <td className="px-4 py-3">
                               <button
@@ -1098,6 +1128,7 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
       {activeTab === 'comparison' && (
         <div className="space-y-6">
           {/* Interactive Year Comparison Bar Chart (100% live DB records) */}
+          <Reveal direction="up" delay={40}>
           <Card>
             <CardHeader>
               <CardTitle className="text-[20px] sm:text-base">
@@ -1137,17 +1168,26 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
                     name="totalCollection"
                     fill="#ea580c"
                     radius={[6, 6, 0, 0]}
+                    isAnimationActive={!reducedMotion}
+                    animationBegin={80}
+                    animationDuration={750}
+                    animationEasing="ease-out"
                   />
                   <Bar
                     dataKey="totalExpenses"
                     name="totalExpenses"
                     fill="#b91c1c"
                     radius={[6, 6, 0, 0]}
+                    isAnimationActive={!reducedMotion}
+                    animationBegin={200}
+                    animationDuration={750}
+                    animationEasing="ease-out"
                   />
                 </BarChart>
               </ResponsiveContainer>
             </CardContent>
           </Card>
+          </Reveal>
 
           {/* Year-by-Year Comparison Table / Cards */}
           <Card>
@@ -1239,7 +1279,7 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
                           setSelectedYear(y.year);
                           setActiveTab('ledger');
                         }}
-                        className="hover:bg-amber-50/60 dark:hover:bg-stone-900/40 cursor-pointer transition-colors"
+                        className="premium-table-row cursor-pointer"
                       >
                         <td className="px-4 py-3 font-mono font-bold text-stone-900 dark:text-stone-100">
                           {y.year}

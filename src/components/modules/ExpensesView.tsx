@@ -20,9 +20,12 @@ import {
   validateName,
   validateRequiredText,
 } from '../../lib/validation';
+import { triggerConfetti } from '../../lib/motion';
 import type { Expense, MandalSnapshot, PaymentMethod } from '../../types/mandal';
 import { ExportReportModal } from '../ExportReportModal';
+import { Reveal } from '../ui/Reveal';
 import {
+  AnimatedCounter,
   Button,
   ConfirmDialog,
   EmptyState,
@@ -244,6 +247,7 @@ export function ExpensesView({
     inFlightRef.current = true;
     try {
       await api.reviewExpense(exp.id, { status: 'Approved' });
+      triggerConfetti({ count: 48 });
       toast.success(`Approved ${exp.title}`);
       await onRefresh();
     } catch (err) {
@@ -288,6 +292,7 @@ export function ExpensesView({
         toast.success(`Updated ${payload.title}`);
       } else {
         await api.createExpense(payload);
+        triggerConfetti({ count: 48 });
         toast.success(`Saved expense ${payload.title}`);
       }
       setModalOpen(false);
@@ -336,12 +341,12 @@ export function ExpensesView({
               <span className="hidden sm:inline">
                 {' '}·{' '}
                 <span className="font-mono font-semibold text-vermilion-600 dark:text-red-400">
-                  {formatINR(totalSpent)}
+                  <AnimatedCounter value={totalSpent} format={formatINR} />
                 </span>
               </span>
             </p>
             <div className="sm:hidden font-mono tabular-nums text-[28px] font-bold leading-tight text-vermilion-600 dark:text-red-400">
-              {formatINR(totalSpent)}
+              <AnimatedCounter value={totalSpent} format={formatINR} />
             </div>
           </div>
         </div>
@@ -432,11 +437,13 @@ export function ExpensesView({
         </div>
       ) : (
         <div className="space-y-4">
+        <Reveal direction="up" delay={30}>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
-          {pagedExpenses.map((exp) => (
+          {pagedExpenses.map((exp, idx) => (
             <div
               key={exp.id}
-              className="rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#1B1714] px-4 py-4 sm:px-5 sm:py-4 shadow-2xs sm:hover:shadow-md hover:border-saffron-300/80 dark:hover:border-amber-700/60 transition-colors flex flex-col justify-between gap-3 min-w-0"
+              style={{ animationDelay: `${Math.min((idx % 6) * 45, 240)}ms` }}
+              className="smooth-hover-card card-festive-sheen stagger-card-in rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#1B1714] px-4 py-4 sm:px-5 sm:py-4 shadow-[0_2px_10px_-4px_rgba(43,22,8,0.08)] dark:shadow-[0_4px_14px_-6px_rgba(0,0,0,0.42)] hover:border-saffron-300/80 dark:hover:border-amber-700/60 flex flex-col justify-between gap-3 min-w-0"
             >
               <div className="flex items-start justify-between gap-3 min-w-0">
                 <div className="min-w-0 flex-1">
@@ -508,6 +515,7 @@ export function ExpensesView({
             </div>
           ))}
         </div>
+        </Reveal>
         {totalPages > 1 && (
           <div className="rounded-2xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-[#1B1714] overflow-hidden">
             <PaginationBar

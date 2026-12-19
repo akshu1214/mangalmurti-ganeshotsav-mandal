@@ -86,11 +86,12 @@
 
   body {
     background-color: var(--background);
-    background-image: radial-gradient(
-      ellipse at top left,
-      rgba(255, 138, 36, 0.22),
-      transparent 55%
-    );
+    background-image:
+      radial-gradient(ellipse at 12% 8%, rgba(255, 138, 36, 0.24), transparent 52%),
+      radial-gradient(ellipse at 88% 18%, rgba(245, 158, 11, 0.16), transparent 46%),
+      radial-gradient(ellipse at 50% 95%, rgba(234, 88, 12, 0.12), transparent 50%);
+    background-size: 160% 160%;
+    animation: ambient-gradient-drift 18s ease-in-out infinite;
     color: var(--foreground);
     font-size: 16px;
     line-height: 1.6;
@@ -107,11 +108,10 @@
   }
 
   .dark body {
-    background-image: radial-gradient(
-      ellipse at top left,
-      rgba(234, 88, 12, 0.14),
-      transparent 52%
-    );
+    background-image:
+      radial-gradient(ellipse at 12% 8%, rgba(234, 88, 12, 0.16), transparent 50%),
+      radial-gradient(ellipse at 88% 20%, rgba(245, 158, 11, 0.09), transparent 45%),
+      radial-gradient(ellipse at 50% 92%, rgba(194, 65, 12, 0.08), transparent 48%);
   }
 
   .dark html,
@@ -182,9 +182,63 @@
   display: none;
 }
 
-/* Subtle festive toran top hairline accent */
+/* Subtle festive toran top hairline accent with gentle golden sheen */
 .festive-hairline {
-  background: linear-gradient(90deg, #ea580c 0%, #f59e0b 50%, #dc2626 100%);
+  background: linear-gradient(90deg, #ea580c 0%, #f59e0b 32%, #fde68a 50%, #f97316 68%, #dc2626 100%);
+  background-size: 200% 100%;
+  animation: festive-shimmer 7s ease-in-out infinite;
+}
+
+@keyframes festive-shimmer {
+  0%,
+  100% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+}
+
+/* Lightweight GPU-only floating golden festive particles */
+@keyframes festive-particle-drift {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.85);
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  50% {
+    transform: translate3d(10px, -24px, 0) scale(1.1);
+  }
+  82% {
+    opacity: 0.7;
+  }
+  100% {
+    transform: translate3d(-8px, -48px, 0) scale(0.8);
+    opacity: 0;
+  }
+}
+
+.festive-particle {
+  animation-name: festive-particle-drift;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+/* Slow dignified rotation for decorative mandala motif */
+@keyframes mandala-slow-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-mandala-spin {
+  animation: mandala-slow-spin 90s linear infinite;
 }
 
 @keyframes skeleton-shimmer {
@@ -213,6 +267,7 @@
     transparent 100%
   );
   animation: skeleton-shimmer 1.5s ease-in-out infinite;
+  animation-delay: var(--shimmer-delay, 0ms);
 }
 
 .dark .skeleton-shimmer::after {
@@ -230,7 +285,7 @@
     transform: translateY(0px);
   }
   50% {
-    transform: translateY(-4px);
+    transform: translateY(-5px);
   }
 }
 
@@ -249,6 +304,42 @@
   }
 }
 
+@keyframes bappa-breathing-glow {
+  0%,
+  100% {
+    transform: scale(0.98);
+    opacity: 0.28;
+  }
+  50% {
+    transform: scale(1.1);
+    opacity: 0.52;
+  }
+}
+
+@keyframes bappa-typing-dot {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.45;
+  }
+  30% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+
+@keyframes subtle-pop-in {
+  0% {
+    opacity: 0;
+    transform: translateY(4px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 .animate-bappa-float {
   animation: bappa-float 3.4s ease-in-out infinite;
 }
@@ -257,9 +348,349 @@
   animation: bappa-pulse-ring 2.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
+.animate-bappa-glow {
+  animation: bappa-breathing-glow 3.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.bappa-typing-dot {
+  animation: bappa-typing-dot 1.25s ease-in-out infinite;
+}
+
+.animate-subtle-pop {
+  animation: subtle-pop-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Slow ambient festive background gradient movement */
+@keyframes ambient-gradient-drift {
+  0%,
+  100% {
+    background-position: 0% 25%;
+  }
+  50% {
+    background-position: 100% 75%;
+  }
+}
+
+/* Golden 4-point sparkle twinkle */
+@keyframes festive-sparkle-twinkle {
+  0%,
+  100% {
+    transform: scale(0.45) rotate(0deg);
+    opacity: 0;
+  }
+  50% {
+    transform: scale(1.1) rotate(22deg);
+    opacity: 0.9;
+  }
+}
+
+.festive-sparkle {
+  animation-name: festive-sparkle-twinkle;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+/* Gentle floating motion for empty state icon badge */
+@keyframes empty-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+.animate-empty-float {
+  animation: empty-float 3.2s ease-in-out infinite;
+}
+
+/* Subtle horizontal shake for form validation errors */
+@keyframes shake-x {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20%,
+  60% {
+    transform: translateX(-4px);
+  }
+  40%,
+  80% {
+    transform: translateX(4px);
+  }
+}
+
+.animate-shake-x {
+  animation: shake-x 0.32s ease-in-out;
+}
+
+/* Subtle notification badge pulse */
+@keyframes badge-soft-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.12);
+  }
+}
+
+.animate-badge-pulse {
+  animation: badge-soft-pulse 2.2s ease-in-out infinite;
+}
+
+/* Delegated JS button ripple wave (clipped inside a temporary inner layer so button glows/badges stay unclipped) */
+.btn-ripple-layer {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 20;
+}
+
+@keyframes btn-ripple-expand {
+  0% {
+    transform: scale(0);
+    opacity: 0.36;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+
+.btn-ripple-wave {
+  position: absolute;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.72) 0%, rgba(251, 191, 36, 0.38) 55%, transparent 100%);
+  transform: scale(0);
+  pointer-events: none;
+  animation: btn-ripple-expand 0.56s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* IntersectionObserver scroll-triggered reveal animations */
+.reveal-item {
+  opacity: 0;
+  transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1), transform 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+
+.reveal-up {
+  transform: translate3d(0, 16px, 0);
+}
+
+.reveal-left {
+  transform: translate3d(-16px, 0, 0);
+}
+
+.reveal-right {
+  transform: translate3d(16px, 0, 0);
+}
+
+.reveal-scale {
+  transform: scale(0.96);
+}
+
+.reveal-none {
+  transform: none;
+}
+
+.reveal-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  will-change: auto;
+}
+
+/* Warm festive toast entrance & surface polish */
+[data-sonner-toast] {
+  border-radius: 12px !important;
+  box-shadow: 0 14px 32px -12px rgba(43, 22, 8, 0.24) !important;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease !important;
+}
+
+.dark [data-sonner-toast] {
+  box-shadow: 0 16px 36px -12px rgba(0, 0, 0, 0.55) !important;
+}
+
+/* Smooth velvety hover curves across desktop pointers (no sticky touch hover on mobile) */
+@media (hover: hover) and (pointer: fine) {
+  button,
+  a,
+  [role="button"] {
+    transition-property: transform, background-color, border-color, color, box-shadow, opacity;
+    transition-duration: 300ms;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  button svg,
+  a svg,
+  [role="button"] svg {
+    transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1), color 260ms ease;
+  }
+
+  /* Smooth lift & saffron glow on module record cards */
+  .smooth-hover-card {
+    position: relative;
+    transition:
+      transform 380ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 380ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 320ms cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 280ms ease;
+  }
+
+  .smooth-hover-card:hover {
+    transform: translate3d(0, -3px, 0);
+    box-shadow: 0 18px 36px -14px rgba(234, 88, 12, 0.24), 0 4px 12px -4px rgba(245, 158, 11, 0.14);
+  }
+
+  .dark .smooth-hover-card:hover {
+    box-shadow: 0 18px 36px -14px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(245, 158, 11, 0.18);
+  }
+
+  /* Subtle warm golden top accent line revealed on hover for KPI & record cards */
+  .card-festive-sheen {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .card-festive-sheen::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent 0%, #f59e0b 35%, #ea580c 65%, transparent 100%);
+    opacity: 0;
+    transform: scaleX(0.45);
+    transform-origin: center;
+    transition: opacity 320ms ease, transform 420ms cubic-bezier(0.16, 1, 0.3, 1);
+    pointer-events: none;
+    z-index: 2;
+  }
+
+  .card-festive-sheen:hover::before {
+    opacity: 0.9;
+    transform: scaleX(1);
+  }
+
+  /* Primary button light sheen glide on desktop hover */
+  .btn-festive-sheen {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .btn-festive-sheen::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -60%;
+    width: 45%;
+    background: linear-gradient(105deg, transparent 0%, rgba(255, 255, 255, 0.28) 50%, transparent 100%);
+    transform: skewX(-18deg) translateX(0);
+    transition: transform 620ms cubic-bezier(0.16, 1, 0.3, 1);
+    pointer-events: none;
+  }
+
+  .btn-festive-sheen:hover::after {
+    transform: skewX(-18deg) translateX(460%);
+  }
+
+  /* Refined table row highlight with smooth background settle */
+  .premium-table-row {
+    transition: background-color 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .premium-table-row:hover {
+    background-color: rgba(249, 115, 22, 0.06);
+  }
+
+  .dark .premium-table-row:hover {
+    background-color: rgba(245, 158, 11, 0.07);
+  }
+}
+
+/* Pointer-reactive subtle hero parallax layer (vars updated only on desktop mouse move) */
+.hero-parallax-layer {
+  transform: translate3d(var(--hero-px, 0px), var(--hero-py, 0px), 0);
+  will-change: transform;
+}
+
+.hero-parallax-layer-soft {
+  transform: translate3d(calc(var(--hero-px, 0px) * -0.45), calc(var(--hero-py, 0px) * -0.45), 0);
+  will-change: transform;
+}
+
+/* Lightweight GPU staggered entrance for grid record cards */
+@keyframes card-stagger-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.stagger-card-in {
+  animation: card-stagger-in 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Subtle glassmorphic warm surface utility */
+.glass-warm {
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+/* Soft focus glow on interactive form elements */
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  box-shadow: 0 0 0 3px rgba(234, 88, 12, 0.14);
+}
+
+.dark input:focus-visible,
+.dark select:focus-visible,
+.dark textarea:focus-visible {
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.16);
+}
+
+/* Subtle emerald accent harmony utility */
+.accent-emerald-glow {
+  box-shadow: 0 10px 24px -12px rgba(22, 163, 74, 0.32);
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
+  }
+  body {
+    animation: none !important;
+  }
+  .festive-particles {
+    display: none !important;
+  }
+  .hero-parallax-layer,
+  .hero-parallax-layer-soft {
+    transform: none !important;
+    will-change: auto !important;
+  }
+  .card-festive-sheen::before,
+  .btn-festive-sheen::after {
+    display: none !important;
+  }
+  .stagger-card-in {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+  .reveal-item {
+    opacity: 1 !important;
+    transform: none !important;
   }
   *,
   *::before,
@@ -271,6 +702,9 @@
 }
 
 @media print {
+  .festive-particles {
+    display: none !important;
+  }
   body * {
     visibility: hidden;
   }

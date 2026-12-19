@@ -10,7 +10,9 @@ import {
   validateAmount,
   validatePhone,
 } from '../../lib/validation';
+import { triggerConfetti } from '../../lib/motion';
 import type { AuthUser, MandalSettings, MandalSnapshot } from '../../types/mandal';
+import { Reveal } from '../ui/Reveal';
 import {
   Button,
   Card,
@@ -154,6 +156,7 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
         ...settingsForm,
         annualBudget: Number(budgetStr),
       });
+      triggerConfetti({ count: 50 });
       toast.success('Mandal profile & festival settings updated');
       await onRefresh();
     } catch (err) {
@@ -247,6 +250,7 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
             </div>
           )}
 
+          <Reveal direction="up" delay={20}>
           <Card>
             <CardHeader>
               <div>
@@ -419,6 +423,7 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
               </form>
             </CardContent>
           </Card>
+          </Reveal>
 
           {permissions.canManageSettings && (
             <Card className="border-red-200/80 dark:border-red-900/50">
@@ -470,6 +475,7 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
       )}
 
       {tab === 'access' && (
+        <Reveal direction="up" delay={20}>
         <Card>
           <CardHeader>
             <div>
@@ -538,7 +544,7 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
               </thead>
               <tbody className="divide-y divide-stone-200/70 dark:divide-stone-800/80 text-sm">
                 {ACCESS_ROWS.map((row) => (
-                  <tr key={row.capability}>
+                  <tr key={row.capability} className="premium-table-row">
                     <td className="py-3 px-5 font-medium text-stone-800 dark:text-stone-200">
                       {row.capability}
                     </td>
@@ -562,9 +568,11 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
             </table>
           </div>
         </Card>
+        </Reveal>
       )}
 
       {tab === 'audit' && (
+        <Reveal direction="up" delay={20}>
         <Card>
           <CardHeader>
             <div>
@@ -621,7 +629,7 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
                   </thead>
                   <tbody className="divide-y divide-stone-200/70 dark:divide-stone-800/80 text-sm">
                     {pagedAuditLogs.map((log) => (
-                      <tr key={log.id}>
+                      <tr key={log.id} className="premium-table-row">
                         <td className="py-3 px-5 font-mono tabular-nums text-xs text-stone-500 whitespace-nowrap">
                           {formatDateTime(log.timestamp)}
                         </td>
@@ -653,6 +661,7 @@ export function AdminView({ snapshot, currentUser, onRefresh, onRequireAuth }: A
             </>
           )}
         </Card>
+        </Reveal>
       )}
       <Modal
         open={purgeModalOpen}

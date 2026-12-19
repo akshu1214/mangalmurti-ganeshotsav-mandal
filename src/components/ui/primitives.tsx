@@ -3,23 +3,27 @@ import { AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Clock, X, XCircle
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { useI18n } from '../../lib/i18n';
+import { useCardTilt } from '../../lib/motion';
 import { cn } from '../../lib/utils';
 
 // --- Animated Counter (GPU-friendly ease-out number tweening) ---
 export function AnimatedCounter({
   value,
   format = (n: number) => Math.round(n).toLocaleString('en-IN'),
-  duration = 520,
+  duration = 720,
+  animateOnMount = true,
   className,
 }: {
   value: number;
   format?: (n: number) => string;
   duration?: number;
+  animateOnMount?: boolean;
   className?: string;
 }) {
   const reducedMotion = useReducedMotion();
-  const [display, setDisplay] = useState(value);
-  const prevRef = useRef(value);
+  const shouldCountFromZero = animateOnMount && !reducedMotion && value !== 0;
+  const [display, setDisplay] = useState(shouldCountFromZero ? 0 : value);
+  const prevRef = useRef(shouldCountFromZero ? 0 : value);
 
   useEffect(() => {
     if (reducedMotion || duration <= 0) {
@@ -61,22 +65,22 @@ export function AnimatedCounter({
 
 // --- Button (Shadcn-style CVA with tactile press feedback) ---
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 rounded-lg text-sm font-medium transition-all duration-200 sm:hover:-translate-y-[1px] sm:hover:shadow-md active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-saffron-600',
+  'group inline-flex items-center justify-center gap-2 rounded-lg text-sm font-medium transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] sm:hover:-translate-y-[1.5px] sm:hover:shadow-md active:translate-y-0 active:scale-[0.965] active:duration-150 whitespace-nowrap shrink-0 cursor-pointer disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-saffron-600 [&_svg]:transition-transform [&_svg]:duration-300 [&_svg]:ease-[cubic-bezier(0.22,1,0.36,1)] sm:hover:[&_svg]:scale-105',
   {
     variants: {
       variant: {
         primary:
-          'bg-saffron-600 text-white hover:bg-saffron-700 dark:bg-saffron-500 dark:hover:bg-saffron-600 shadow-xs',
+          'btn-festive-sheen bg-gradient-to-b from-saffron-500 to-saffron-600 text-white hover:from-saffron-600 hover:to-saffron-700 sm:hover:shadow-[0_10px_22px_-6px_rgba(234,88,12,0.48)] dark:from-saffron-500 dark:to-saffron-600 dark:hover:from-saffron-400 dark:hover:to-saffron-600 shadow-xs',
         secondary:
           'bg-stone-100 text-stone-900 hover:bg-stone-200 dark:bg-stone-800 dark:text-stone-100 dark:hover:bg-stone-700',
         outline:
-          'border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-800 dark:text-stone-100 hover:bg-stone-50 dark:hover:bg-stone-800',
+          'border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-800 dark:text-stone-100 hover:bg-stone-50 dark:hover:bg-stone-800 hover:border-saffron-300 dark:hover:border-amber-700/60',
         ghost:
           'text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 sm:hover:shadow-none sm:hover:translate-y-0',
         destructive:
-          'bg-vermilion-600 text-white hover:bg-vermilion-700 dark:bg-red-600 dark:hover:bg-red-700',
+          'btn-festive-sheen bg-vermilion-600 text-white hover:bg-vermilion-700 sm:hover:shadow-[0_10px_22px_-6px_rgba(220,38,38,0.42)] dark:bg-red-600 dark:hover:bg-red-700',
         gold:
-          'bg-marigold-600 text-white hover:bg-amber-700 dark:bg-amber-500 dark:text-stone-950 dark:hover:bg-amber-400',
+          'btn-festive-sheen bg-gradient-to-b from-marigold-500 to-marigold-600 text-white hover:from-marigold-600 hover:to-amber-700 sm:hover:shadow-[0_10px_22px_-6px_rgba(217,119,6,0.48)] dark:from-amber-400 dark:to-amber-500 dark:text-stone-950 dark:hover:from-amber-300 dark:hover:to-amber-400',
       },
       size: {
         sm: 'min-h-[48px] sm:min-h-0 h-12 sm:h-9 px-4 sm:px-3 text-base sm:text-xs font-semibold sm:font-medium',
@@ -106,18 +110,28 @@ export function Button({ className, variant, size, type = 'button', ...props }: 
   );
 }
 
-// --- Card (Crisp warm cream container with smooth hover lift & elevation) ---
+// --- Card (Crisp warm cream container with smooth hover lift, elevation & optional 3D tilt) ---
 export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
   interactive?: boolean;
+  tilt?: boolean;
 }
 
-export function Card({ className, interactive = false, ...props }: CardProps) {
+export function Card({ className, interactive = false, tilt = false, ...props }: CardProps) {
+  const tiltRef = useCardTilt<HTMLDivElement>(tilt);
+
   return (
     <div
+      ref={tiltRef}
       className={cn(
-        'rounded-xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#1B1714] text-stone-900 dark:text-stone-100 shadow-xs transition-all duration-200 sm:hover:shadow-md sm:hover:-translate-y-0.5 min-w-0',
+        'group rounded-xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#1B1714] text-stone-900 dark:text-stone-100 shadow-[0_2px_10px_-4px_rgba(43,22,8,0.08)] dark:shadow-[0_4px_14px_-6px_rgba(0,0,0,0.42)] transition-[box-shadow,border-color,transform,background-color] duration-350 ease-[cubic-bezier(0.16,1,0.3,1)] sm:hover:shadow-[0_14px_30px_-12px_rgba(234,88,12,0.2)] dark:sm:hover:shadow-[0_14px_30px_-12px_rgba(0,0,0,0.52)] sm:hover:-translate-y-0.5 min-w-0',
+        interactive && 'card-festive-sheen',
         interactive &&
-          'active:scale-[0.99] sm:hover:scale-[1.01] sm:hover:shadow-lg hover:border-saffron-400/90 dark:hover:border-amber-500/40',
+          !tilt &&
+          'active:scale-[0.985] sm:hover:scale-[1.012] sm:hover:-translate-y-1 sm:hover:shadow-[0_18px_36px_-14px_rgba(234,88,12,0.28)] dark:sm:hover:shadow-[0_18px_36px_-14px_rgba(245,158,11,0.2)] hover:border-saffron-400/90 dark:hover:border-amber-500/45',
+        interactive &&
+          tilt &&
+          'active:scale-[0.985] hover:border-saffron-400/90 dark:hover:border-amber-500/45 sm:hover:shadow-[0_18px_36px_-14px_rgba(234,88,12,0.28)] dark:sm:hover:shadow-[0_18px_36px_-14px_rgba(245,158,11,0.2)]',
+        tilt && 'will-change-transform',
         className,
       )}
       {...props}
@@ -170,7 +184,7 @@ export function Input({ className, ...props }: React.InputHTMLAttributes<HTMLInp
   return (
     <input
       className={cn(
-        'w-full min-h-[48px] sm:min-h-0 h-12 sm:h-10 rounded-xl sm:rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#120F0D] px-3.5 sm:px-3 text-base sm:text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:border-saffron-600 dark:focus:border-saffron-500 focus:ring-2 focus:ring-saffron-500/20 dark:focus:ring-amber-400/20 focus:outline-none transition-colors duration-150',
+        'w-full min-h-[48px] sm:min-h-0 h-12 sm:h-10 rounded-xl sm:rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#120F0D] px-3.5 sm:px-3 text-base sm:text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:border-saffron-600 dark:focus:border-saffron-500 focus:ring-2 focus:ring-saffron-500/20 dark:focus:ring-amber-400/20 focus:outline-none transition-all duration-200',
         className,
       )}
       {...props}
@@ -182,7 +196,7 @@ export function Select({ className, ...props }: React.SelectHTMLAttributes<HTMLS
   return (
     <select
       className={cn(
-        'w-full min-h-[48px] sm:min-h-0 h-12 sm:h-10 rounded-xl sm:rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#120F0D] px-3.5 sm:px-3 text-base sm:text-sm text-stone-900 dark:text-stone-100 focus:border-saffron-600 dark:focus:border-saffron-500 focus:ring-2 focus:ring-saffron-500/20 dark:focus:ring-amber-400/20 focus:outline-none transition-colors duration-150',
+        'w-full min-h-[48px] sm:min-h-0 h-12 sm:h-10 rounded-xl sm:rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#120F0D] px-3.5 sm:px-3 text-base sm:text-sm text-stone-900 dark:text-stone-100 focus:border-saffron-600 dark:focus:border-saffron-500 focus:ring-2 focus:ring-saffron-500/20 dark:focus:ring-amber-400/20 focus:outline-none transition-all duration-200',
         className,
       )}
       {...props}
@@ -197,7 +211,7 @@ export function Textarea({
   return (
     <textarea
       className={cn(
-        'w-full rounded-xl sm:rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#120F0D] px-3.5 sm:px-3 py-3 sm:py-2.5 text-base sm:text-sm leading-relaxed text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:border-saffron-600 dark:focus:border-saffron-500 focus:ring-2 focus:ring-saffron-500/20 dark:focus:ring-amber-400/20 focus:outline-none transition-colors duration-150',
+        'w-full rounded-xl sm:rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-[#120F0D] px-3.5 sm:px-3 py-3 sm:py-2.5 text-base sm:text-sm leading-relaxed text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:border-saffron-600 dark:focus:border-saffron-500 focus:ring-2 focus:ring-saffron-500/20 dark:focus:ring-amber-400/20 focus:outline-none transition-all duration-200',
         className,
       )}
       {...props}
@@ -253,8 +267,8 @@ export function Modal({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.14, ease: 'easeOut' }}
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-stone-950/60 sm:backdrop-blur-[2px]"
+          transition={{ duration: 0.18, ease: 'easeOut' }}
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-stone-950/60 sm:backdrop-blur-[3px]"
           onClick={(e) => {
             if (e.target === e.currentTarget) onClose();
           }}
@@ -263,15 +277,16 @@ export function Modal({
           aria-label={title}
         >
           <motion.div
-            initial={{ opacity: 0, y: 24 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 16 }}
-            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            initial={{ opacity: 0, y: 24, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 16, scale: 0.96 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
             className={cn(
-              'w-full rounded-t-3xl sm:rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1B1714] text-stone-900 dark:text-stone-100 shadow-2xl max-h-[92dvh] sm:max-h-[90vh] flex flex-col overflow-hidden',
+              'relative w-full rounded-t-3xl sm:rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#1B1714] text-stone-900 dark:text-stone-100 shadow-2xl max-h-[92dvh] sm:max-h-[90vh] flex flex-col overflow-hidden',
               widthClass,
             )}
           >
+            <div className="festive-hairline h-[2px] w-full shrink-0" aria-hidden="true" />
             <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0" aria-hidden="true">
               <span className="w-10 h-1.5 rounded-full bg-stone-300 dark:bg-stone-700" />
             </div>
@@ -404,14 +419,25 @@ export function EmptyState({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center text-center py-10 sm:py-12 px-5 sm:px-6">
-      <div className="w-14 h-14 sm:w-12 sm:h-12 rounded-xl bg-saffron-50 dark:bg-saffron-600/15 text-saffron-600 dark:text-saffron-400 flex items-center justify-center mb-3.5">
-        {icon}
+    <motion.div
+      initial={{ opacity: 0, y: 12, scale: 0.98 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+      className="flex flex-col items-center justify-center text-center py-10 sm:py-14 px-5 sm:px-6"
+    >
+      <div className="relative mb-4">
+        <span
+          aria-hidden="true"
+          className="absolute -inset-2 rounded-2xl border border-dashed border-saffron-300/70 dark:border-amber-700/50 animate-mandala-spin opacity-70"
+        />
+        <div className="relative w-14 h-14 sm:w-13 sm:h-13 rounded-xl bg-gradient-to-br from-saffron-50 to-amber-100/80 dark:from-saffron-600/20 dark:to-amber-600/15 text-saffron-600 dark:text-amber-400 flex items-center justify-center shadow-xs animate-empty-float">
+          {icon}
+        </div>
       </div>
       <h4 className="text-[20px] sm:text-base font-semibold leading-snug text-stone-900 dark:text-stone-100">{title}</h4>
       <p className="text-base sm:text-sm leading-relaxed text-stone-600 dark:text-stone-400 mt-1.5 max-w-md">{description}</p>
       {action && <div className="mt-5 w-full sm:w-auto flex justify-center">{action}</div>}
-    </div>
+    </motion.div>
   );
 }
 
@@ -430,10 +456,12 @@ export function SafeImage({
   priority?: boolean;
 }) {
   const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(priority);
 
   useEffect(() => {
     setFailed(false);
-  }, [src]);
+    setLoaded(priority);
+  }, [src, priority]);
 
   if (!src || failed) {
     return (
@@ -464,8 +492,13 @@ export function SafeImage({
       loading={priority ? 'eager' : 'lazy'}
       decoding="async"
       referrerPolicy="no-referrer"
+      onLoad={() => setLoaded(true)}
       onError={() => setFailed(true)}
-      className={className}
+      className={cn(
+        className,
+        'transition-opacity duration-500 ease-out',
+        loaded ? 'opacity-100' : 'opacity-0',
+      )}
     />
   );
 }

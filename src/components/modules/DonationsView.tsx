@@ -23,9 +23,12 @@ import {
   validatePhone,
   validateReceiptNo,
 } from '../../lib/validation';
+import { triggerConfetti } from '../../lib/motion';
 import type { Donation, DonationStatus, MandalSnapshot, PaymentMethod } from '../../types/mandal';
 import { ExportReportModal } from '../ExportReportModal';
+import { Reveal } from '../ui/Reveal';
 import {
+  AnimatedCounter,
   Button,
   ConfirmDialog,
   EmptyState,
@@ -277,6 +280,7 @@ export function DonationsView({
         toast.success(`Updated donation from ${payload.donorName}`);
       } else {
         await api.createDonation(payload);
+        triggerConfetti();
         toast.success(`Saved donation from ${payload.donorName}`);
       }
       setModalOpen(false);
@@ -326,20 +330,21 @@ export function DonationsView({
               <span className="hidden sm:inline">
                 {' '}·{' '}
                 <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">
-                  {formatINR(totalCollected)}
+                  <AnimatedCounter value={totalCollected} format={formatINR} />
                 </span>
               </span>
               {pendingStats.count > 0 && (
                 <span className="block sm:inline text-[15px] sm:text-sm mt-0.5 sm:mt-0">
                   <span className="hidden sm:inline"> · </span>
                   <span className="font-mono font-semibold text-amber-700 dark:text-amber-400">
-                    {pendingStats.count} Pending ({formatINR(pendingStats.amount)})
+                    <AnimatedCounter value={pendingStats.count} /> Pending (
+                    <AnimatedCounter value={pendingStats.amount} format={formatINR} />)
                   </span>
                 </span>
               )}
             </p>
             <div className="sm:hidden font-mono tabular-nums text-[28px] font-bold leading-tight text-emerald-700 dark:text-emerald-400">
-              {formatINR(totalCollected)}
+              <AnimatedCounter value={totalCollected} format={formatINR} />
             </div>
           </div>
         </div>
@@ -430,11 +435,13 @@ export function DonationsView({
         </div>
       ) : (
         <div className="space-y-4">
+        <Reveal direction="up" delay={30}>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
-          {pagedDonations.map((d) => (
+          {pagedDonations.map((d, idx) => (
             <div
               key={d.id}
-              className="rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#1B1714] px-4 py-4 sm:px-5 sm:py-4 shadow-2xs sm:hover:shadow-md hover:border-saffron-300/80 dark:hover:border-amber-700/60 transition-colors flex flex-col justify-between gap-3 min-w-0"
+              style={{ animationDelay: `${Math.min((idx % 6) * 45, 240)}ms` }}
+              className="smooth-hover-card card-festive-sheen stagger-card-in rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#1B1714] px-4 py-4 sm:px-5 sm:py-4 shadow-[0_2px_10px_-4px_rgba(43,22,8,0.08)] dark:shadow-[0_4px_14px_-6px_rgba(0,0,0,0.42)] hover:border-saffron-300/80 dark:hover:border-amber-700/60 flex flex-col justify-between gap-3 min-w-0"
             >
               <div className="flex items-start justify-between gap-3 min-w-0">
                 <div className="min-w-0 flex-1">
@@ -511,6 +518,7 @@ export function DonationsView({
             </div>
           ))}
         </div>
+        </Reveal>
         {totalPages > 1 && (
           <div className="rounded-2xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-[#1B1714] overflow-hidden">
             <PaginationBar
@@ -577,7 +585,7 @@ export function DonationsView({
               }`}
             />
             {errors.donorName && (
-              <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5">{errors.donorName}</p>
+              <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5 animate-shake-x">{errors.donorName}</p>
             )}
           </div>
 
@@ -607,7 +615,7 @@ export function DonationsView({
                 }`}
               />
               {errors.donorPhone && (
-                <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5">{errors.donorPhone}</p>
+                <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5 animate-shake-x">{errors.donorPhone}</p>
               )}
             </div>
 

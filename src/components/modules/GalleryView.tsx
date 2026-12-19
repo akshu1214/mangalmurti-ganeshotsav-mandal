@@ -1,5 +1,7 @@
 import {
   Camera,
+  ChevronLeft,
+  ChevronRight,
   Download,
   ExternalLink,
   Eye,
@@ -13,6 +15,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { api } from '../../lib/api';
@@ -32,7 +35,9 @@ import {
   validateRequiredText,
   validateYear,
 } from '../../lib/validation';
+import { triggerConfetti } from '../../lib/motion';
 import type { GalleryItem, MandalDocument, MandalSnapshot, MediaType } from '../../types/mandal';
+import { Reveal } from '../ui/Reveal';
 import {
   Button,
   Card,
@@ -188,6 +193,46 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
       ),
     [filteredGallery, safeGalleryPage],
   );
+
+  // Lightbox Previous / Next navigation state (client-side over loaded filteredGallery)
+  const lightboxIndex = useMemo(
+    () => (lightbox ? filteredGallery.findIndex((g) => g.id === lightbox.id) : -1),
+    [lightbox, filteredGallery],
+  );
+  const canNavigateLightbox = filteredGallery.length > 1 && lightboxIndex !== -1;
+
+  const showPrevMedia = () => {
+    if (!canNavigateLightbox) return;
+    const prevIdx = (lightboxIndex - 1 + filteredGallery.length) % filteredGallery.length;
+    setLightbox(filteredGallery[prevIdx]);
+  };
+
+  const showNextMedia = () => {
+    if (!canNavigateLightbox) return;
+    const nextIdx = (lightboxIndex + 1) % filteredGallery.length;
+    setLightbox(filteredGallery[nextIdx]);
+  };
+
+  useEffect(() => {
+    if (!lightbox || filteredGallery.length < 2) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        const idx = filteredGallery.findIndex((g) => g.id === lightbox.id);
+        if (idx !== -1) {
+          setLightbox(filteredGallery[(idx - 1 + filteredGallery.length) % filteredGallery.length]);
+        }
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        const idx = filteredGallery.findIndex((g) => g.id === lightbox.id);
+        if (idx !== -1) {
+          setLightbox(filteredGallery[(idx + 1) % filteredGallery.length]);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [lightbox, filteredGallery]);
 
   const filteredDocs = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase();
@@ -350,6 +395,7 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
         toast.success(`Updated "${mediaForm.title}"`);
       } else {
         await api.createGalleryItem(payload);
+        triggerConfetti({ count: 55 });
         toast.success(`Added "${mediaForm.title}" to festival archive`);
       }
       setMediaModal(false);
@@ -583,25 +629,44 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
         ) : (
           <div className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
-            {pagedGallery.map((item) => (
-              <Card key={item.id} className="overflow-hidden flex flex-col">
+            {pagedGallery.map((item, idx) => (
+              <Reveal key={item.id} direction="up" delay={Math.min((idx % 6) * 55, 280)}>
+              <Card interactive tilt className="overflow-hidden flex flex-col h-full">
                 <button
                   type="button"
                   onClick={() => setLightbox(item)}
                   className="relative aspect-[4/3] w-full overflow-hidden bg-stone-100 dark:bg-stone-900 group cursor-pointer text-left"
                 >
                   {item.mediaType === 'video' ? (
-                    <div className="w-full h-full flex flex-col items-center justify-center bg-stone-900 text-amber-300 p-4">
+                    <div className="w-full h-full flex flex-col items-center justify-center bg-stone-900 text-amber-300 p-4 transition-transform duration-300 sm:group-hover:scale-105">
                       <Film className="w-10 h-10 mb-2" />
                       <span className="text-base sm:text-xs font-medium">Festival Video Clip</span>
                     </div>
                   ) : (
-                    <SafeImage
-                      src={item.url}
-                      alt={item.title}
-                      className="w-full h-full object-cover transition-transform duration-300 sm:group-hover:scale-[1.03]"
-                      fallbackTitle={item.title}
-                    />
+                    <>
+                      <SafeImage
+                        src={item.url}
+                        alt={item.title}
+                        className="w-full h-full object-cover transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] sm:group-hover:scale-[1.07]"
+                        fallbackTitle={item.title}
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 bg-gradient-to-t from-stone-950/75 via-stone-950/15 to-transparent opacity-0 sm:group-hover:opacity-100 transition-opacity duration-350"
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none hidden sm:flex absolute inset-x-0 bottom-0 p-3.5 items-end justify-between gap-2 translate-y-2 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-350 ease-[cubic-bezier(0.16,1,0.3,1)]"
+                      >
+                        <div className="min-w-0 text-white">
+                          <p className="text-xs font-semibold truncate">{item.eventName}</p>
+                          <p className="text-[11px] text-amber-200/95 truncate">{item.year}</p>
+                        </div>
+                        <span className="h-8 w-8 rounded-full bg-white/20 glass-warm text-white flex items-center justify-center shrink-0">
+                          <Eye className="w-3.5 h-3.5" />
+                        </span>
+                      </div>
+                    </>
                   )}
                 </button>
                 <CardContent className="p-4 flex-1 flex flex-col justify-between gap-3">
@@ -661,6 +726,7 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
                   </div>
                 </CardContent>
               </Card>
+              </Reveal>
             ))}
           </div>
           {galleryTotalPages > 1 && (
@@ -809,7 +875,7 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
                     {pagedDocs.map((doc) => {
                       const expired = isDocumentExpired(doc.expiryDate);
                       return (
-                        <tr key={doc.id} className="hover:bg-stone-50/80 dark:hover:bg-stone-900/40">
+                        <tr key={doc.id} className="premium-table-row">
                           <td className="py-3 px-5">
                             <button
                               type="button"
@@ -932,8 +998,16 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
         }
         maxWidth="xl"
       >
+        <AnimatePresence mode="wait">
         {lightbox && (
-          <div className="space-y-4">
+          <motion.div
+            key={lightbox.id}
+            initial={{ opacity: 0, scale: 0.95, y: 8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: 6 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+            className="space-y-4"
+          >
             {lightbox.mediaType === 'video' ? (
               <div className="p-6 rounded-lg bg-stone-100 dark:bg-stone-900 text-center space-y-2.5">
                 <Film className="w-10 h-10 mx-auto text-saffron-600" />
@@ -953,15 +1027,56 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
                 )}
               </div>
             ) : (
-              <SafeImage
-                src={lightbox.url}
-                alt={lightbox.title}
-                className="w-full max-h-[65vh] object-contain rounded-lg bg-stone-950/5"
-                fallbackTitle={lightbox.title}
-              />
+              <div className="relative group/lightbox rounded-xl overflow-hidden bg-stone-950/5 dark:bg-stone-950/40">
+                <SafeImage
+                  src={lightbox.url}
+                  alt={lightbox.title}
+                  priority
+                  className="w-full max-h-[65vh] object-contain"
+                  fallbackTitle={lightbox.title}
+                />
+                {canNavigateLightbox && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={showPrevMedia}
+                      aria-label="Previous media"
+                      className="absolute left-2.5 top-1/2 -translate-y-1/2 h-11 w-11 sm:h-10 sm:w-10 rounded-full bg-stone-950/60 hover:bg-stone-950/80 text-white glass-warm flex items-center justify-center shadow-lg transition-all active:scale-95 cursor-pointer"
+                    >
+                      <ChevronLeft className="w-5 h-5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={showNextMedia}
+                      aria-label="Next media"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 h-11 w-11 sm:h-10 sm:w-10 rounded-full bg-stone-950/60 hover:bg-stone-950/80 text-white glass-warm flex items-center justify-center shadow-lg transition-all active:scale-95 cursor-pointer"
+                    >
+                      <ChevronRight className="w-5 h-5" />
+                    </button>
+                    <span className="absolute bottom-2.5 right-3 rounded-full bg-stone-950/65 text-white glass-warm px-2.5 py-1 text-[11px] font-mono tabular-nums">
+                      {lightboxIndex + 1} / {filteredGallery.length}
+                    </span>
+                  </>
+                )}
+              </div>
             )}
             {lightbox.description && (
               <p className="text-base sm:text-sm text-stone-600 dark:text-stone-300 leading-relaxed">{lightbox.description}</p>
+            )}
+            {canNavigateLightbox && lightbox.mediaType === 'video' && (
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-stone-200/70 dark:border-stone-800">
+                <Button variant="outline" size="sm" onClick={showPrevMedia}>
+                  <ChevronLeft className="w-4 h-4" />
+                  Previous
+                </Button>
+                <span className="font-mono tabular-nums text-xs text-stone-500">
+                  {lightboxIndex + 1} / {filteredGallery.length}
+                </span>
+                <Button variant="outline" size="sm" onClick={showNextMedia}>
+                  Next
+                  <ChevronRight className="w-4 h-4" />
+                </Button>
+              </div>
             )}
             {permissions.canManageGallery && (
               <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 pt-3 border-t border-stone-200/70 dark:border-stone-800">
@@ -979,8 +1094,9 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
                 </Button>
               </div>
             )}
-          </div>
+          </motion.div>
         )}
+        </AnimatePresence>
       </Modal>
 
       {/* Document / Permission Detail Modal (Read + Quick Edit/Delete) */}

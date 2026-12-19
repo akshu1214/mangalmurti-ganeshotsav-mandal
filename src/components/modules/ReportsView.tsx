@@ -18,7 +18,9 @@ import {
   useAutoCurrentYear,
 } from '../../lib/utils';
 import type { MandalSnapshot, PaymentMethod } from '../../types/mandal';
+import { Reveal } from '../ui/Reveal';
 import {
+  AnimatedCounter,
   Button,
   Card,
   CardContent,
@@ -517,48 +519,48 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
         ]}
       />
 
-      {/* Financial Summary Strip (No Extra Graphs) */}
+      {/* Financial Summary Strip (Interactive Tilt & Animated Counters) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
-        <Card>
+        <Card interactive tilt>
           <CardContent className="p-4">
             <p className="text-base sm:text-xs font-medium text-stone-500 dark:text-stone-400">
               {t('totalCollectedIncome')}
             </p>
             <p className="font-mono tabular-nums text-[28px] min-[375px]:text-[30px] sm:text-xl font-bold text-emerald-700 dark:text-emerald-400 mt-1 leading-tight">
-              {formatINR(totalIncome)}
+              <AnimatedCounter value={totalIncome} format={formatINR} />
             </p>
             <p className="text-[15px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1.5 sm:mt-1">
-              {filteredDonations.length} {t('kpiReceipts')}
+              <AnimatedCounter value={filteredDonations.length} /> {t('kpiReceipts')}
             </p>
           </CardContent>
         </Card>
-        <Card>
+        <Card interactive tilt>
           <CardContent className="p-4">
             <p className="text-base sm:text-xs font-medium text-stone-500 dark:text-stone-400">
               {t('approvedExpensesLabel')}
             </p>
             <p className="font-mono tabular-nums text-[28px] min-[375px]:text-[30px] sm:text-xl font-bold text-vermilion-600 dark:text-red-400 mt-1 leading-tight">
-              {formatINR(totalExpense)}
+              <AnimatedCounter value={totalExpense} format={formatINR} />
             </p>
             <p className="text-[15px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1.5 sm:mt-1">
-              {filteredExpenses.length} {t('navExpenses')}
+              <AnimatedCounter value={filteredExpenses.length} /> {t('navExpenses')}
             </p>
           </CardContent>
         </Card>
-        <Card>
+        <Card interactive tilt>
           <CardContent className="p-4">
             <p className="text-base sm:text-xs font-medium text-stone-500 dark:text-stone-400">
               {t('remainingBalanceLabel')}
             </p>
             <p className="font-mono tabular-nums text-[28px] min-[375px]:text-[30px] sm:text-xl font-bold text-stone-900 dark:text-stone-50 mt-1 leading-tight">
-              {formatINR(totalIncome - totalExpense)}
+              <AnimatedCounter value={totalIncome - totalExpense} format={formatINR} />
             </p>
             <p className="text-[15px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1.5 sm:mt-1">
-              {monthlySummary.length} {lang === 'mr' ? 'महिने' : 'months'}
+              <AnimatedCounter value={monthlySummary.length} /> {lang === 'mr' ? 'महिने' : 'months'}
             </p>
           </CardContent>
         </Card>
-        <Card className="sm:col-span-2 lg:col-span-1">
+        <Card interactive tilt className="sm:col-span-2 lg:col-span-1">
           <CardContent className="p-4">
             <p className="text-base sm:text-xs font-medium text-stone-500 dark:text-stone-400 mb-2.5 sm:mb-2">
               {t('chartPaymentMethods')}
@@ -571,7 +573,7 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
                   <div key={item.name} className="flex items-center justify-between gap-2 text-[15px] sm:text-xs">
                     <span className="text-stone-600 dark:text-stone-300 truncate">{item.name}</span>
                     <span className="font-mono tabular-nums font-semibold text-stone-900 dark:text-stone-100 shrink-0">
-                      {formatINR(item.value)}
+                      <AnimatedCounter value={item.value} format={formatINR} />
                     </span>
                   </div>
                 ))
@@ -582,22 +584,23 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
       </div>
 
       {/* Report Data Table / Mobile Cards */}
-      <Card>
-        <CardHeader>
-          <div className="min-w-0">
-            <CardTitle className="text-[20px] sm:text-base">
-              {tab === 'financial' && t('tabFinancial')}
-              {tab === 'donations' && t('tabDonationReport')}
-              {tab === 'expenses' && t('tabExpenseReport')}
-              {tab === 'members' && t('tabMemberReport')}
-            </CardTitle>
-            <p className="text-[15px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1 tabular-nums leading-relaxed break-words">
-              {t('totalCollectedIncome')}: {formatINR(totalIncome)} · {t('approvedExpensesLabel')}:{' '}
-              {formatINR(totalExpense)} · {t('remainingBalanceLabel')}:{' '}
-              {formatINR(totalIncome - totalExpense)}
-            </p>
-          </div>
-        </CardHeader>
+      <Reveal direction="up" delay={60}>
+        <Card>
+          <CardHeader>
+            <div className="min-w-0">
+              <CardTitle className="text-[20px] sm:text-base">
+                {tab === 'financial' && t('tabFinancial')}
+                {tab === 'donations' && t('tabDonationReport')}
+                {tab === 'expenses' && t('tabExpenseReport')}
+                {tab === 'members' && t('tabMemberReport')}
+              </CardTitle>
+              <p className="text-[15px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1 tabular-nums leading-relaxed break-words">
+                {t('totalCollectedIncome')}: {formatINR(totalIncome)} · {t('approvedExpensesLabel')}:{' '}
+                {formatINR(totalExpense)} · {t('remainingBalanceLabel')}:{' '}
+                {formatINR(totalIncome - totalExpense)}
+              </p>
+            </div>
+          </CardHeader>
 
         {/* Mobile Card Lists */}
         <div className="md:hidden divide-y divide-stone-200/70 dark:divide-stone-800/80">
@@ -736,7 +739,7 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
               </thead>
               <tbody className="divide-y divide-stone-200/70 dark:divide-stone-800/80 text-sm">
                 {pagedMonthly.map((r) => (
-                  <tr key={r.period}>
+                  <tr key={r.period} className="premium-table-row">
                     <td className="py-3 px-5 font-mono tabular-nums">{r.period}</td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
                       {formatINR(r.income)}
@@ -767,7 +770,7 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
               </thead>
               <tbody className="divide-y divide-stone-200/70 dark:divide-stone-800/80 text-sm">
                 {pagedDonations.map((d) => (
-                  <tr key={d.id}>
+                  <tr key={d.id} className="premium-table-row">
                     <td className="py-3 px-5 font-mono text-xs">{d.receiptNo}</td>
                     <td className="py-3 px-4 font-mono text-xs">{d.festivalYear || d.date.slice(0, 4)}</td>
                     <td className="py-3 px-4 font-mono text-xs">{formatDate(d.date)}</td>
@@ -797,7 +800,7 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
               </thead>
               <tbody className="divide-y divide-stone-200/70 dark:divide-stone-800/80 text-sm">
                 {pagedExpenses.map((e) => (
-                  <tr key={e.id}>
+                  <tr key={e.id} className="premium-table-row">
                     <td className="py-3 px-5 font-mono text-xs">{e.festivalYear || e.date.slice(0, 4)}</td>
                     <td className="py-3 px-4 font-mono text-xs">{formatDate(e.date)}</td>
                     <td className="py-3 px-4 font-medium">{e.title}</td>
@@ -827,7 +830,7 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
               </thead>
               <tbody className="divide-y divide-stone-200/70 dark:divide-stone-800/80 text-sm">
                 {pagedMembers.map((m) => (
-                  <tr key={m.id}>
+                  <tr key={m.id} className="premium-table-row">
                     <td className="py-3 px-5 font-mono text-xs">{m.memberCode}</td>
                     <td className="py-3 px-4 font-medium">{m.name}</td>
                     <td className="py-3 px-4 text-xs">{m.role}</td>
@@ -848,7 +851,8 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
           pageSize={PAGE_SIZE}
           onPageChange={setPage}
         />
-      </Card>
+        </Card>
+      </Reveal>
     </div>
   );
 }

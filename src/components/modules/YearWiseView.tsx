@@ -33,6 +33,7 @@ import {
 } from 'recharts';
 import { toast } from 'sonner';
 import { api } from '../../lib/api';
+import { formatDonorDateSpan, groupDonationsByDonor } from '../../lib/donorGrouping';
 import { useI18n } from '../../lib/i18n';
 import {
   cn,
@@ -218,13 +219,14 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
   const [sortBy, setSortBy] = useState<'date-desc' | 'date-asc' | 'amount-desc' | 'amount-asc'>(
     'date-desc',
   );
+  const [donationViewMode, setDonationViewMode] = useState<'grouped' | 'individual'>('grouped');
   const [page, setPage] = useState(1);
   const inFlightRef = useRef(false);
   const PAGE_SIZE = 20;
 
   useEffect(() => {
     setPage(1);
-  }, [selectedYear, debouncedSearch, paymentFilter, minAmount, maxAmount, sortBy]);
+  }, [selectedYear, debouncedSearch, paymentFilter, minAmount, maxAmount, sortBy, donationViewMode]);
 
   const yearDonations = useMemo(() => {
     const yr = activeLedger?.year ?? selectedYear;
@@ -252,11 +254,29 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
       });
   }, [donations, activeLedger, selectedYear, debouncedSearch, paymentFilter, minAmount, maxAmount, sortBy]);
 
-  const totalPages = Math.max(1, Math.ceil(yearDonations.length / PAGE_SIZE));
+  const groupedYearDonations = useMemo(() => {
+    const groups = groupDonationsByDonor(yearDonations);
+    return [...groups].sort((a, b) => {
+      const aAmt = a.hasCompleted ? a.completedAmount : a.pendingAmount;
+      const bAmt = b.hasCompleted ? b.completedAmount : b.pendingAmount;
+      if (sortBy === 'date-asc') return a.earliestDate.localeCompare(b.earliestDate);
+      if (sortBy === 'amount-desc') return bAmt - aAmt;
+      if (sortBy === 'amount-asc') return aAmt - bAmt;
+      return b.latestDate.localeCompare(a.latestDate);
+    });
+  }, [yearDonations, sortBy]);
+
+  const displayCount =
+    donationViewMode === 'grouped' ? groupedYearDonations.length : yearDonations.length;
+  const totalPages = Math.max(1, Math.ceil(displayCount / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const pagedYearDonations = useMemo(
     () => yearDonations.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
     [yearDonations, safePage],
+  );
+  const pagedGroupedYearDonations = useMemo(
+    () => groupedYearDonations.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
+    [groupedYearDonations, safePage],
   );
 
   // Multi-Year Individual Donor History Modal
@@ -935,9 +955,47 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
                       : 'Click any donor name to view their complete multi-year contribution history.'}
                   </p>
                 </div>
-                <span className="text-[15px] sm:text-xs font-mono text-stone-500">
-                  {yearDonations.length} {lang === 'mr' ? 'नोंदी' : 'records'}
-                </span>
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  <span className="text-[15px] sm:text-xs font-mono text-stone-500">
+                    {donationViewMode === 'grouped'
+                      ? `${groupedYearDonations.length} ${lang === 'mr' ? 'देणगीदार' : 'donors'}${
+                          groupedYearDonations.length !== yearDonations.length
+                            ? ` (${yearDonations.length})`
+                            : ''
+                        }`
+                      : `${yearDonations.length} ${lang === 'mr' ? 'नोंदी' : 'records'}`}
+                  </span>
+                  <div
+                    role="tablist"
+                    aria-label="Year donation view mode"
+                    className="inline-flex items-center p-0.5 rounded-lg bg-stone-100/90 dark:bg-stone-900/80 border border-stone-200/80 dark:border-stone-800"
+                  >
+                    {(
+                      [
+                        { id: 'grouped', label: lang === 'mr' ? 'देणगीदारानुसार' : 'By Donor' },
+                        { id: 'individual', label: lang === 'mr' ? 'सर्व नोंदी' : 'All Entries' },
+                      ] as const
+                    ).map(({ id, label }) => {
+                      const active = donationViewMode === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => setDonationViewMode(id)}
+                          className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                            active
+                              ? 'bg-white dark:bg-[#231C17] text-[#5A1818] dark:text-amber-200 shadow-xs border border-amber-200/70 dark:border-amber-800/50'
+                              : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200 border border-transparent'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
 
               {/* Filter Bar */}
@@ -1040,80 +1098,172 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
                             {lang === 'mr' ? 'पेमेंट' : 'Payment'}
                           </th>
                           <th className="text-left font-semibold px-4 py-3">
-                            {lang === 'mr' ? 'पावती क्र.' : 'Receipt No.'}
+                            {donationViewMode === 'grouped'
+                              ? lang === 'mr'
+                                ? 'पावत्या / क्र.'
+                                : 'Receipts'
+                              : lang === 'mr'
+                                ? 'पावती क्र.'
+                                : 'Receipt No.'}
                           </th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-stone-200/70 dark:divide-stone-800">
-                        {pagedYearDonations.map((d: Donation) => (
-                          <tr
-                            key={d.id}
-                            className="premium-table-row"
-                          >
-                            <td className="px-4 py-3">
-                              <button
-                                type="button"
-                                onClick={() => setSelectedDonorName(d.donorName)}
-                                className="font-semibold text-stone-900 dark:text-stone-100 hover:text-saffron-700 dark:hover:text-amber-400 hover:underline text-left cursor-pointer"
-                              >
-                                {d.donorName}
-                              </button>
-                              {d.status === 'Pending' && (
-                                <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 font-semibold">
-                                  Pending
-                                </span>
-                              )}
-                            </td>
-                            <td className="px-4 py-3 font-mono text-xs text-stone-600 dark:text-stone-400">
-                              {formatDate(d.date)}
-                            </td>
-                            <td className="px-4 py-3 text-right font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
-                              {formatINR(d.amount)}
-                            </td>
-                            <td className="px-4 py-3 text-xs text-stone-700 dark:text-stone-300">
-                              {d.paymentMethod}
-                            </td>
-                            <td className="px-4 py-3 font-mono text-xs text-stone-600 dark:text-stone-400">
-                              {d.receiptNo}
-                            </td>
-                          </tr>
-                        ))}
+                        {donationViewMode === 'grouped'
+                          ? pagedGroupedYearDonations.map((g) => (
+                              <tr key={g.key} className="premium-table-row">
+                                <td className="px-4 py-3">
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedDonorName(g.donorName)}
+                                    className="font-semibold text-stone-900 dark:text-stone-100 hover:text-saffron-700 dark:hover:text-amber-400 hover:underline text-left cursor-pointer"
+                                  >
+                                    {g.donorName}
+                                  </button>
+                                  {g.entryCount > 1 && (
+                                    <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded-full bg-saffron-100 dark:bg-saffron-900/40 text-saffron-800 dark:text-amber-300 font-semibold tabular-nums">
+                                      {g.entryCount} {lang === 'mr' ? 'देणग्या' : 'entries'}
+                                    </span>
+                                  )}
+                                  {!g.hasCompleted && g.hasPending && (
+                                    <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 font-semibold">
+                                      Pending
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-4 py-3 font-mono text-xs text-stone-600 dark:text-stone-400 whitespace-nowrap">
+                                  {formatDonorDateSpan(g.earliestDate, g.latestDate)}
+                                </td>
+                                <td className="px-4 py-3 text-right font-mono font-bold tabular-nums">
+                                  <span
+                                    className={
+                                      g.hasCompleted
+                                        ? 'text-emerald-700 dark:text-emerald-400'
+                                        : 'text-amber-700 dark:text-amber-400'
+                                    }
+                                  >
+                                    {formatINR(g.hasCompleted ? g.completedAmount : g.pendingAmount)}
+                                  </span>
+                                  {g.hasCompleted && g.hasPending && (
+                                    <span className="block text-[10.5px] font-semibold text-amber-700 dark:text-amber-400">
+                                      +{formatINR(g.pendingAmount)} Pending
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-4 py-3 text-xs text-stone-700 dark:text-stone-300">
+                                  {g.paymentMethods.join(', ')}
+                                </td>
+                                <td className="px-4 py-3 font-mono text-xs text-stone-600 dark:text-stone-400">
+                                  {g.entryCount > 1
+                                    ? `${g.entryCount} ${lang === 'mr' ? 'पावत्या' : 'receipts'}`
+                                    : g.latestReceiptNo}
+                                </td>
+                              </tr>
+                            ))
+                          : pagedYearDonations.map((d: Donation) => (
+                              <tr key={d.id} className="premium-table-row">
+                                <td className="px-4 py-3">
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedDonorName(d.donorName)}
+                                    className="font-semibold text-stone-900 dark:text-stone-100 hover:text-saffron-700 dark:hover:text-amber-400 hover:underline text-left cursor-pointer"
+                                  >
+                                    {d.donorName}
+                                  </button>
+                                  {d.status === 'Pending' && (
+                                    <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 font-semibold">
+                                      Pending
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-4 py-3 font-mono text-xs text-stone-600 dark:text-stone-400">
+                                  {formatDate(d.date)}
+                                </td>
+                                <td className="px-4 py-3 text-right font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                                  {formatINR(d.amount)}
+                                </td>
+                                <td className="px-4 py-3 text-xs text-stone-700 dark:text-stone-300">
+                                  {d.paymentMethod}
+                                </td>
+                                <td className="px-4 py-3 font-mono text-xs text-stone-600 dark:text-stone-400">
+                                  {d.receiptNo}
+                                </td>
+                              </tr>
+                            ))}
                       </tbody>
                     </table>
                   </div>
 
                   {/* Mobile Responsive Cards */}
                   <div className="md:hidden divide-y divide-stone-200/80 dark:divide-stone-800">
-                    {pagedYearDonations.map((d) => (
-                      <div key={d.id} className="p-4 flex items-center justify-between gap-3">
-                        <div className="min-w-0">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedDonorName(d.donorName)}
-                            className="font-semibold text-[19px] text-stone-900 dark:text-stone-100 hover:underline text-left leading-snug break-words block max-w-full cursor-pointer py-0.5"
-                          >
-                            {d.donorName}
-                          </button>
-                          <p className="text-[15px] text-stone-500 mt-0.5 font-mono truncate">
-                            {formatDate(d.date)} · {d.paymentMethod} · #{d.receiptNo}
-                          </p>
-                        </div>
-                        <div className="text-right shrink-0">
-                          <div className="font-mono font-bold text-[20px] text-emerald-700 dark:text-emerald-400">
-                            {formatINR(d.amount)}
+                    {donationViewMode === 'grouped'
+                      ? pagedGroupedYearDonations.map((g) => (
+                          <div key={g.key} className="p-4 flex items-center justify-between gap-3">
+                            <div className="min-w-0">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedDonorName(g.donorName)}
+                                className="font-semibold text-[19px] text-stone-900 dark:text-stone-100 hover:underline text-left leading-snug break-words block max-w-full cursor-pointer py-0.5"
+                              >
+                                {g.donorName}
+                              </button>
+                              <p className="text-[15px] text-stone-500 mt-0.5 font-mono truncate">
+                                {g.entryCount > 1
+                                  ? `${g.entryCount} ${lang === 'mr' ? 'देणग्या' : 'entries'} · ${formatDonorDateSpan(g.earliestDate, g.latestDate)}`
+                                  : `${formatDate(g.latestDate)} · ${g.paymentMethods[0] || ''} · #${g.latestReceiptNo}`}
+                              </p>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <div
+                                className={`font-mono font-bold text-[20px] ${
+                                  g.hasCompleted
+                                    ? 'text-emerald-700 dark:text-emerald-400'
+                                    : 'text-amber-700 dark:text-amber-400'
+                                }`}
+                              >
+                                {formatINR(g.hasCompleted ? g.completedAmount : g.pendingAmount)}
+                              </div>
+                              {g.hasCompleted && g.hasPending && (
+                                <span className="text-xs font-mono text-amber-700 dark:text-amber-400 font-semibold block">
+                                  +{formatINR(g.pendingAmount)} Pending
+                                </span>
+                              )}
+                              {!g.hasCompleted && g.hasPending && (
+                                <span className="text-sm text-amber-700 font-semibold">Pending</span>
+                              )}
+                            </div>
                           </div>
-                          {d.status === 'Pending' && (
-                            <span className="text-sm text-amber-700 font-semibold">Pending</span>
-                          )}
-                        </div>
-                      </div>
-                    ))}
+                        ))
+                      : pagedYearDonations.map((d) => (
+                          <div key={d.id} className="p-4 flex items-center justify-between gap-3">
+                            <div className="min-w-0">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedDonorName(d.donorName)}
+                                className="font-semibold text-[19px] text-stone-900 dark:text-stone-100 hover:underline text-left leading-snug break-words block max-w-full cursor-pointer py-0.5"
+                              >
+                                {d.donorName}
+                              </button>
+                              <p className="text-[15px] text-stone-500 mt-0.5 font-mono truncate">
+                                {formatDate(d.date)} · {d.paymentMethod} · #{d.receiptNo}
+                              </p>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <div className="font-mono font-bold text-[20px] text-emerald-700 dark:text-emerald-400">
+                                {formatINR(d.amount)}
+                              </div>
+                              {d.status === 'Pending' && (
+                                <span className="text-sm text-amber-700 font-semibold">Pending</span>
+                              )}
+                            </div>
+                          </div>
+                        ))}
                   </div>
 
                   <PaginationBar
                     page={safePage}
                     totalPages={totalPages}
-                    totalItems={yearDonations.length}
+                    totalItems={displayCount}
                     pageSize={PAGE_SIZE}
                     onPageChange={setPage}
                   />

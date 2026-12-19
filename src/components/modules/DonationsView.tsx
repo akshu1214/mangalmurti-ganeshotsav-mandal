@@ -1,7 +1,22 @@
-import { CheckCircle2, Clock, Download, HeartHandshake, Pencil, Plus, Printer, Search, Trash2 } from 'lucide-react';
+import {
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  Download,
+  HeartHandshake,
+  Layers,
+  Pencil,
+  Plus,
+  Printer,
+  Search,
+  Trash2,
+  Users,
+} from 'lucide-react';
+import { motion } from 'motion/react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { api } from '../../lib/api';
+import { formatDonorDateSpan, groupDonationsByDonor, type GroupedDonor } from '../../lib/donorGrouping';
 import { downloadDonationReceiptPDF } from '../../lib/exports';
 import { useI18n } from '../../lib/i18n';
 import {
@@ -89,6 +104,8 @@ export function DonationsView({
   const debouncedSearch = useDebouncedValue(search, 200);
   const [yearFilter, setYearFilter] = useState<string>('All');
   const [paymentFilter, setPaymentFilter] = useState<'All' | PaymentMethod>('All');
+  const [viewMode, setViewMode] = useState<'grouped' | 'individual'>('grouped');
+  const [activeDonorKey, setActiveDonorKey] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Donation | null>(null);
@@ -103,7 +120,7 @@ export function DonationsView({
 
   useEffect(() => {
     setPage(1);
-  }, [debouncedSearch, yearFilter, paymentFilter]);
+  }, [debouncedSearch, yearFilter, paymentFilter, viewMode]);
 
   const availableYears = useMemo(
     () =>
@@ -185,11 +202,22 @@ export function DonationsView({
     });
   }, [donations, debouncedSearch, yearFilter, paymentFilter]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const groupedDonors = useMemo(() => groupDonationsByDonor(filtered), [filtered]);
+  const activeDonorGroup = useMemo(
+    () => (activeDonorKey ? groupedDonors.find((g) => g.key === activeDonorKey) || null : null),
+    [activeDonorKey, groupedDonors],
+  );
+
+  const displayCount = viewMode === 'grouped' ? groupedDonors.length : filtered.length;
+  const totalPages = Math.max(1, Math.ceil(displayCount / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const pagedDonations = useMemo(
     () => filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
     [filtered, safePage],
+  );
+  const pagedGroupedDonors = useMemo(
+    () => groupedDonors.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
+    [groupedDonors, safePage],
   );
 
   const totalCollected = useMemo(
@@ -213,6 +241,23 @@ export function DonationsView({
     setEditing(null);
     setForm({
       ...EMPTY_FORM,
+      date: todayYmd(),
+      festivalYear: yearFilter !== 'All' ? yearFilter : String(currentYear),
+    });
+    setErrors({});
+    setModalOpen(true);
+  };
+
+  const openAddForDonor = (group: GroupedDonor) => {
+    if (!permissions.canRecordDonation) {
+      onRequireAuth();
+      return;
+    }
+    setEditing(null);
+    setForm({
+      ...EMPTY_FORM,
+      donorName: group.donorName,
+      donorPhone: group.donorPhone || '',
       date: todayYmd(),
       festivalYear: yearFilter !== 'All' ? yearFilter : String(currentYear),
     });
@@ -326,7 +371,11 @@ export function DonationsView({
           </h1>
           <div className="mt-1 space-y-1 sm:space-y-0">
             <p className="text-base sm:text-sm text-stone-600 dark:text-stone-400 tabular-nums leading-relaxed">
-              देणगी नोंदी · {filtered.length}
+              {viewMode === 'grouped'
+                ? `देणगी नोंदी · ${groupedDonors.length} ${lang === 'mr' ? 'देणगीदार' : groupedDonors.length === 1 ? 'donor' : 'donors'}${
+                    groupedDonors.length !== filtered.length ? ` (${filtered.length} ${lang === 'mr' ? 'नोंदी' : 'entries'})` : ''
+                  }`
+                : `देणगी नोंदी · ${filtered.length}`}
               <span className="hidden sm:inline">
                 {' '}·{' '}
                 <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">
@@ -410,6 +459,46 @@ export function DonationsView({
             ))}
           </Select>
         </div>
+
+        {/* View Mode Switch: By Donor (Default) vs All Individual Entries */}
+        <div
+          role="tablist"
+          aria-label="Donation view mode"
+          className="inline-flex items-center p-1 rounded-xl bg-stone-100/90 dark:bg-stone-900/80 border border-stone-200/80 dark:border-stone-800 sm:ml-auto shrink-0 self-start sm:self-auto"
+        >
+          {(
+            [
+              { id: 'grouped', label: lang === 'mr' ? 'देणगीदारानुसार' : 'By Donor', Icon: Users },
+              { id: 'individual', label: lang === 'mr' ? 'सर्व नोंदी' : 'All Entries', Icon: Layers },
+            ] as const
+          ).map(({ id, label, Icon }) => {
+            const active = viewMode === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setViewMode(id)}
+                className={`relative inline-flex items-center gap-1.5 px-3.5 sm:px-3 py-2 sm:py-1.5 rounded-lg text-[14px] sm:text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  active
+                    ? 'text-[#5A1818] dark:text-amber-200'
+                    : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="donations-view-pill"
+                    transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                    className="absolute inset-0 rounded-lg bg-white dark:bg-[#231C17] shadow-xs border border-amber-200/80 dark:border-amber-800/50"
+                  />
+                )}
+                <Icon className="w-3.5 h-3.5 relative z-10 shrink-0" />
+                <span className="relative z-10">{label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Minimal Attractive Donation Cards */}
@@ -437,86 +526,244 @@ export function DonationsView({
         <div className="space-y-4">
         <Reveal direction="up" delay={30}>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
-          {pagedDonations.map((d, idx) => (
-            <div
-              key={d.id}
-              style={{ animationDelay: `${Math.min((idx % 6) * 45, 240)}ms` }}
-              className="smooth-hover-card card-festive-sheen stagger-card-in rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#1B1714] px-4 py-4 sm:px-5 sm:py-4 shadow-[0_2px_10px_-4px_rgba(43,22,8,0.08)] dark:shadow-[0_4px_14px_-6px_rgba(0,0,0,0.42)] hover:border-saffron-300/80 dark:hover:border-amber-700/60 flex flex-col justify-between gap-3 min-w-0"
-            >
-              <div className="flex items-start justify-between gap-3 min-w-0">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-                    <p className="text-[19px] sm:text-[15px] font-semibold leading-snug text-stone-900 dark:text-stone-50 truncate">
-                      {d.donorName}
-                    </p>
-                    {d.status === 'Pending' && (
-                      <span className="inline-flex items-center gap-1 text-sm sm:text-[11px] font-semibold text-amber-700 dark:text-amber-400 shrink-0">
-                        <Clock className="w-4 h-4 sm:w-3 sm:h-3" />
-                        Pending
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[15px] sm:text-xs text-stone-600 dark:text-stone-400 mt-1 truncate leading-snug">
-                    {formatDate(d.date)} · {d.paymentMethod}
-                    {d.receiptNo ? ` · ${d.receiptNo}` : ''}
-                  </p>
-                  {d.notes && (
-                    <p className="text-[15px] sm:text-xs text-stone-600 dark:text-stone-400 mt-1 line-clamp-2 sm:line-clamp-1 leading-relaxed">
-                      {d.notes}
-                    </p>
-                  )}
-                </div>
-                <span
-                  className={`font-mono tabular-nums text-[22px] sm:text-base font-bold shrink-0 leading-tight ${
-                    d.status === 'Pending'
-                      ? 'text-amber-700 dark:text-amber-400'
-                      : 'text-emerald-700 dark:text-emerald-400'
-                  }`}
-                >
-                  {formatINR(d.amount)}
-                </span>
-              </div>
+          {viewMode === 'grouped'
+            ? pagedGroupedDonors.map((group, idx) => {
+                if (group.entryCount === 1) {
+                  const d = group.entries[0];
+                  return (
+                    <div
+                      key={group.key}
+                      style={{ animationDelay: `${Math.min((idx % 6) * 45, 240)}ms` }}
+                      className="smooth-hover-card card-festive-sheen stagger-card-in rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#1B1714] px-4 py-4 sm:px-5 sm:py-4 shadow-[0_2px_10px_-4px_rgba(43,22,8,0.08)] dark:shadow-[0_4px_14px_-6px_rgba(0,0,0,0.42)] hover:border-saffron-300/80 dark:hover:border-amber-700/60 flex flex-col justify-between gap-3 min-w-0"
+                    >
+                      <div className="flex items-start justify-between gap-3 min-w-0">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+                            <p className="text-[19px] sm:text-[15px] font-semibold leading-snug text-stone-900 dark:text-stone-50 truncate">
+                              {d.donorName}
+                            </p>
+                            {d.status === 'Pending' && (
+                              <span className="inline-flex items-center gap-1 text-sm sm:text-[11px] font-semibold text-amber-700 dark:text-amber-400 shrink-0">
+                                <Clock className="w-4 h-4 sm:w-3 sm:h-3" />
+                                Pending
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[15px] sm:text-xs text-stone-600 dark:text-stone-400 mt-1 truncate leading-snug">
+                            {formatDate(d.date)} · {d.paymentMethod}
+                            {d.receiptNo ? ` · ${d.receiptNo}` : ''}
+                          </p>
+                          {d.notes && (
+                            <p className="text-[15px] sm:text-xs text-stone-600 dark:text-stone-400 mt-1 line-clamp-2 sm:line-clamp-1 leading-relaxed">
+                              {d.notes}
+                            </p>
+                          )}
+                        </div>
+                        <span
+                          className={`font-mono tabular-nums text-[22px] sm:text-base font-bold shrink-0 leading-tight ${
+                            d.status === 'Pending'
+                              ? 'text-amber-700 dark:text-amber-400'
+                              : 'text-emerald-700 dark:text-emerald-400'
+                          }`}
+                        >
+                          {formatINR(d.amount)}
+                        </span>
+                      </div>
 
-              <div className="flex items-center justify-between pt-2.5 border-t border-stone-100 dark:border-stone-800/80">
-                <span className="text-sm sm:text-[11px] font-mono text-stone-500 dark:text-stone-400 truncate">
-                  {d.donorPhone || d.receiptNo}
-                </span>
-                <div className="flex items-center gap-1 shrink-0 -mr-1">
-                  <button
-                    type="button"
-                    onClick={() => setReceiptDonation(d)}
-                    aria-label={`Receipt for ${d.donorName}`}
-                    title="Receipt · पावती"
-                    className="h-12 w-12 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 active:scale-95 transition-all cursor-pointer"
+                      <div className="flex items-center justify-between pt-2.5 border-t border-stone-100 dark:border-stone-800/80">
+                        <span className="text-sm sm:text-[11px] font-mono text-stone-500 dark:text-stone-400 truncate">
+                          {d.donorPhone || d.receiptNo}
+                        </span>
+                        <div className="flex items-center gap-1 shrink-0 -mr-1">
+                          <button
+                            type="button"
+                            onClick={() => setReceiptDonation(d)}
+                            aria-label={`Receipt for ${d.donorName}`}
+                            title="Receipt · पावती"
+                            className="h-12 w-12 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 active:scale-95 transition-all cursor-pointer"
+                          >
+                            <Printer className="w-5 h-5 sm:w-4 sm:h-4" />
+                          </button>
+                          {permissions.canEditDonation && (
+                            <button
+                              type="button"
+                              onClick={() => openEdit(d)}
+                              aria-label={`Edit ${d.donorName}`}
+                              title="Edit · संपादित करा"
+                              className="h-12 w-12 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 active:scale-95 transition-all cursor-pointer"
+                            >
+                              <Pencil className="w-5 h-5 sm:w-4 sm:h-4" />
+                            </button>
+                          )}
+                          {permissions.canDeleteDonation && (
+                            <button
+                              type="button"
+                              onClick={() => requestDelete(d)}
+                              aria-label={`Delete ${d.donorName}`}
+                              title="Delete · हटवा"
+                              className="h-12 w-12 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 active:scale-95 transition-all cursor-pointer"
+                            >
+                              <Trash2 className="w-5 h-5 sm:w-4 sm:h-4" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                }
+
+                const primaryAmount = group.hasCompleted ? group.completedAmount : group.pendingAmount;
+                const primaryIsPending = !group.hasCompleted && group.hasPending;
+
+                return (
+                  <div
+                    key={group.key}
+                    style={{ animationDelay: `${Math.min((idx % 6) * 45, 240)}ms` }}
+                    className="group smooth-hover-card card-festive-sheen stagger-card-in rounded-2xl border border-amber-200/85 dark:border-amber-800/50 bg-gradient-to-br from-white via-white to-amber-50/40 dark:from-[#1B1714] dark:via-[#1B1714] dark:to-amber-950/15 px-4 py-4 sm:px-5 sm:py-4 shadow-[0_2px_12px_-4px_rgba(234,88,12,0.12)] dark:shadow-[0_4px_14px_-6px_rgba(0,0,0,0.45)] hover:border-saffron-400/85 dark:hover:border-amber-600/70 flex flex-col justify-between gap-3 min-w-0"
                   >
-                    <Printer className="w-5 h-5 sm:w-4 sm:h-4" />
-                  </button>
-                  {permissions.canEditDonation && (
                     <button
                       type="button"
-                      onClick={() => openEdit(d)}
-                      aria-label={`Edit ${d.donorName}`}
-                      title="Edit · संपादित करा"
-                      className="h-12 w-12 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 active:scale-95 transition-all cursor-pointer"
+                      onClick={() => setActiveDonorKey(group.key)}
+                      className="text-left flex items-start justify-between gap-3 min-w-0 w-full cursor-pointer"
                     >
-                      <Pencil className="w-5 h-5 sm:w-4 sm:h-4" />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+                          <p className="text-[19px] sm:text-[15px] font-semibold leading-snug text-stone-900 dark:text-stone-50 truncate group-hover:text-[#5A1818] dark:group-hover:text-amber-300 transition-colors">
+                            {group.donorName}
+                          </p>
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-saffron-100/90 dark:bg-saffron-900/40 text-saffron-800 dark:text-amber-300 text-xs sm:text-[11px] font-semibold tabular-nums shrink-0">
+                            {group.entryCount} {lang === 'mr' ? 'देणग्या' : 'donations'}
+                          </span>
+                        </div>
+                        <p className="text-[15px] sm:text-xs text-stone-600 dark:text-stone-400 mt-1 truncate leading-snug">
+                          {formatDonorDateSpan(group.earliestDate, group.latestDate)}
+                        </p>
+                        <p className="text-[14px] sm:text-[11px] text-stone-500 dark:text-stone-400 mt-0.5 truncate">
+                          {group.paymentMethods.join(' · ')}
+                          {group.festivalYears.length > 1 ? ` · ${group.festivalYears.join(', ')}` : ''}
+                        </p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <span
+                          className={`font-mono tabular-nums text-[22px] sm:text-base font-bold leading-tight block ${
+                            primaryIsPending
+                              ? 'text-amber-700 dark:text-amber-400'
+                              : 'text-emerald-700 dark:text-emerald-400'
+                          }`}
+                        >
+                          {formatINR(primaryAmount)}
+                        </span>
+                        {group.hasCompleted && group.hasPending && (
+                          <span className="inline-flex items-center justify-end gap-1 text-xs sm:text-[10.5px] font-mono font-semibold text-amber-700 dark:text-amber-400 mt-0.5">
+                            <Clock className="w-3 h-3 shrink-0" />
+                            +{formatINR(group.pendingAmount)} Pending
+                          </span>
+                        )}
+                        {primaryIsPending && (
+                          <span className="inline-flex items-center justify-end gap-1 text-xs sm:text-[10.5px] font-semibold text-amber-700 dark:text-amber-400 mt-0.5">
+                            <Clock className="w-3 h-3 shrink-0" />
+                            Pending
+                          </span>
+                        )}
+                      </div>
                     </button>
-                  )}
-                  {permissions.canDeleteDonation && (
-                    <button
-                      type="button"
-                      onClick={() => requestDelete(d)}
-                      aria-label={`Delete ${d.donorName}`}
-                      title="Delete · हटवा"
-                      className="h-12 w-12 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 active:scale-95 transition-all cursor-pointer"
+
+                    <div className="flex items-center justify-between pt-2.5 border-t border-amber-100/90 dark:border-stone-800/80 gap-2">
+                      <span className="text-sm sm:text-[11px] font-mono text-stone-500 dark:text-stone-400 truncate">
+                        {group.donorPhone || group.latestReceiptNo}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setActiveDonorKey(group.key)}
+                        className="inline-flex items-center gap-1 min-h-[40px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-xl text-sm sm:text-xs font-semibold text-saffron-700 dark:text-amber-300 hover:bg-saffron-100/70 dark:hover:bg-amber-950/50 active:scale-95 transition-all cursor-pointer shrink-0 whitespace-nowrap"
+                      >
+                        <span>{lang === 'mr' ? `${group.entryCount} नोंदी पहा` : `View ${group.entryCount} entries`}</span>
+                        <ChevronRight className="w-4 h-4 sm:w-3.5 sm:h-3.5 transition-transform group-hover:translate-x-0.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            : pagedDonations.map((d, idx) => (
+                <div
+                  key={d.id}
+                  style={{ animationDelay: `${Math.min((idx % 6) * 45, 240)}ms` }}
+                  className="smooth-hover-card card-festive-sheen stagger-card-in rounded-2xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-[#1B1714] px-4 py-4 sm:px-5 sm:py-4 shadow-[0_2px_10px_-4px_rgba(43,22,8,0.08)] dark:shadow-[0_4px_14px_-6px_rgba(0,0,0,0.42)] hover:border-saffron-300/80 dark:hover:border-amber-700/60 flex flex-col justify-between gap-3 min-w-0"
+                >
+                  <div className="flex items-start justify-between gap-3 min-w-0">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+                        <p className="text-[19px] sm:text-[15px] font-semibold leading-snug text-stone-900 dark:text-stone-50 truncate">
+                          {d.donorName}
+                        </p>
+                        {d.status === 'Pending' && (
+                          <span className="inline-flex items-center gap-1 text-sm sm:text-[11px] font-semibold text-amber-700 dark:text-amber-400 shrink-0">
+                            <Clock className="w-4 h-4 sm:w-3 sm:h-3" />
+                            Pending
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[15px] sm:text-xs text-stone-600 dark:text-stone-400 mt-1 truncate leading-snug">
+                        {formatDate(d.date)} · {d.paymentMethod}
+                        {d.receiptNo ? ` · ${d.receiptNo}` : ''}
+                      </p>
+                      {d.notes && (
+                        <p className="text-[15px] sm:text-xs text-stone-600 dark:text-stone-400 mt-1 line-clamp-2 sm:line-clamp-1 leading-relaxed">
+                          {d.notes}
+                        </p>
+                      )}
+                    </div>
+                    <span
+                      className={`font-mono tabular-nums text-[22px] sm:text-base font-bold shrink-0 leading-tight ${
+                        d.status === 'Pending'
+                          ? 'text-amber-700 dark:text-amber-400'
+                          : 'text-emerald-700 dark:text-emerald-400'
+                      }`}
                     >
-                      <Trash2 className="w-5 h-5 sm:w-4 sm:h-4" />
-                    </button>
-                  )}
+                      {formatINR(d.amount)}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-2.5 border-t border-stone-100 dark:border-stone-800/80">
+                    <span className="text-sm sm:text-[11px] font-mono text-stone-500 dark:text-stone-400 truncate">
+                      {d.donorPhone || d.receiptNo}
+                    </span>
+                    <div className="flex items-center gap-1 shrink-0 -mr-1">
+                      <button
+                        type="button"
+                        onClick={() => setReceiptDonation(d)}
+                        aria-label={`Receipt for ${d.donorName}`}
+                        title="Receipt · पावती"
+                        className="h-12 w-12 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 active:scale-95 transition-all cursor-pointer"
+                      >
+                        <Printer className="w-5 h-5 sm:w-4 sm:h-4" />
+                      </button>
+                      {permissions.canEditDonation && (
+                        <button
+                          type="button"
+                          onClick={() => openEdit(d)}
+                          aria-label={`Edit ${d.donorName}`}
+                          title="Edit · संपादित करा"
+                          className="h-12 w-12 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 active:scale-95 transition-all cursor-pointer"
+                        >
+                          <Pencil className="w-5 h-5 sm:w-4 sm:h-4" />
+                        </button>
+                      )}
+                      {permissions.canDeleteDonation && (
+                        <button
+                          type="button"
+                          onClick={() => requestDelete(d)}
+                          aria-label={`Delete ${d.donorName}`}
+                          title="Delete · हटवा"
+                          className="h-12 w-12 sm:h-9 sm:w-9 rounded-xl inline-flex items-center justify-center text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 active:scale-95 transition-all cursor-pointer"
+                        >
+                          <Trash2 className="w-5 h-5 sm:w-4 sm:h-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </div>
-          ))}
+              ))}
         </div>
         </Reveal>
         {totalPages > 1 && (
@@ -524,7 +771,7 @@ export function DonationsView({
             <PaginationBar
               page={safePage}
               totalPages={totalPages}
-              totalItems={filtered.length}
+              totalItems={displayCount}
               pageSize={PAGE_SIZE}
               onPageChange={setPage}
             />
@@ -873,6 +1120,171 @@ export function DonationsView({
                 <Printer className="w-4 h-4" />
                 Download PDF
               </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Combined Donor History Modal (Individual Monthly / Repeat Entries) */}
+      <Modal
+        open={Boolean(activeDonorGroup)}
+        onClose={() => setActiveDonorKey(null)}
+        title={activeDonorGroup ? activeDonorGroup.donorName : ''}
+        subtitle={
+          activeDonorGroup
+            ? [
+                activeDonorGroup.donorPhone || undefined,
+                `${activeDonorGroup.entryCount} ${lang === 'mr' ? 'देणग्या' : activeDonorGroup.entryCount === 1 ? 'donation' : 'donations'}`,
+              ]
+                .filter(Boolean)
+                .join(' · ')
+            : undefined
+        }
+        maxWidth="lg"
+        footer={
+          activeDonorGroup ? (
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2.5">
+              <Button
+                variant="outline"
+                onClick={() => setActiveDonorKey(null)}
+                className="w-full sm:w-auto rounded-xl"
+              >
+                Close · बंद करा
+              </Button>
+              {permissions.canRecordDonation && (
+                <Button
+                  onClick={() => openAddForDonor(activeDonorGroup)}
+                  className="w-full sm:w-auto rounded-xl"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Add donation · देणगी जोडा</span>
+                </Button>
+              )}
+            </div>
+          ) : undefined
+        }
+      >
+        {activeDonorGroup && (
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-amber-200/90 dark:border-amber-800/60 bg-amber-50/55 dark:bg-amber-950/20 p-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-[14px] sm:text-xs text-stone-600 dark:text-stone-400">
+                  {yearFilter === 'All'
+                    ? lang === 'mr'
+                      ? 'एकूण देणगी'
+                      : 'Total Contribution'
+                    : lang === 'mr'
+                      ? `${yearFilter} मधील एकूण देणगी`
+                      : `Total in ${yearFilter}`}
+                </p>
+                <p
+                  className={`font-mono tabular-nums text-[28px] sm:text-2xl font-bold leading-tight mt-0.5 ${
+                    activeDonorGroup.hasCompleted
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : 'text-amber-700 dark:text-amber-400'
+                  }`}
+                >
+                  {formatINR(
+                    activeDonorGroup.hasCompleted
+                      ? activeDonorGroup.completedAmount
+                      : activeDonorGroup.pendingAmount,
+                  )}
+                </p>
+                {activeDonorGroup.hasCompleted && activeDonorGroup.hasPending && (
+                  <p className="text-[13px] sm:text-xs font-mono font-semibold text-amber-700 dark:text-amber-400 mt-0.5">
+                    + {formatINR(activeDonorGroup.pendingAmount)} Pending
+                  </p>
+                )}
+              </div>
+              <div className="text-right text-[14px] sm:text-xs text-stone-600 dark:text-stone-400">
+                <p className="font-semibold text-stone-800 dark:text-stone-200 tabular-nums">
+                  {activeDonorGroup.entryCount} {lang === 'mr' ? 'पावत्या' : 'entries'}
+                </p>
+                <p className="font-mono mt-0.5">
+                  {formatDonorDateSpan(activeDonorGroup.earliestDate, activeDonorGroup.latestDate)}
+                </p>
+              </div>
+            </div>
+
+            <div className="divide-y divide-stone-200/80 dark:divide-stone-800 max-h-[52vh] overflow-y-auto pr-1">
+              {activeDonorGroup.entries.map((d) => (
+                <div
+                  key={d.id}
+                  className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <span className="font-mono text-[15px] sm:text-xs font-semibold text-stone-900 dark:text-stone-100">
+                        {formatDate(d.date)}
+                      </span>
+                      <span className="text-[14px] sm:text-xs text-stone-500 dark:text-stone-400">
+                        {d.paymentMethod}
+                      </span>
+                      {d.receiptNo && (
+                        <span className="font-mono text-[13px] sm:text-[11px] text-stone-500 dark:text-stone-400">
+                          · {d.receiptNo}
+                        </span>
+                      )}
+                      {d.status === 'Pending' && (
+                        <span className="inline-flex items-center gap-1 text-xs sm:text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+                          <Clock className="w-3 h-3" />
+                          Pending
+                        </span>
+                      )}
+                    </div>
+                    {d.notes && (
+                      <p className="text-[14px] sm:text-xs text-stone-600 dark:text-stone-400 mt-0.5 leading-snug">
+                        {d.notes}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+                    <span
+                      className={`font-mono tabular-nums text-[19px] sm:text-sm font-bold ${
+                        d.status === 'Pending'
+                          ? 'text-amber-700 dark:text-amber-400'
+                          : 'text-emerald-700 dark:text-emerald-400'
+                      }`}
+                    >
+                      {formatINR(d.amount)}
+                    </span>
+                    <div className="flex items-center gap-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setReceiptDonation(d)}
+                        aria-label={`Receipt ${d.receiptNo}`}
+                        title="Receipt · पावती"
+                        className="h-10 w-10 sm:h-8 sm:w-8 rounded-lg inline-flex items-center justify-center text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 active:scale-95 transition-all cursor-pointer"
+                      >
+                        <Printer className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                      </button>
+                      {permissions.canEditDonation && (
+                        <button
+                          type="button"
+                          onClick={() => openEdit(d)}
+                          aria-label={`Edit ${d.receiptNo}`}
+                          title="Edit · संपादित करा"
+                          className="h-10 w-10 sm:h-8 sm:w-8 rounded-lg inline-flex items-center justify-center text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 active:scale-95 transition-all cursor-pointer"
+                        >
+                          <Pencil className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                        </button>
+                      )}
+                      {permissions.canDeleteDonation && (
+                        <button
+                          type="button"
+                          onClick={() => requestDelete(d)}
+                          aria-label={`Delete ${d.receiptNo}`}
+                          title="Delete · हटवा"
+                          className="h-10 w-10 sm:h-8 sm:w-8 rounded-lg inline-flex items-center justify-center text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 active:scale-95 transition-all cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         )}

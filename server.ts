@@ -6,9 +6,12 @@ import { z } from 'zod';
 import {
   buildClearSessionCookieHeader,
   buildSessionCookieHeader,
+  decodeTokenForRevocation,
   getPermissionsForRole,
+  getSessionSecretSource,
   hashPassword,
   isSafeMediaUrl,
+  logSessionSecretStartupWarning,
   maskAddress,
   maskEmail,
   maskPhone,
@@ -36,13 +39,18 @@ import {
   flushDatabaseStorage,
   generateNextMemberCode,
   generateNextReceiptNo,
+  getDeletionPolicyDiagnostics,
+  getOrCreatePersistentSessionSecret,
   getStorageDiagnostics,
   hasPendingDatabaseWrites,
   initDatabaseStorage,
   invalidateDatabaseCache,
+  isSessionJtiRevoked,
   loadDatabase,
   nextId,
   purgeAllBusinessData,
+  recordDeletionTombstones,
+  recordRevokedSessionToken,
   reloadFreshDatabaseForMutation,
   saveDatabase,
   stripPasswordHash,
@@ -607,10 +615,17 @@ function resolveAuthUser(req: AuthedRequest): StoredUser | undefined {
   }
 
   if (!token) return undefined;
-  const payload = verifyToken(token);
+  const db = loadDatabase();
+  const persistedSecret =
+    typeof db.authSessionSecret === 'string' && db.authSessionSecret.trim().length >= 32
+      ? db.authSessionSecret.trim()
+      : undefined;
+  const payload = verifyToken(token, {
+    persistentSecret: persistedSecret,
+    isJtiRevoked: (jti) => isSessionJtiRevoked(db, jti),
+  });
   if (!payload) return undefined;
 
-  const db = loadDatabase();
   if (payload.userId === 'env-super-admin') {
     if (!process.env.ADMIN_PASSCODE?.trim()) {
       return undefined;
@@ -634,6 +649,14 @@ function resolveAuthUser(req: AuthedRequest): StoredUser | undefined {
   req.authToken = token;
   req.authSource = source;
   return user;
+}
+
+function resolveSigningSecret(db: ReturnType<typeof loadDatabase>): string | undefined {
+  const source = getSessionSecretSource(db.authSessionSecret);
+  if (source === 'env-session-secret' || source === 'env-admin-passcode') {
+    return undefined;
+  }
+  return getOrCreatePersistentSessionSecret(db);
 }
 
 function attachOptionalAuth(req: AuthedRequest, _res: Response, next: NextFunction): void {
@@ -676,6 +699,23 @@ export async function createApp(options: CreateAppOptions = {}) {
   const isServerless = options.serverless ?? Boolean(process.env.VERCEL);
 
   await initDatabaseStorage();
+
+  const startupStorage = getStorageDiagnostics();
+  let hasPersistedSecret = false;
+  if (!startupStorage.supabaseConfigured || startupStorage.supabaseHydrated) {
+    try {
+      const startupDb = loadDatabase();
+      hasPersistedSecret =
+        typeof startupDb.authSessionSecret === 'string' &&
+        startupDb.authSessionSecret.trim().length >= 32;
+    } catch {
+      hasPersistedSecret = false;
+    }
+  }
+  logSessionSecretStartupWarning({
+    hasPersistedSecret,
+    storageMode: startupStorage.storageMode,
+  });
 
   const app = express();
   app.disable('x-powered-by');
@@ -819,14 +859,37 @@ export async function createApp(options: CreateAppOptions = {}) {
       storageMode: storage.storageMode,
       storageWarning:
         storage.storageMode === 'ephemeral-tmp'
-          ? 'Vercel is running without SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY. Temporary /tmp storage resets after inactivity.'
+          ? 'Vercel is running without SUPABASE_URL and SUPABASE_SECRET_KEY (or SUPABASE_SERVICE_ROLE_KEY). Temporary /tmp storage resets after inactivity.'
           : storage.supabaseConfigured && !storage.supabaseHydrated
-            ? 'Supabase is configured but currently unreachable. Verify SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, and public.mandal_state table.'
+            ? 'Supabase is configured but currently unreachable. Verify SUPABASE_URL, SUPABASE_SECRET_KEY (or SUPABASE_SERVICE_ROLE_KEY), and public.mandal_state table.'
             : null,
       geminiConfigured: isGeminiConfigured(),
       emailOtpConfigured: isEmailOtpConfigured(),
       smsOtpConfigured: isSmsOtpConfigured(),
+      sessionSecretConfigured: Boolean(
+        process.env.SESSION_SECRET?.trim() && process.env.SESSION_SECRET.trim().length >= 16,
+      ),
+      sessionSecretSource: (() => {
+        if (storage.supabaseConfigured && !storage.supabaseHydrated) {
+          return getSessionSecretSource(undefined);
+        }
+        try {
+          return getSessionSecretSource(loadDatabase().authSessionSecret);
+        } catch {
+          return getSessionSecretSource(undefined);
+        }
+      })(),
+      persistentRevocationEnabled: true,
       runtime: isServerless ? 'vercel-serverless' : 'node-server',
+      deletionPolicy:
+        storage.supabaseConfigured && !storage.supabaseHydrated
+          ? {
+              tombstoneLedgerEnabled: true,
+              freshReadAfterWriteEnabled: true,
+              zeroSeedRestoration: true,
+              status: 'awaiting-supabase-hydration',
+            }
+          : getDeletionPolicyDiagnostics(loadDatabase()),
     });
   });
 
@@ -892,9 +955,10 @@ export async function createApp(options: CreateAppOptions = {}) {
       module: 'Security',
       summary: `Initial Super Admin password claimed (${emailLower})`,
     });
+    const signingSecret = resolveSigningSecret(db);
     saveDatabase(db);
 
-    const token = signToken(newUser.id, newUser.role);
+    const token = signToken(newUser.id, newUser.role, signingSecret);
     res.append('Set-Cookie', buildSessionCookieHeader(token));
     res.status(201).json({
       token,
@@ -1229,8 +1293,9 @@ export async function createApp(options: CreateAppOptions = {}) {
         module: 'Security',
         summary: 'Super Admin signed in via ADMIN_PASSCODE',
       });
+      const signingSecret = resolveSigningSecret(db);
       saveDatabase(db);
-      const token = signToken(envUser.id, 'Super Admin');
+      const token = signToken(envUser.id, 'Super Admin', signingSecret);
       res.append('Set-Cookie', buildSessionCookieHeader(token));
       res.json({
         token,
@@ -1260,9 +1325,10 @@ export async function createApp(options: CreateAppOptions = {}) {
       module: 'Security',
       summary: 'Super Admin signed in',
     });
+    const signingSecret = resolveSigningSecret(db);
     saveDatabase(db);
 
-    const token = signToken(superAdmin.id, superAdmin.role);
+    const token = signToken(superAdmin.id, superAdmin.role, signingSecret);
     res.append('Set-Cookie', buildSessionCookieHeader(token));
     res.json({
       token,
@@ -1272,15 +1338,28 @@ export async function createApp(options: CreateAppOptions = {}) {
   });
 
   app.post('/api/auth/logout', attachOptionalAuth, (req: AuthedRequest, res) => {
-    if (req.authToken) {
-      revokeToken(req.authToken);
-    }
+    const db = loadDatabase();
+    const persistedSecret =
+      typeof db.authSessionSecret === 'string' && db.authSessionSecret.trim().length >= 32
+        ? db.authSessionSecret.trim()
+        : undefined;
+    let mutated = false;
+
+    const tokensToRevoke: string[] = [];
+    if (req.authToken) tokensToRevoke.push(req.authToken);
     const cookieToken = parseSessionCookie(req.headers.cookie);
-    if (cookieToken && cookieToken !== req.authToken) {
-      revokeToken(cookieToken);
+    if (cookieToken && cookieToken !== req.authToken) tokensToRevoke.push(cookieToken);
+
+    for (const tok of tokensToRevoke) {
+      const entry = decodeTokenForRevocation(tok, persistedSecret);
+      revokeToken(tok, entry?.jti);
+      if (entry) {
+        recordRevokedSessionToken(db, entry);
+        mutated = true;
+      }
     }
+
     if (req.authUser) {
-      const db = loadDatabase();
       appendAuditLog(db, {
         actorName: req.authUser.name,
         actorRole: req.authUser.role,
@@ -1288,6 +1367,10 @@ export async function createApp(options: CreateAppOptions = {}) {
         module: 'Security',
         summary: `${req.authUser.name} signed out`,
       });
+      mutated = true;
+    }
+
+    if (mutated) {
       saveDatabase(db);
     }
     res.append('Set-Cookie', buildClearSessionCookieHeader());
@@ -1382,10 +1465,19 @@ export async function createApp(options: CreateAppOptions = {}) {
       summary: 'Downloaded full Mandal database JSON backup',
     });
     saveDatabase(db);
-    const { users: _users, otpChallenges: _otpChallenges, ...exportable } = db;
+    const {
+      users: _users,
+      otpChallenges: _otpChallenges,
+      authSessionSecret: _authSessionSecret,
+      revokedSessionTokens: _revokedSessionTokens,
+      ...exportable
+    } = db;
     res.json({
       exportedAt: new Date().toISOString(),
       exportedBy: req.authUser!.name,
+      containsDeletionTombstones: true,
+      backupPolicy:
+        'Before restoring an older backup, preserve current deletionTombstones and remove any restored records matching tombstoned IDs or SHA-256 fingerprints.',
       data: exportable,
     });
   });
@@ -1518,6 +1610,16 @@ export async function createApp(options: CreateAppOptions = {}) {
       return;
     }
     const [removed] = db.members.splice(idx, 1);
+    recordDeletionTombstones(db, [
+      {
+        id: removed.id,
+        module: 'member',
+        title: removed.name,
+        personOrVendor: removed.name,
+        date: removed.joiningDate,
+        referenceNo: removed.memberCode,
+      },
+    ]);
     cleanupDeletedRecordReferences(db, [removed.id], [removed.id]);
     appendAuditLog(db, {
       actorName: req.authUser!.name,
@@ -1650,6 +1752,18 @@ export async function createApp(options: CreateAppOptions = {}) {
       return;
     }
     const [removed] = db.donations.splice(idx, 1);
+    recordDeletionTombstones(db, [
+      {
+        id: removed.id,
+        module: 'donation',
+        festivalYear: removed.festivalYear,
+        title: removed.donorName,
+        personOrVendor: removed.donorName,
+        amount: removed.amount,
+        date: removed.date,
+        referenceNo: removed.receiptNo,
+      },
+    ]);
     cleanupDeletedRecordReferences(db, [removed.id]);
     appendAuditLog(db, {
       actorName: req.authUser!.name,
@@ -1779,6 +1893,17 @@ export async function createApp(options: CreateAppOptions = {}) {
       return;
     }
     const [removed] = db.expenses.splice(idx, 1);
+    recordDeletionTombstones(db, [
+      {
+        id: removed.id,
+        module: 'expense',
+        festivalYear: removed.festivalYear,
+        title: removed.title,
+        personOrVendor: removed.vendorName,
+        amount: removed.amount,
+        date: removed.date,
+      },
+    ]);
     cleanupDeletedRecordReferences(db, [removed.id]);
     appendAuditLog(db, {
       actorName: req.authUser!.name,
@@ -1864,6 +1989,14 @@ export async function createApp(options: CreateAppOptions = {}) {
       return;
     }
     const [removed] = db.events.splice(idx, 1);
+    recordDeletionTombstones(db, [
+      {
+        id: removed.id,
+        module: 'event',
+        title: removed.name,
+        date: removed.date,
+      },
+    ]);
     cleanupDeletedRecordReferences(db, [removed.id]);
     appendAuditLog(db, {
       actorName: req.authUser!.name,
@@ -2009,6 +2142,15 @@ export async function createApp(options: CreateAppOptions = {}) {
       return;
     }
     const [removed] = db.inventory.splice(idx, 1);
+    recordDeletionTombstones(db, [
+      {
+        id: removed.id,
+        module: 'inventory',
+        title: removed.name,
+        date: removed.purchaseDate,
+      },
+    ]);
+    cleanupDeletedRecordReferences(db, [removed.id]);
     appendAuditLog(db, {
       actorName: req.authUser!.name,
       actorRole: req.authUser!.role,
@@ -2124,6 +2266,15 @@ export async function createApp(options: CreateAppOptions = {}) {
       return;
     }
     const [removed] = db.tasks.splice(idx, 1);
+    recordDeletionTombstones(db, [
+      {
+        id: removed.id,
+        module: 'task',
+        title: removed.title,
+        date: removed.deadline,
+      },
+    ]);
+    cleanupDeletedRecordReferences(db, [removed.id]);
     appendAuditLog(db, {
       actorName: req.authUser!.name,
       actorRole: req.authUser!.role,
@@ -2208,6 +2359,16 @@ export async function createApp(options: CreateAppOptions = {}) {
       return;
     }
     const [removed] = db.visitors.splice(idx, 1);
+    recordDeletionTombstones(db, [
+      {
+        id: removed.id,
+        module: 'visitor',
+        title: removed.date,
+        amount: removed.dailyCount,
+        date: removed.date,
+      },
+    ]);
+    cleanupDeletedRecordReferences(db, [removed.id]);
     appendAuditLog(db, {
       actorName: req.authUser!.name,
       actorRole: req.authUser!.role,
@@ -2297,6 +2458,15 @@ export async function createApp(options: CreateAppOptions = {}) {
       return;
     }
     const [removed] = db.volunteers.splice(idx, 1);
+    recordDeletionTombstones(db, [
+      {
+        id: removed.id,
+        module: 'volunteer',
+        title: removed.name,
+        personOrVendor: removed.name,
+      },
+    ]);
+    cleanupDeletedRecordReferences(db, [removed.id]);
     appendAuditLog(db, {
       actorName: req.authUser!.name,
       actorRole: req.authUser!.role,
@@ -2385,6 +2555,15 @@ export async function createApp(options: CreateAppOptions = {}) {
       return;
     }
     const [removed] = db.gallery.splice(idx, 1);
+    recordDeletionTombstones(db, [
+      {
+        id: removed.id,
+        module: 'gallery',
+        festivalYear: removed.year,
+        title: removed.title,
+        date: removed.uploadedAt ? removed.uploadedAt.slice(0, 10) : undefined,
+      },
+    ]);
     cleanupDeletedRecordReferences(db, [removed.id]);
     appendAuditLog(db, {
       actorName: req.authUser!.name,
@@ -2481,6 +2660,17 @@ export async function createApp(options: CreateAppOptions = {}) {
       return;
     }
     const [removed] = db.documents.splice(idx, 1);
+    recordDeletionTombstones(db, [
+      {
+        id: removed.id,
+        module: 'document',
+        festivalYear: removed.year,
+        title: removed.title,
+        personOrVendor: removed.issuedBy,
+        date: removed.issueDate,
+        referenceNo: removed.documentNo,
+      },
+    ]);
     cleanupDeletedRecordReferences(db, [removed.id]);
     appendAuditLog(db, {
       actorName: req.authUser!.name,

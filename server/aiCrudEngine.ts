@@ -26,9 +26,11 @@ import {
   generateNextMemberCode,
   generateNextReceiptNo,
   nextId,
+  recordDeletionTombstones,
   type MandalDatabase,
   type RecordCollectionKey,
   type StoredUser,
+  type TombstoneRecordDescriptor,
 } from './store.ts';
 import { checkRecordDuplicate, ensureFestivalYearExists } from './yearLedger.ts';
 
@@ -3393,6 +3395,7 @@ export function executeAiActionPlan(
   const allDeletedIds: string[] = [];
   const deletedMemberIds: string[] = [];
   const deletedChecks: Partial<Record<RecordCollectionKey, string[]>> = {};
+  const tombstones: TombstoneRecordDescriptor[] = [];
 
   for (const mod of modulesToCheck) {
     if (mod === 'donation') {
@@ -3403,6 +3406,18 @@ export function executeAiActionPlan(
         continue;
       }
       const ids = matched.map((d) => d.id);
+      tombstones.push(
+        ...matched.map((d) => ({
+          id: d.id,
+          module: 'donation' as const,
+          festivalYear: d.festivalYear,
+          title: d.donorName,
+          personOrVendor: d.donorName,
+          amount: d.amount,
+          date: d.date,
+          referenceNo: d.receiptNo,
+        })),
+      );
       db.donations = db.donations.filter((d) => !idSet.has(d.id));
       deletedChecks.donations = ids;
       allDeletedIds.push(...ids);
@@ -3415,6 +3430,17 @@ export function executeAiActionPlan(
         continue;
       }
       const ids = matched.map((e) => e.id);
+      tombstones.push(
+        ...matched.map((e) => ({
+          id: e.id,
+          module: 'expense' as const,
+          festivalYear: e.festivalYear,
+          title: e.title,
+          personOrVendor: e.vendorName,
+          amount: e.amount,
+          date: e.date,
+        })),
+      );
       db.expenses = db.expenses.filter((e) => !idSet.has(e.id));
       deletedChecks.expenses = ids;
       allDeletedIds.push(...ids);
@@ -3427,6 +3453,16 @@ export function executeAiActionPlan(
         continue;
       }
       const ids = matched.map((m) => m.id);
+      tombstones.push(
+        ...matched.map((m) => ({
+          id: m.id,
+          module: 'member' as const,
+          title: m.name,
+          personOrVendor: m.name,
+          date: m.joiningDate,
+          referenceNo: m.memberCode,
+        })),
+      );
       db.members = db.members.filter((m) => !idSet.has(m.id));
       deletedChecks.members = ids;
       deletedMemberIds.push(...ids);
@@ -3440,6 +3476,14 @@ export function executeAiActionPlan(
         continue;
       }
       const ids = matched.map((ev) => ev.id);
+      tombstones.push(
+        ...matched.map((ev) => ({
+          id: ev.id,
+          module: 'event' as const,
+          title: ev.name,
+          date: ev.date,
+        })),
+      );
       db.events = db.events.filter((ev) => !idSet.has(ev.id));
       deletedChecks.events = ids;
       allDeletedIds.push(...ids);
@@ -3452,6 +3496,15 @@ export function executeAiActionPlan(
         continue;
       }
       const ids = matched.map((g) => g.id);
+      tombstones.push(
+        ...matched.map((g) => ({
+          id: g.id,
+          module: 'gallery' as const,
+          festivalYear: g.year,
+          title: g.title,
+          date: g.uploadedAt ? g.uploadedAt.slice(0, 10) : undefined,
+        })),
+      );
       db.gallery = db.gallery.filter((g) => !idSet.has(g.id));
       deletedChecks.gallery = ids;
       allDeletedIds.push(...ids);
@@ -3464,6 +3517,14 @@ export function executeAiActionPlan(
         continue;
       }
       const ids = matched.map((it) => it.id);
+      tombstones.push(
+        ...matched.map((it) => ({
+          id: it.id,
+          module: 'inventory' as const,
+          title: it.name,
+          date: it.purchaseDate,
+        })),
+      );
       db.inventory = db.inventory.filter((it) => !idSet.has(it.id));
       deletedChecks.inventory = ids;
       allDeletedIds.push(...ids);
@@ -3476,6 +3537,14 @@ export function executeAiActionPlan(
         continue;
       }
       const ids = matched.map((t) => t.id);
+      tombstones.push(
+        ...matched.map((t) => ({
+          id: t.id,
+          module: 'task' as const,
+          title: t.title,
+          date: t.deadline,
+        })),
+      );
       db.tasks = db.tasks.filter((t) => !idSet.has(t.id));
       deletedChecks.tasks = ids;
       allDeletedIds.push(...ids);
@@ -3488,6 +3557,15 @@ export function executeAiActionPlan(
         continue;
       }
       const ids = matched.map((v) => v.id);
+      tombstones.push(
+        ...matched.map((v) => ({
+          id: v.id,
+          module: 'visitor' as const,
+          title: v.date,
+          amount: v.dailyCount,
+          date: v.date,
+        })),
+      );
       db.visitors = db.visitors.filter((v) => !idSet.has(v.id));
       deletedChecks.visitors = ids;
       allDeletedIds.push(...ids);
@@ -3500,6 +3578,14 @@ export function executeAiActionPlan(
         continue;
       }
       const ids = matched.map((vol) => vol.id);
+      tombstones.push(
+        ...matched.map((vol) => ({
+          id: vol.id,
+          module: 'volunteer' as const,
+          title: vol.name,
+          personOrVendor: vol.name,
+        })),
+      );
       db.volunteers = db.volunteers.filter((vol) => !idSet.has(vol.id));
       deletedChecks.volunteers = ids;
       allDeletedIds.push(...ids);
@@ -3512,6 +3598,17 @@ export function executeAiActionPlan(
         continue;
       }
       const ids = matched.map((doc) => doc.id);
+      tombstones.push(
+        ...matched.map((doc) => ({
+          id: doc.id,
+          module: 'document' as const,
+          festivalYear: doc.year,
+          title: doc.title,
+          personOrVendor: doc.issuedBy,
+          date: doc.issueDate,
+          referenceNo: doc.documentNo,
+        })),
+      );
       db.documents = db.documents.filter((doc) => !idSet.has(doc.id));
       deletedChecks.documents = ids;
       allDeletedIds.push(...ids);
@@ -3535,6 +3632,9 @@ export function executeAiActionPlan(
       skippedUnauthorized,
     };
   }
+
+  // Record non-PII deletion tombstones so old backups/imports can never resurrect deleted records
+  recordDeletionTombstones(db, tombstones);
 
   // Clean up dangling references (donations.memberId, tasks.assigneeIds, stale AI pending plans)
   cleanupDeletedRecordReferences(db, allDeletedIds, deletedMemberIds);

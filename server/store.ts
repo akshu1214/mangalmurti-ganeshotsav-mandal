@@ -52,6 +52,11 @@ export interface DeletionTombstoneLedger {
   totalTombstonedCount: number;
 }
 
+export interface RevokedSessionTokenEntry {
+  jti: string;
+  exp: number;
+}
+
 export interface MandalDatabase {
   users: StoredUser[];
   otpChallenges?: StoredOtpChallenge[];
@@ -72,6 +77,10 @@ export interface MandalDatabase {
   aiMessages: AiMessage[];
   historicalSeedMigrated?: boolean;
   deletionTombstones?: DeletionTombstoneLedger;
+  /** Server-only persisted CSPRNG secret used ONLY when SESSION_SECRET and ADMIN_PASSCODE env vars are unset. Never exported to clients or backups. */
+  authSessionSecret?: string;
+  /** Server-only capped/auto-pruned list of revoked session JTIs (never stores raw tokens; never exported to clients or backups). */
+  revokedSessionTokens?: RevokedSessionTokenEntry[];
 }
 
 const IS_VERCEL = Boolean(process.env.VERCEL);
@@ -283,6 +292,22 @@ function ensureDatabaseShape(db: MandalDatabase): boolean {
       !Number.isFinite(db.deletionTombstones.totalTombstonedCount)
     ) {
       db.deletionTombstones.totalTombstonedCount = db.deletionTombstones.deletedRecordIds.length;
+      dirty = true;
+    }
+  }
+
+  if (Array.isArray(db.revokedSessionTokens)) {
+    const now = Date.now();
+    const pruned = db.revokedSessionTokens.filter(
+      (entry) =>
+        entry &&
+        typeof entry.jti === 'string' &&
+        entry.jti.length > 0 &&
+        typeof entry.exp === 'number' &&
+        entry.exp >= now,
+    );
+    if (pruned.length !== db.revokedSessionTokens.length) {
+      db.revokedSessionTokens = pruned.slice(-MAX_REVOKED_SESSION_TOKENS);
       dirty = true;
     }
   }
@@ -1174,3 +1199,51 @@ export function generateNextReceiptNo(donations: Donation[], festivalYear?: numb
 export function nextId(prefix: string): string {
   return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
 }
+
+const MAX_REVOKED_SESSION_TOKENS = 1000;
+
+/**
+ * Returns the persisted DB fallback session secret if present, or generates & stores a new
+ * 256-bit CSPRNG secret ONCE so restarts and hydrated serverless instances never rotate secrets.
+ * Only called when neither SESSION_SECRET nor ADMIN_PASSCODE env vars are configured.
+ */
+export function getOrCreatePersistentSessionSecret(db: MandalDatabase): string {
+  if (typeof db.authSessionSecret === 'string' && db.authSessionSecret.trim().length >= 32) {
+    return db.authSessionSecret.trim();
+  }
+  const generated = crypto.randomBytes(32).toString('hex');
+  db.authSessionSecret = generated;
+  return generated;
+}
+
+/**
+ * Records a revoked token's opaque JTI and expiry timestamp in the database (never stores raw tokens).
+ * Expired entries are pruned automatically and capped at MAX_REVOKED_SESSION_TOKENS.
+ */
+export function recordRevokedSessionToken(
+  db: MandalDatabase,
+  entry: RevokedSessionTokenEntry,
+): void {
+  const now = Date.now();
+  if (!entry.jti || entry.exp < now) return;
+  const current = Array.isArray(db.revokedSessionTokens) ? db.revokedSessionTokens : [];
+  const pruned = current.filter(
+    (item) => item && typeof item.jti === 'string' && typeof item.exp === 'number' && item.exp >= now,
+  );
+  if (!pruned.some((item) => item.jti === entry.jti)) {
+    pruned.push({ jti: entry.jti, exp: entry.exp });
+  }
+  db.revokedSessionTokens =
+    pruned.length > MAX_REVOKED_SESSION_TOKENS
+      ? pruned.slice(-MAX_REVOKED_SESSION_TOKENS)
+      : pruned;
+}
+
+export function isSessionJtiRevoked(db: MandalDatabase, jti: string): boolean {
+  if (!jti || !Array.isArray(db.revokedSessionTokens) || db.revokedSessionTokens.length === 0) {
+    return false;
+  }
+  const now = Date.now();
+  return db.revokedSessionTokens.some((entry) => entry.jti === jti && entry.exp >= now);
+}
+

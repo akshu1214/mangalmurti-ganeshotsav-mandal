@@ -43,8 +43,10 @@ import {
   flushDatabaseStorage,
   generateNextMemberCode,
   generateNextReceiptNo,
+  isSuppressedByTombstone,
   loadDatabase,
   nextId,
+  recordDeletionTombstones,
   reloadFreshDatabaseForMutation,
   saveDatabase,
   verifyRecordsDeleted,
@@ -579,6 +581,28 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
       const removedDonationIds = removedDonations.map((d) => d.id);
       const removedExpenseIds = removedExpenses.map((e) => e.id);
 
+      recordDeletionTombstones(db, [
+        ...removedDonations.map((d) => ({
+          id: d.id,
+          module: 'donation' as const,
+          festivalYear: d.festivalYear,
+          title: d.donorName,
+          personOrVendor: d.donorName,
+          amount: d.amount,
+          date: d.date,
+          referenceNo: d.receiptNo,
+        })),
+        ...removedExpenses.map((e) => ({
+          id: e.id,
+          module: 'expense' as const,
+          festivalYear: e.festivalYear,
+          title: e.title,
+          personOrVendor: e.vendorName,
+          amount: e.amount,
+          date: e.date,
+        })),
+      ]);
+
       db.donations = db.donations.filter((d) => !matchesYear(d));
       db.expenses = db.expenses.filter((e) => !matchesYear(e));
       db.festivalYears = db.festivalYears.filter((y) => y.year !== yearNum);
@@ -767,9 +791,27 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
         return;
       }
 
-      const duplicateCount = extractedItems.filter((i) => i.isDuplicate).length;
+      const blockedDeletedPreview = extractedItems.filter((i) =>
+        isSuppressedByTombstone(db, {
+          module: i.module,
+          festivalYear: targetYear,
+          title: i.title,
+          personOrVendor: i.personOrVendor,
+          amount: i.amount,
+          date: i.date,
+          referenceNo: i.referenceNo,
+        }),
+      );
+      const blockedDeletedIdsPreview = new Set(blockedDeletedPreview.map((i) => i.id));
+      const duplicateCount = extractedItems.filter(
+        (i) => i.isDuplicate && !blockedDeletedIdsPreview.has(i.id),
+      ).length;
       const validNonDuplicates = extractedItems.filter(
-        (i) => !i.isDuplicate && i.amount > 0 && (i.module === 'donation' || i.module === 'expense'),
+        (i) =>
+          !i.isDuplicate &&
+          !blockedDeletedIdsPreview.has(i.id) &&
+          i.amount > 0 &&
+          (i.module === 'donation' || i.module === 'expense'),
       );
 
       if (dryRun) {
@@ -780,7 +822,12 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
           totalFound: extractedItems.length,
           readyToImportCount: validNonDuplicates.length,
           duplicateCount,
-          rows: extractedItems,
+          blockedDeletedCount: blockedDeletedPreview.length,
+          rows: extractedItems.map((i) =>
+            blockedDeletedIdsPreview.has(i.id)
+              ? { ...i, isDuplicate: true, duplicateReason: 'Previously permanently deleted' }
+              : i,
+          ),
         });
         return;
       }
@@ -794,8 +841,23 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
         let importedDonations = 0;
         let importedExpenses = 0;
         let skippedDuplicatesOnCommit = 0;
+        let blockedDeletedOnCommit = 0;
 
         for (const item of validNonDuplicates) {
+          if (
+            isSuppressedByTombstone(freshDb, {
+              module: item.module,
+              festivalYear: targetYear,
+              title: item.title,
+              personOrVendor: item.personOrVendor,
+              amount: item.amount,
+              date: item.date,
+              referenceNo: item.referenceNo,
+            })
+          ) {
+            blockedDeletedOnCommit++;
+            continue;
+          }
           const dupCheck = checkRecordDuplicate(freshDb, { ...item, festivalYear: targetYear });
           if (dupCheck.isDuplicate) {
             skippedDuplicatesOnCommit++;
@@ -850,7 +912,7 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
           actorRole: req.authUser!.role,
           action: 'CREATE',
           module: 'Year-Wise Import',
-          summary: `Imported ${importedDonations} donations & ${importedExpenses} expenses for ${targetYear} from "${fileName}" (${duplicateCount + skippedDuplicatesOnCommit} duplicates skipped)`,
+          summary: `Imported ${importedDonations} donations & ${importedExpenses} expenses for ${targetYear} from "${fileName}" (${duplicateCount + skippedDuplicatesOnCommit} duplicates skipped, ${blockedDeletedPreview.length + blockedDeletedOnCommit} previously deleted blocked)`,
         });
         saveDatabase(freshDb);
         await flushDatabaseStorage();
@@ -858,6 +920,7 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
           importedDonations,
           importedExpenses,
           duplicateCount: duplicateCount + skippedDuplicatesOnCommit,
+          blockedDeletedCount: blockedDeletedPreview.length + blockedDeletedOnCommit,
         };
       });
 
@@ -868,6 +931,7 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
         importedDonations: commitCounts.importedDonations,
         importedExpenses: commitCounts.importedExpenses,
         duplicateCount: commitCounts.duplicateCount,
+        blockedDeletedCount: commitCounts.blockedDeletedCount,
       });
     },
   );
@@ -1546,11 +1610,26 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
         event: 0,
         document: 0,
         skippedDuplicates: 0,
+        blockedDeleted: 0,
         skippedUnauthorized: 0,
       };
       const importedIds = new Set<string>();
 
       for (const item of approvedItems) {
+        if (
+          isSuppressedByTombstone(db, {
+            module: item.module,
+            festivalYear: item.festivalYear,
+            title: item.title,
+            personOrVendor: item.personOrVendor,
+            amount: item.amount,
+            date: item.date,
+            referenceNo: item.referenceNo,
+          })
+        ) {
+          counts.blockedDeleted++;
+          continue;
+        }
         const dup = checkRecordDuplicate(db, {
           module: item.module,
           festivalYear: item.festivalYear,
@@ -1698,10 +1777,12 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
       if (counts.document) summaryParts.push(`${counts.document} document(s)`);
       const summaryText =
         totalSaved > 0
-          ? `Imported ${summaryParts.join(', ')}${counts.skippedDuplicates ? ` (${counts.skippedDuplicates} duplicate(s) skipped)` : ''}.`
+          ? `Imported ${summaryParts.join(', ')}${counts.skippedDuplicates ? ` (${counts.skippedDuplicates} duplicate(s) skipped)` : ''}${counts.blockedDeleted ? ` (${counts.blockedDeleted} previously deleted blocked)` : ''}.`
           : counts.skippedUnauthorized > 0
             ? `Your role (${req.authUser.role}) does not have write permission for the selected modules.`
-            : 'No new records were imported (all selected items were already present).';
+            : counts.blockedDeleted > 0
+              ? `Blocked ${counts.blockedDeleted} record(s) that were previously permanently deleted.`
+              : 'No new records were imported (all selected items were already present).';
 
       // Mark imported state on saved chat message
       if (parsed.data.messageId) {

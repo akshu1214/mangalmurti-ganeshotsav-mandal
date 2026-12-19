@@ -4,9 +4,27 @@ import type { RolePermissions, UserRole } from '../src/types/mandal.ts';
 export const SESSION_COOKIE_NAME = 'mandal_session';
 export const SESSION_TTL_SECONDS = 12 * 60 * 60; // 12 hours
 
-const FALLBACK_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
+export type SessionSecretSource =
+  | 'env-session-secret'
+  | 'env-admin-passcode'
+  | 'db-persisted-secret'
+  | 'unconfigured';
 
-function getSessionSecret(): string {
+export function getSessionSecretSource(persistentSecret?: string): SessionSecretSource {
+  const configured = process.env.SESSION_SECRET?.trim();
+  if (configured && configured.length >= 16) {
+    return 'env-session-secret';
+  }
+  if (process.env.ADMIN_PASSCODE?.trim()) {
+    return 'env-admin-passcode';
+  }
+  if (persistentSecret && persistentSecret.trim().length >= 32) {
+    return 'db-persisted-secret';
+  }
+  return 'unconfigured';
+}
+
+function getSessionSecret(persistentSecret?: string): string {
   const configured = process.env.SESSION_SECRET?.trim();
   if (configured && configured.length >= 16) {
     return configured;
@@ -18,10 +36,53 @@ function getSessionSecret(): string {
       .update(passcode)
       .digest('hex');
   }
-  return FALLBACK_SESSION_SECRET;
+  const persisted = persistentSecret?.trim();
+  if (persisted && persisted.length >= 32) {
+    return persisted;
+  }
+  throw new Error(
+    'Session signing secret is not configured. Set SESSION_SECRET (min 16 random chars) in environment variables.',
+  );
 }
 
+export function logSessionSecretStartupWarning(options: {
+  hasPersistedSecret: boolean;
+  storageMode: 'supabase' | 'ephemeral-tmp' | 'local-file';
+}): void {
+  const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+  const configured = process.env.SESSION_SECRET?.trim();
+  if (configured && configured.length >= 16) {
+    return;
+  }
+  if (configured && configured.length < 16) {
+    console.warn(
+      '[SECURITY] SESSION_SECRET is set but shorter than 16 characters and is being ignored. Set a random SESSION_SECRET of at least 16 characters.',
+    );
+  }
+  if (isProd) {
+    if (options.storageMode === 'ephemeral-tmp' && !process.env.ADMIN_PASSCODE?.trim()) {
+      console.error(
+        '[SECURITY] SESSION_SECRET is missing in production Vercel serverless mode without persistent storage. Set SESSION_SECRET (and SUPABASE_URL + SUPABASE_SECRET_KEY) in Vercel Environment Variables to keep user sessions stable across cold starts and instances.',
+      );
+    } else if (!process.env.ADMIN_PASSCODE?.trim()) {
+      console.warn(
+        '[SECURITY] SESSION_SECRET is not set in production. Falling back to a single persisted database-backed signing key. Set SESSION_SECRET (min 16 random chars) in Vercel Environment Variables for explicit key control and multi-instance consistency.',
+      );
+    } else {
+      console.warn(
+        '[SECURITY] SESSION_SECRET is not set in production; currently deriving session signing key from ADMIN_PASSCODE. Set a dedicated SESSION_SECRET in environment variables.',
+      );
+    }
+  } else if (!options.hasPersistedSecret && !process.env.ADMIN_PASSCODE?.trim()) {
+    console.info(
+      '[AUTH] SESSION_SECRET is not set locally; a stable CSPRNG secret will be generated once and persisted in the local database (never rotated on restart).',
+    );
+  }
+}
+
+// Fast-path in-memory cache of revoked JTIs/tokens; authoritative cross-instance revocation is stored in DB.
 const revokedTokens = new Set<string>();
+const revokedJtis = new Set<string>();
 
 export interface TokenPayload {
   userId: string;
@@ -59,7 +120,12 @@ export function verifyPlainPasscodeTimingSafe(input: string, expected: string): 
   return crypto.timingSafeEqual(a, b);
 }
 
-export function signToken(userId: string, role: UserRole): string {
+export function signToken(
+  userId: string,
+  role: UserRole,
+  persistentSecret?: string,
+): string {
+  const secret = getSessionSecret(persistentSecret);
   const payload: TokenPayload = {
     userId,
     role,
@@ -68,14 +134,28 @@ export function signToken(userId: string, role: UserRole): string {
   };
   const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const sig = crypto
-    .createHmac('sha256', getSessionSecret())
+    .createHmac('sha256', secret)
     .update(encoded)
     .digest('base64url');
   return `${encoded}.${sig}`;
 }
 
-export function verifyToken(token: string): TokenPayload | null {
+export interface VerifyTokenOptions {
+  persistentSecret?: string;
+  isJtiRevoked?: (jti: string) => boolean;
+}
+
+export function verifyToken(
+  token: string,
+  options: VerifyTokenOptions = {},
+): TokenPayload | null {
   if (!token || revokedTokens.has(token)) {
+    return null;
+  }
+  let secret: string;
+  try {
+    secret = getSessionSecret(options.persistentSecret);
+  } catch {
     return null;
   }
   const parts = token.split('.');
@@ -84,7 +164,7 @@ export function verifyToken(token: string): TokenPayload | null {
   }
   const [encoded, providedSig] = parts;
   const expectedSig = crypto
-    .createHmac('sha256', getSessionSecret())
+    .createHmac('sha256', secret)
     .update(encoded)
     .digest('base64url');
 
@@ -102,14 +182,27 @@ export function verifyToken(token: string): TokenPayload | null {
     if (Date.now() > parsed.exp) {
       return null;
     }
+    if (parsed.jti && (revokedJtis.has(parsed.jti) || options.isJtiRevoked?.(parsed.jti))) {
+      return null;
+    }
     return parsed;
   } catch {
     return null;
   }
 }
 
-export function revokeToken(token: string): void {
-  revokedTokens.add(token);
+export function decodeTokenForRevocation(
+  token: string,
+  persistentSecret?: string,
+): { jti: string; exp: number } | null {
+  const payload = verifyToken(token, { persistentSecret });
+  if (!payload || !payload.jti) return null;
+  return { jti: payload.jti, exp: payload.exp };
+}
+
+export function revokeToken(token: string, jti?: string): void {
+  if (token) revokedTokens.add(token);
+  if (jti) revokedJtis.add(jti);
 }
 
 export function parseSessionCookie(cookieHeader: string | undefined): string | null {

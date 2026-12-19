@@ -444,7 +444,14 @@ export const api = {
     request<{
       conversation: import('../types/mandal').AiConversation;
       messages: import('../types/mandal').AiMessage[];
+      isRunning?: boolean;
+      requestStatus?: 'idle' | 'processing' | 'completed' | 'failed' | 'stopped';
     }>(withCacheBust(`/api/ai/conversations/${id}/messages`)),
+  stopConversationGeneration: (id: string, requestId?: string) =>
+    request<{ ok: boolean; stopped: boolean }>(`/api/ai/conversations/${id}/stop`, {
+      method: 'POST',
+      body: JSON.stringify(requestId ? { requestId } : {}),
+    }),
   updateConversation: (id: string, payload: { title?: string; archived?: boolean }) =>
     request<{ conversation: import('../types/mandal').AiConversation }>(
       `/api/ai/conversations/${id}`,
@@ -521,13 +528,18 @@ export async function streamBappaConversationMessage(params: {
   onMeta?: (payload: {
     conversation: import('../types/mandal').AiConversation;
     userMessage: import('../types/mandal').AiMessage | null;
+    requestId?: string;
+  }) => void;
+  onPending?: (payload: {
+    conversation: import('../types/mandal').AiConversation;
+    requestId?: string;
   }) => void;
   onDelta?: (text: string) => void;
   onDone?: (payload: {
     conversation: import('../types/mandal').AiConversation;
     assistantMessage: import('../types/mandal').AiMessage;
   }) => void;
-}): Promise<void> {
+}): Promise<{ receivedDone: boolean; receivedPending: boolean }> {
   const headers = new Headers({
     'Content-Type': 'application/json',
     Accept: 'text/event-stream',
@@ -546,7 +558,7 @@ export async function streamBappaConversationMessage(params: {
       credentials: 'include',
       body: JSON.stringify({ ...params.body, stream: true }),
     },
-    60_000,
+    150_000,
     params.signal,
   );
 
@@ -569,6 +581,8 @@ export async function streamBappaConversationMessage(params: {
 
   const decoder = new TextDecoder();
   let buffer = '';
+  let receivedDone = false;
+  let receivedPending = false;
 
   while (true) {
     const { done, value } = await reader.read();
@@ -597,11 +611,21 @@ export async function streamBappaConversationMessage(params: {
               parsed as {
                 conversation: import('../types/mandal').AiConversation;
                 userMessage: import('../types/mandal').AiMessage | null;
+                requestId?: string;
+              },
+            );
+          } else if (eventName === 'pending') {
+            receivedPending = true;
+            params.onPending?.(
+              parsed as {
+                conversation: import('../types/mandal').AiConversation;
+                requestId?: string;
               },
             );
           } else if (eventName === 'delta' && typeof parsed.text === 'string') {
             params.onDelta?.(parsed.text);
           } else if (eventName === 'done') {
+            receivedDone = true;
             params.onDone?.(
               parsed as {
                 conversation: import('../types/mandal').AiConversation;
@@ -616,5 +640,7 @@ export async function streamBappaConversationMessage(params: {
       sepIdx = buffer.indexOf('\n\n');
     }
   }
+
+  return { receivedDone, receivedPending };
 }
 

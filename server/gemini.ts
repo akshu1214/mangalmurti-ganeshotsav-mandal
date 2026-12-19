@@ -769,6 +769,11 @@ const BAPPA_TOOL_DECLARATIONS: FunctionDeclaration[] = [
         paymentFilter: {
           type: Type.STRING,
         },
+        mediaType: {
+          type: Type.STRING,
+          enum: ['photo', 'video'],
+          description: 'For gallery deletes: "photo" when user says photos/images/pictures, "video" when user says videos. Omit when deleting all gallery items.',
+        },
       },
       required: ['module'],
     },
@@ -953,7 +958,9 @@ export function parseNaturalDeleteCommand(rawMessage: string): ParsedNaturalDele
   const combined = `${msg} ${latinized}`.toLowerCase();
 
   let module: AiRecordModule | null = null;
-  if (/\b(donation|donations|vargani|vargni|dengi|deengi|denagi|chanda|jama|donor|receipt|pavati|don-[a-z0-9-]+)\b|(डोनेशन|वर्गणी|देणगी|चंदा|पावती|रसीद)/i.test(combined)) {
+  if (/\b(gallery|photo|photos|image|images|picture|pictures|pic|pics|snapshot|snapshots|video|videos|media|tasveer|gal-[a-z0-9-]+)\b|(गॅलरी|फोटो|फोटोज|छायाचित्रे|इमेज|इमेजेस|व्हिडिओ|तस्वीर|तस्वीरें)/i.test(combined)) {
+    module = 'gallery';
+  } else if (/\b(donation|donations|vargani|vargni|dengi|deengi|denagi|chanda|jama|donor|receipt|pavati|don-[a-z0-9-]+)\b|(डोनेशन|वर्गणी|देणगी|चंदा|पावती|रसीद)/i.test(combined)) {
     module = 'donation';
   } else if (/\b(expense|expenses|kharch|kharcha|kharche|bill|bills|exp-[a-z0-9-]+)\b|(खर्च|बिल|एक्सपेंस)/i.test(combined)) {
     module = 'expense';
@@ -969,16 +976,22 @@ export function parseNaturalDeleteCommand(rawMessage: string): ParsedNaturalDele
     module = 'visitor';
   } else if (/\b(volunteer|volunteers|sevak|swayamsevak|vol-[a-z0-9-]+)\b|(स्वयंसेवक|सेवक|वॉलंटियर)/i.test(combined)) {
     module = 'volunteer';
-  } else if (/\b(gallery|photo|photos|image|images|video|videos|media|tasveer|gal-[a-z0-9-]+)\b|(गॅलरी|फोटो|व्हिडिओ|तस्वीर)/i.test(combined)) {
-    module = 'gallery';
   } else if (/\b(document|documents|dastavej|permission|permissions|noc|doc-[a-z0-9-]+)\b|(दस्तऐवज|डॉक्युमेंट)/i.test(combined)) {
     module = 'document';
+  }
+
+  let galleryMediaType: 'photo' | 'video' | undefined;
+  if (module === 'gallery') {
+    const wantsPhotos = /\b(photo|photos|image|images|picture|pictures|pic|pics|snapshot|snapshots|tasveer)\b|(फोटो|फोटोज|छायाचित्रे|इमेज|इमेजेस|तस्वीर|तस्वीरें)/i.test(combined);
+    const wantsVideos = /\b(video|videos|clip|clips)\b|(व्हिडिओ|वीडियो)/i.test(combined);
+    if (wantsPhotos && !wantsVideos) galleryMediaType = 'photo';
+    else if (wantsVideos && !wantsPhotos) galleryMediaType = 'video';
   }
 
   const onlyDuplicates = /\b(duplicate|duplicates|dups)\b|(डुप्लिकेट)/i.test(combined);
   const onlyPastYears = /\b(past|old|purane|june|previous)\b|(मागील|जुने|पुराने|पिछले)/i.test(combined);
   const deleteAll =
-    /\b(all|saare|sare|saari|sari|pura|pure|puri|sagle|sagale|sarva|sabhi|sab|everything|entire)\b|(सगळे|सगळं|सर्व|सभी|सब|सारे|सारी|संपूर्ण|पूर्ण)/i.test(
+    /\b(all|every|saare|sare|saari|sari|pura|pure|puri|sagle|sagale|sagla|sagli|sarv|sarva|sabhi|sab|everything|entire)\b|(सगळे|सगळं|सर्व|सभी|सब|सारे|सारी|संपूर्ण|पूर्ण)/i.test(
       combined,
     );
 
@@ -1006,6 +1019,14 @@ export function parseNaturalDeleteCommand(rawMessage: string): ParsedNaturalDele
   const yearMatch = msgWithoutIds.match(/\b(20\d{2})\b/);
   const year = yearMatch ? Number.parseInt(yearMatch[1], 10) : undefined;
 
+  // Preserve explicit titles after named/called/titled (e.g. "delete photo named Aarti")
+  const explicitNameMatch = msgWithoutIds.match(
+    /\b(?:named|called|titled)\s+["'“”‘’]?(.+?)["'“”‘’]?(?:\s+(?:from|in|of)\s+(?:the\s+)?(?:gallery|donations?|expenses?|members?|events?|inventory|tasks?|visitors?|volunteers?|documents?)\b|$)/i,
+  );
+  const explicitNamedQuery = explicitNameMatch
+    ? explicitNameMatch[1].replace(/\s+(?:please|plz|permanently|now)$/i, '').trim()
+    : '';
+
   let remaining = msgWithoutIds;
   if (year) {
     remaining = remaining.replace(new RegExp(`\\b${year}\\b`, 'g'), ' ');
@@ -1014,23 +1035,26 @@ export function parseNaturalDeleteCommand(rawMessage: string): ParsedNaturalDele
     remaining = '';
   } else {
     remaining = remaining
-      .replace(/(डोनेशन|वर्गणी|देणगी|चंदा|पावती|रसीद|खर्च|बिल|एक्सपेंस|मेम्बर|सदस्य|कार्यकर्ता|इव्हेंट|इवेंट|कार्यक्रम|आरती|इन्व्हेंटरी|सामान|सामग्री|टास्क|काम|व्हिजिटर|आगंतुक|दर्शन|स्वयंसेवक|सेवक|वॉलंटियर|गॅलरी|फोटो|व्हिडिओ|तस्वीर|दस्तऐवज|डॉक्युमेंट)/g, ' ')
+      .replace(/(डोनेशन|वर्गणी|देणगी|चंदा|पावती|रसीद|खर्च|बिल|एक्सपेंस|मेम्बर|सदस्य|कार्यकर्ता|इव्हेंट|इवेंट|कार्यक्रम|आरती|इन्व्हेंटरी|सामान|सामग्री|टास्क|काम|व्हिजिटर|आगंतुक|दर्शन|स्वयंसेवक|सेवक|वॉलंटियर|गॅलरी|फोटोज|फोटो|छायाचित्रे|इमेजेस|इमेज|व्हिडिओ|वीडियो|तस्वीरें|तस्वीर|दस्तऐवज|डॉक्युमेंट)/g, ' ')
       .replace(/(डिलीट|हटवा|हटाओ|हटाए|हटा|काढा|काढ|मिटाओ|मिटा|निकालो|साफ|करो|कर|करा|कीजिए|दीजिए)/g, ' ')
-      .replace(/(का|की|के|को|से|में|ची|चा|चे|च्या|मधील|मधले|मध्ये|सगळे|सगळं|सर्व|सभी|सब|सारे|सारी|संपूर्ण|पूर्ण|हमेशा|कायम|कायमचे|परमनेंटली|परमानेंटली|परमानेंट|पुराने|जुने|मागील|डुप्लिकेट)/g, ' ');
+      .replace(/(का|की|के|को|से|में|मधून|ची|चा|चे|च्या|मधील|मधले|मध्ये|सगळे|सगळं|सर्व|सभी|सब|सारे|सारी|संपूर्ण|पूर्ण|हमेशा|कायम|कायमचे|परमनेंटली|परमानेंटली|परमानेंट|पुराने|जुने|मागील|डुप्लिकेट)/g, ' ');
   }
 
-  const rawCleaned = cleanSearchQuery(remaining);
-  const residualNoise = /^(delete|remove|erase|drop|wipe|del|saaf|khatam|hatav|hatava|hatao|kadha|kadh|mitao|nikalo|donation|donations|expense|expenses|member|members|event|events|gallery|document|documents|inventory|task|tasks|visitor|visitors|volunteer|volunteers|all|saare|sare|sabhi|sab|sagle|sarva|permanently|permanent|karo|kar|kara|record|records|item|items)$/i;
-  const cleanedQuery = rawCleaned
-    .split(/\s+/)
-    .filter((tok) => tok && !residualNoise.test(tok))
-    .join(' ')
-    .trim();
+  const rawCleaned = explicitNamedQuery || cleanSearchQuery(remaining);
+  const residualNoise = /^(delete|remove|erase|drop|wipe|del|clear|saaf|khatam|hatav|hatava|hatao|kadha|kadh|mitao|nikalo|donation|donations|expense|expenses|member|members|event|events|gallery|photo|photos|image|images|picture|pictures|pic|pics|snapshot|snapshots|video|videos|clip|clips|media|tasveer|document|documents|inventory|task|tasks|visitor|visitors|volunteer|volunteers|all|every|saare|sare|saari|sari|sabhi|sab|sagle|sagale|sagla|sagli|sarv|sarva|permanently|permanent|karo|kar|kara|record|records|item|items|from|in|of|the|my|our|this|named|called|titled|se|me|mein|madhun|madhil|madhe|ke|ki|ka|ko|cha|chi|che|chya)$/i;
+  const cleanedQuery = explicitNamedQuery
+    ? explicitNamedQuery.trim()
+    : rawCleaned
+        .split(/\s+/)
+        .filter((tok) => tok && !residualNoise.test(tok))
+        .join(' ')
+        .trim();
 
   const args: Record<string, unknown> = { module };
   if (recordIds.length > 0) args.recordIds = recordIds;
   if (receiptNo) args.receiptNo = receiptNo;
   if (year) args.year = year;
+  if (galleryMediaType) args.mediaType = galleryMediaType;
   if (onlyDuplicates) args.onlyDuplicates = true;
   if (onlyPastYears) args.onlyPastYears = true;
   if (deleteAll && !cleanedQuery && !receiptNo && recordIds.length === 0) args.deleteAll = true;
@@ -1048,7 +1072,7 @@ export function parseNaturalDeleteCommand(rawMessage: string): ParsedNaturalDele
   return {
     module,
     args,
-    displayQuery: cleanedQuery || receiptNo || recordIds[0] || module,
+    displayQuery: cleanedQuery || receiptNo || recordIds[0] || (galleryMediaType ? `gallery ${galleryMediaType}` : module),
     isIncomplete,
   };
 }
@@ -1245,12 +1269,13 @@ export async function runBappaAgentTurn(params: {
     };
   }
 
-  // Fast-path ambiguous "delete everything", incomplete "delete donation" / "delete expense", AND exact recordId deletes
+  // Fast-path ambiguous "delete everything", incomplete "delete donation", bulk deletes ("delete all photos from gallery", "delete all donations"), AND exact recordId deletes
   if (
     isAuthenticated &&
     parsedDelete &&
     (parsedDelete.module === 'ambiguous_all' ||
       parsedDelete.isIncomplete === true ||
+      parsedDelete.args.deleteAll === true ||
       (Array.isArray(parsedDelete.args.recordIds) &&
         (parsedDelete.args.recordIds as string[]).length > 0))
   ) {

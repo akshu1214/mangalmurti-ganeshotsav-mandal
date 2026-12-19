@@ -44,7 +44,27 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { api, streamBappaConversationMessage } from '../lib/api';
+import { ApiError, api, streamBappaConversationMessage } from '../lib/api';
+import {
+  abortDetachedRun,
+  generateClientRequestId,
+  loadPersistedActiveConvId,
+  loadPersistedChatExpanded,
+  loadPersistedChatOpen,
+  loadPersistedDraft,
+  loadPersistedScrollTop,
+  loadPersistedSidebarOpen,
+  mapServerStatusToPhase,
+  registerDetachedRun,
+  savePersistedActiveConvId,
+  savePersistedChatExpanded,
+  savePersistedChatOpen,
+  savePersistedDraft,
+  savePersistedScrollTop,
+  savePersistedSidebarOpen,
+  settleDetachedRun,
+  type BappaRequestPhase,
+} from '../lib/bappaChatStore';
 import { useI18n } from '../lib/i18n';
 import { ASSETS, cn, compressImageToDataUrl, formatDate, formatINR, readFileAsDataUrl } from '../lib/utils';
 import {
@@ -570,11 +590,11 @@ export function BappaAssistant({
   const { lang } = useI18n();
   const reduceMotion = useReducedMotion();
 
-  const [open, setOpen] = useState(false);
-  const [expanded, setExpanded] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  // Persistent UI open/expanded/sidebar state — NEVER auto-closes on refresh, tab switch, or navigation
+  const [open, setOpen] = useState<boolean>(() => loadPersistedChatOpen());
+  const [expanded, setExpanded] = useState<boolean>(() => loadPersistedChatExpanded());
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => loadPersistedSidebarOpen());
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const chatHistoryPushedRef = useRef(false);
 
   // Conversations & History State
   const [conversations, setConversations] = useState<AiConversation[]>([]);
@@ -583,7 +603,9 @@ export function BappaAssistant({
   const [historySearch, setHistorySearch] = useState('');
   const [loadingHistory, setLoadingHistory] = useState(false);
 
-  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(() =>
+    loadPersistedActiveConvId(),
+  );
   const [messages, setMessages] = useState<AiMessage[]>([]);
   const [loadingMessages, setLoadingMessages] = useState(false);
 
@@ -596,16 +618,120 @@ export function BappaAssistant({
   const [clearAllStep, setClearAllStep] = useState<0 | 1 | 2>(0);
   const [clearingAll, setClearingAll] = useState(false);
 
-  // Composer, Streaming & Attachments
-  const [input, setInput] = useState('');
+  // Composer, Streaming & Attachments (input draft persists across tab switches & reloads)
+  const [input, setInput] = useState<string>(() =>
+    loadPersistedDraft(loadPersistedActiveConvId()),
+  );
   const [queuedAttachments, setQueuedAttachments] = useState<QueuedAttachment[]>([]);
   const [dragActive, setDragActive] = useState(false);
   const [streaming, setStreaming] = useState(false);
   const [streamingText, setStreamingText] = useState('');
+  const [requestPhase, setRequestPhase] = useState<BappaRequestPhase>('idle');
+  const [unreadCompleted, setUnreadCompleted] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<{ label: string; percent: number } | null>(
     null,
   );
   const abortControllerRef = useRef<AbortController | null>(null);
+  const inFlightSubmitRef = useRef(false);
+  const activeRequestIdRef = useRef<string | null>(null);
+  const explicitStopRef = useRef(false);
+  const pollingTimerRef = useRef<number | null>(null);
+  const activeConvIdRef = useRef<string | null>(activeConversationId);
+  const openRef = useRef<boolean>(open);
+  const streamingTextRef = useRef('');
+  const prevAuthUserIdRef = useRef<string | undefined>(currentUser?.id);
+  const hasSeenAuthUserRef = useRef<boolean>(Boolean(currentUser?.id));
+  const timelineRef = useRef<HTMLDivElement | null>(null);
+  const shouldAutoScrollRef = useRef<boolean>(true);
+  const restoredScrollForConvRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    openRef.current = open;
+    savePersistedChatOpen(open);
+    if (open) {
+      setUnreadCompleted(false);
+    }
+  }, [open]);
+
+  useEffect(() => {
+    savePersistedChatExpanded(expanded);
+  }, [expanded]);
+
+  useEffect(() => {
+    savePersistedSidebarOpen(sidebarOpen);
+  }, [sidebarOpen]);
+
+  useEffect(() => {
+    activeConvIdRef.current = activeConversationId;
+    savePersistedActiveConvId(activeConversationId);
+  }, [activeConversationId]);
+
+  useEffect(() => {
+    savePersistedDraft(activeConversationId, input);
+  }, [activeConversationId, input]);
+
+  useEffect(() => {
+    streamingTextRef.current = streamingText;
+  }, [streamingText]);
+
+  const stopPolling = useCallback(() => {
+    if (pollingTimerRef.current !== null) {
+      window.clearTimeout(pollingTimerRef.current);
+      pollingTimerRef.current = null;
+    }
+  }, []);
+
+  const syncConversationFromServer = useCallback(
+    async (
+      convId: string,
+    ): Promise<{
+      settled: boolean;
+      isRunning: boolean;
+      failed: boolean;
+      phase: BappaRequestPhase;
+    }> => {
+      try {
+        const res = await api.getConversationMessages(convId);
+        const safeMsgs = (res.messages || []).map((m) => ({
+          ...m,
+          content: typeof m.content === 'string' ? m.content : '',
+        }));
+        const phase = mapServerStatusToPhase(
+          res.requestStatus || res.conversation.lastRequestStatus,
+          Boolean(res.isRunning),
+        );
+        const stillRunning = phase === 'processing';
+
+        if (activeConvIdRef.current === convId) {
+          setMessages(safeMsgs);
+          setRequestPhase(phase);
+        }
+        setConversations((prev) => {
+          const exists = prev.some((c) => c.id === res.conversation.id);
+          if (!exists) return [res.conversation, ...prev];
+          return prev
+            .map((c) => (c.id === res.conversation.id ? { ...c, ...res.conversation } : c))
+            .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+        });
+
+        if (!stillRunning) {
+          settleDetachedRun(convId, phase);
+          if (activeConvIdRef.current === convId) {
+            setStreaming(false);
+            setStreamingText('');
+            setUploadProgress(null);
+          }
+          if (!openRef.current && phase === 'completed') {
+            setUnreadCompleted(true);
+          }
+        }
+        return { settled: !stillRunning, isRunning: stillRunning, failed: false, phase };
+      } catch {
+        return { settled: false, isRunning: false, failed: true, phase: 'processing' };
+      }
+    },
+    [],
+  );
 
   // Editing extracted records inline
   const [editingRowKey, setEditingRowKey] = useState<string | null>(null);
@@ -682,6 +808,36 @@ export function BappaAssistant({
     [historySearch, showArchived],
   );
 
+  const pollConversationUntilSettled = useCallback(
+    (convId: string, attempt = 0) => {
+      stopPolling();
+      // Poll up to 90 × 2s = 3 minutes so returning after 30s or 2+ minutes reliably recovers the response
+      if (attempt >= 90 || explicitStopRef.current) {
+        if (activeConvIdRef.current === convId) {
+          setStreaming(false);
+          setStreamingText('');
+          setUploadProgress(null);
+          if (!explicitStopRef.current) {
+            setRequestPhase('failed');
+          }
+        }
+        return;
+      }
+      pollingTimerRef.current = window.setTimeout(async () => {
+        const result = await syncConversationFromServer(convId);
+        if (result.settled || explicitStopRef.current) {
+          stopPolling();
+          void fetchConversations();
+          return;
+        }
+        if (activeConvIdRef.current === convId) {
+          pollConversationUntilSettled(convId, attempt + 1);
+        }
+      }, 2000);
+    },
+    [stopPolling, syncConversationFromServer, fetchConversations],
+  );
+
   // Reload conversations when panel opens, auth user changes, or search/archived changes
   useEffect(() => {
     if (!open) return;
@@ -691,33 +847,115 @@ export function BappaAssistant({
     return () => window.clearTimeout(timer);
   }, [open, currentUser?.id, showArchived, historySearch, fetchConversations]);
 
-  // Reset active thread when switching authenticated user
+  // Only reset active thread when genuinely switching BETWEEN two different signed-in accounts
+  // (or logging out from a signed-in user). NEVER wipe restored state on initial /api/auth/me hydration!
   useEffect(() => {
+    const prevId = prevAuthUserIdRef.current;
+    const nextId = currentUser?.id;
+    prevAuthUserIdRef.current = nextId;
+
+    if (nextId) {
+      const switchedDifferentAccount = hasSeenAuthUserRef.current && prevId && prevId !== nextId;
+      hasSeenAuthUserRef.current = true;
+      if (!switchedDifferentAccount) return;
+    } else {
+      if (!hasSeenAuthUserRef.current || !prevId) return;
+      hasSeenAuthUserRef.current = false;
+    }
+
+    stopPolling();
     setActiveConversationId(null);
     setMessages([]);
-  }, [currentUser?.id]);
+    setStreaming(false);
+    setStreamingText('');
+    setRequestPhase('idle');
+    setInput(loadPersistedDraft(null));
+  }, [currentUser?.id, stopPolling]);
 
-  // Scroll conversation timeline to bottom on updates
+  // Restore active conversation and immediately sync real server status (works across refresh & remount)
   useEffect(() => {
-    if (open) {
+    if (typeof window === 'undefined') return;
+    const targetConvId = activeConvIdRef.current || loadPersistedActiveConvId();
+    if (!targetConvId) return;
+
+    if (!activeConvIdRef.current) {
+      setActiveConversationId(targetConvId);
+    }
+    void syncConversationFromServer(targetConvId).then((res) => {
+      if (res.isRunning && activeConvIdRef.current === targetConvId) {
+        setStreaming(true);
+        setRequestPhase('processing');
+        pollConversationUntilSettled(targetConvId);
+      }
+    });
+  }, [syncConversationFromServer, pollConversationUntilSettled]);
+
+  // Auto-sync when returning from another browser tab, minimized window, mobile app switch, focus, or reconnect
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleResumeSync = () => {
+      if (document.visibilityState === 'hidden') return;
+      const convId = activeConvIdRef.current || loadPersistedActiveConvId();
+      if (!convId) return;
+      void syncConversationFromServer(convId).then((res) => {
+        if (res.isRunning && activeConvIdRef.current === convId) {
+          setStreaming(true);
+          setRequestPhase('processing');
+          pollConversationUntilSettled(convId);
+        } else if (res.settled) {
+          void fetchConversations();
+        }
+      });
+    };
+    document.addEventListener('visibilitychange', handleResumeSync);
+    window.addEventListener('focus', handleResumeSync);
+    window.addEventListener('pageshow', handleResumeSync);
+    window.addEventListener('online', handleResumeSync);
+    return () => {
+      document.removeEventListener('visibilitychange', handleResumeSync);
+      window.removeEventListener('focus', handleResumeSync);
+      window.removeEventListener('pageshow', handleResumeSync);
+      window.removeEventListener('online', handleResumeSync);
+    };
+  }, [syncConversationFromServer, pollConversationUntilSettled, fetchConversations]);
+
+  // Restore saved scroll position when returning to a conversation; otherwise auto-scroll only if near bottom
+  useEffect(() => {
+    if (!open || !timelineRef.current) return;
+    const el = timelineRef.current;
+    if (
+      activeConversationId &&
+      messages.length > 0 &&
+      restoredScrollForConvRef.current !== activeConversationId
+    ) {
+      restoredScrollForConvRef.current = activeConversationId;
+      const savedScroll = loadPersistedScrollTop(activeConversationId);
+      if (savedScroll !== null) {
+        window.requestAnimationFrame(() => {
+          el.scrollTop = savedScroll;
+        });
+        return;
+      }
+    }
+    if (shouldAutoScrollRef.current) {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
     }
-  }, [messages, streamingText, streaming, uploadProgress, open]);
+  }, [messages, streamingText, streaming, uploadProgress, open, activeConversationId]);
 
-  // Clean up speech & streaming on unmount
+  // Clean up speech & local polling on unmount — DO NOT abort active server AI requests or close chat!
   useEffect(() => {
     return () => {
       recognitionRef.current?.stop();
-      abortControllerRef.current?.abort();
+      stopPolling();
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
       }
     };
-  }, []);
+  }, [stopPolling]);
 
-  // Escape closes modals/popups first, then assistant
+  // Escape ONLY closes inner modals/popups/menus — NEVER auto-closes Bappa's Assistant!
   useEffect(() => {
-    if (!open && !confirmAlert && !deleteTargetConv && clearAllStep === 0) return;
+    if (!confirmAlert && !deleteTargetConv && clearAllStep === 0 && !menuOpenConvId) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       if (confirmAlert && !confirmingSave) {
@@ -734,16 +972,11 @@ export function BappaAssistant({
       }
       if (menuOpenConvId) {
         setMenuOpenConvId(null);
-        return;
-      }
-      if (open) {
-        setOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
-    open,
     confirmAlert,
     confirmingSave,
     deleteTargetConv,
@@ -761,85 +994,19 @@ export function BappaAssistant({
     setSpeechPaused(false);
   }, []);
 
-  // Pressing the device or browser Back button while the chat window is open minimizes the chatbot
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
+  const closeChatExplicitly = useCallback(() => {
+    stopSpeechPlayback();
+    setMobileSidebarOpen(false);
+    setOpen(false);
+  }, [stopSpeechPlayback]);
 
-    if (open) {
-      if (!chatHistoryPushedRef.current) {
-        try {
-          const currentState =
-            window.history.state && typeof window.history.state === 'object'
-              ? window.history.state
-              : {};
-          window.history.pushState({ ...currentState, __bappaChatOpen: true }, '');
-          chatHistoryPushedRef.current = true;
-        } catch {
-          // Ignore restricted history API environments
-        }
-      }
-
-      const handlePopState = () => {
-        if (!chatHistoryPushedRef.current) return;
-        chatHistoryPushedRef.current = false;
-        stopSpeechPlayback();
-        setMobileSidebarOpen(false);
-        setOpen(false);
-      };
-
-      window.addEventListener('popstate', handlePopState);
-      return () => {
-        window.removeEventListener('popstate', handlePopState);
-      };
-    }
-
-    if (chatHistoryPushedRef.current) {
-      chatHistoryPushedRef.current = false;
-      try {
-        if (
-          window.history.state &&
-          typeof window.history.state === 'object' &&
-          (window.history.state as { __bappaChatOpen?: boolean }).__bappaChatOpen
-        ) {
-          window.history.back();
-        }
-      } catch {
-        // Ignore restricted history API environments
-      }
-    }
-  }, [open, stopSpeechPlayback]);
-
+  // Navigating from a chat action keeps Bappa's Assistant OPEN on desktop and mobile
   const handleNavigateFromChat = useCallback(
     (target: NavSection) => {
-      const shouldCloseChat =
-        target === 'dashboard' ||
-        (typeof window !== 'undefined' && window.innerWidth < 768);
-      if (shouldCloseChat) {
-        chatHistoryPushedRef.current = false;
-        stopSpeechPlayback();
-        setMobileSidebarOpen(false);
-        setOpen(false);
-        onNavigate(target);
-        return;
-      }
-
+      setMobileSidebarOpen(false);
       onNavigate(target);
-      if (typeof window !== 'undefined' && open) {
-        try {
-          const st =
-            window.history.state && typeof window.history.state === 'object'
-              ? (window.history.state as { __bappaChatOpen?: boolean })
-              : {};
-          if (!st.__bappaChatOpen) {
-            window.history.pushState({ ...st, __bappaChatOpen: true }, '');
-            chatHistoryPushedRef.current = true;
-          }
-        } catch {
-          // Ignore restricted history API environments
-        }
-      }
     },
-    [onNavigate, open, stopSpeechPlayback],
+    [onNavigate],
   );
 
   const handleToggleSpeech = (msg: AiMessage) => {
@@ -961,12 +1128,17 @@ export function BappaAssistant({
   };
 
   const openConversation = async (convId: string) => {
-    if (streaming) return;
+    stopPolling();
     stopSpeechPlayback();
+    restoredScrollForConvRef.current = null;
     setActiveConversationId(convId);
+    setInput(loadPersistedDraft(convId));
     setMobileSidebarOpen(false);
     setMenuOpenConvId(null);
     setLoadingMessages(true);
+    setStreaming(false);
+    setStreamingText('');
+    setRequestPhase('idle');
     try {
       const res = await api.getConversationMessages(convId);
       setMessages(
@@ -975,6 +1147,15 @@ export function BappaAssistant({
           content: typeof m.content === 'string' ? m.content : '',
         })),
       );
+      const phase = mapServerStatusToPhase(
+        res.requestStatus || res.conversation.lastRequestStatus,
+        Boolean(res.isRunning),
+      );
+      setRequestPhase(phase);
+      if (phase === 'processing') {
+        setStreaming(true);
+        pollConversationUntilSettled(convId);
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not load conversation.');
     } finally {
@@ -983,13 +1164,18 @@ export function BappaAssistant({
   };
 
   const handleNewChat = () => {
-    if (streaming) {
-      abortControllerRef.current?.abort();
-    }
+    // Detach UI from previous thread WITHOUT killing an in-flight server generation or closing chat
+    stopPolling();
     stopSpeechPlayback();
+    restoredScrollForConvRef.current = null;
+    shouldAutoScrollRef.current = true;
     setActiveConversationId(null);
+    setInput(loadPersistedDraft(null));
     setMessages([]);
+    setStreaming(false);
     setStreamingText('');
+    setRequestPhase('idle');
+    setUploadProgress(null);
     setQueuedAttachments([]);
     setMobileSidebarOpen(false);
     setMenuOpenConvId(null);
@@ -1139,11 +1325,19 @@ export function BappaAssistant({
   const sendMessage = async (overridePrompt?: string) => {
     const trimmed = (overridePrompt ?? input).trim();
     const filesToSend = overridePrompt ? [] : queuedAttachments;
-    if ((!trimmed && filesToSend.length === 0) || streaming) return;
+    if ((!trimmed && filesToSend.length === 0) || streaming || inFlightSubmitRef.current) return;
 
+    inFlightSubmitRef.current = true;
+    explicitStopRef.current = false;
+    shouldAutoScrollRef.current = true;
+    stopPolling();
     stopSpeechPlayback();
     setStreaming(true);
     setStreamingText('');
+    setRequestPhase('processing');
+
+    const requestId = generateClientRequestId();
+    activeRequestIdRef.current = requestId;
 
     let convId = activeConversationId;
     const tempUserId = `temp-u-${Date.now()}`;
@@ -1165,6 +1359,7 @@ export function BappaAssistant({
               previewDataUrl: f.kind === 'image' ? f.dataUrl : undefined,
             }))
           : undefined,
+      clientRequestId: requestId,
       status: 'complete',
       createdAt: new Date().toISOString(),
     };
@@ -1190,21 +1385,25 @@ export function BappaAssistant({
 
     const controller = new AbortController();
     abortControllerRef.current = controller;
+    let handoffToPolling = false;
 
     try {
       if (!convId) {
         const created = await api.createConversation();
         convId = created.conversation.id;
         setActiveConversationId(convId);
+        activeConvIdRef.current = convId;
         setConversations((prev) => [created.conversation, ...prev]);
       }
+      registerDetachedRun(convId, requestId, controller);
 
-      await streamBappaConversationMessage({
+      const streamOutcome = await streamBappaConversationMessage({
         url: `/api/ai/conversations/${convId}/messages`,
         signal: controller.signal,
         body: {
           message: trimmed,
           lang,
+          requestId,
           targetYear: new Date().getFullYear(),
           attachments: filesToSend.map((f) => ({
             fileName: f.fileName,
@@ -1215,6 +1414,7 @@ export function BappaAssistant({
         },
         onMeta: ({ conversation, userMessage }) => {
           setActiveConversationId(conversation.id);
+          activeConvIdRef.current = conversation.id;
           setConversations((prev) => {
             const exists = prev.some((c) => c.id === conversation.id);
             if (!exists) return [conversation, ...prev];
@@ -1227,8 +1427,16 @@ export function BappaAssistant({
               ...userMessage,
               content: typeof userMessage.content === 'string' ? userMessage.content : '',
             };
-            setMessages((prev) => prev.map((m) => (m.id === tempUserId ? safeUserMsg : m)));
+            setMessages((prev) => {
+              const hasReal = prev.some((m) => m.id === safeUserMsg.id);
+              if (hasReal) return prev;
+              return prev.map((m) => (m.id === tempUserId ? safeUserMsg : m));
+            });
           }
+        },
+        onPending: ({ conversation }) => {
+          handoffToPolling = true;
+          pollConversationUntilSettled(conversation.id);
         },
         onDelta: (chunk) => {
           if (progressTimer) {
@@ -1250,8 +1458,22 @@ export function BappaAssistant({
                   ? '🙏 खरं सांगायचं तर मला याचं उत्तर माहीत नाही. 🧡'
                   : "🙏 Honestly, I don't know the answer to that! 🧡",
           };
+          const settledPhase: BappaRequestPhase =
+            safeAssistantMsg.status === 'error'
+              ? 'failed'
+              : safeAssistantMsg.status === 'stopped'
+                ? 'stopped'
+                : 'completed';
+          settleDetachedRun(conversation.id, settledPhase);
+          setRequestPhase(settledPhase);
           setStreamingText('');
-          setMessages((prev) => [...prev, safeAssistantMsg]);
+          setMessages((prev) => {
+            if (prev.some((m) => m.id === safeAssistantMsg.id)) return prev;
+            return [...prev, safeAssistantMsg];
+          });
+          if (!openRef.current && settledPhase === 'completed') {
+            setUnreadCompleted(true);
+          }
           setConversations((prev) =>
             prev
               .map((c) =>
@@ -1267,23 +1489,50 @@ export function BappaAssistant({
           );
         },
       });
+
+      // Stream ended early without `done` (e.g., mobile backgrounding / proxy disconnect) — keep polling server!
+      if (!streamOutcome.receivedDone && convId && !explicitStopRef.current) {
+        handoffToPolling = true;
+        const syncNow = await syncConversationFromServer(convId);
+        if (!syncNow.settled) {
+          pollConversationUntilSettled(convId);
+        } else {
+          handoffToPolling = false;
+        }
+      }
     } catch (err) {
-      if ((err as { name?: string })?.name === 'AbortError') {
-        if (streamingText.trim()) {
+      const isClientAbort = (err as { name?: string })?.name === 'AbortError';
+      const isValidationError = err instanceof ApiError && err.status >= 400 && err.status < 500;
+
+      if (isClientAbort && explicitStopRef.current) {
+        const partial = streamingTextRef.current.trim();
+        if (partial) {
           setMessages((prev) => [
             ...prev,
             {
               id: `stopped-${Date.now()}`,
               conversationId: convId || 'stopped',
               role: 'assistant',
-              content: streamingText,
+              content: partial,
               status: 'stopped',
               createdAt: new Date().toISOString(),
             },
           ]);
         }
+        setStreamingText('');
+      } else if (!isValidationError && convId && !explicitStopRef.current) {
+        // Network/tab-switch interruption: server keeps processing, so sync & poll instead of showing a fake error!
+        handoffToPolling = true;
+        const syncNow = await syncConversationFromServer(convId);
+        if (!syncNow.settled) {
+          pollConversationUntilSettled(convId);
+        } else {
+          handoffToPolling = false;
+        }
       } else {
         const msg = err instanceof Error ? err.message : 'Unable to reach Bappa Assistant.';
+        if (convId) settleDetachedRun(convId, 'failed');
+        setRequestPhase('failed');
         setMessages((prev) => [
           ...prev,
           {
@@ -1295,22 +1544,35 @@ export function BappaAssistant({
             createdAt: new Date().toISOString(),
           },
         ]);
+        setStreamingText('');
       }
-      setStreamingText('');
     } finally {
       if (progressTimer) window.clearInterval(progressTimer);
-      setUploadProgress(null);
-      setStreaming(false);
+      inFlightSubmitRef.current = false;
       abortControllerRef.current = null;
+      if (!handoffToPolling) {
+        setUploadProgress(null);
+        setStreaming(false);
+        activeRequestIdRef.current = null;
+      }
       void fetchConversations();
     }
   };
 
   const handleRegenerate = async () => {
-    if (!activeConversationId || streaming) return;
+    if (!activeConversationId || streaming || inFlightSubmitRef.current) return;
+    inFlightSubmitRef.current = true;
+    explicitStopRef.current = false;
+    shouldAutoScrollRef.current = true;
+    stopPolling();
     stopSpeechPlayback();
     setStreaming(true);
     setStreamingText('');
+    setRequestPhase('processing');
+
+    const convId = activeConversationId;
+    const requestId = generateClientRequestId();
+    activeRequestIdRef.current = requestId;
 
     // Optimistically remove trailing assistant message
     setMessages((prev) => {
@@ -1322,34 +1584,85 @@ export function BappaAssistant({
 
     const controller = new AbortController();
     abortControllerRef.current = controller;
+    registerDetachedRun(convId, requestId, controller);
+    let handoffToPolling = false;
 
     try {
-      await streamBappaConversationMessage({
-        url: `/api/ai/conversations/${activeConversationId}/regenerate`,
+      const outcome = await streamBappaConversationMessage({
+        url: `/api/ai/conversations/${convId}/regenerate`,
         signal: controller.signal,
-        body: { lang },
+        body: { lang, requestId },
         onDelta: (chunk) => setStreamingText((prev) => prev + chunk),
         onDone: ({ conversation, assistantMessage }) => {
+          const settledPhase: BappaRequestPhase =
+            assistantMessage.status === 'error'
+              ? 'failed'
+              : assistantMessage.status === 'stopped'
+                ? 'stopped'
+                : 'completed';
+          settleDetachedRun(conversation.id, settledPhase);
+          setRequestPhase(settledPhase);
           setStreamingText('');
-          setMessages((prev) => [...prev, assistantMessage]);
+          setMessages((prev) => {
+            if (prev.some((m) => m.id === assistantMessage.id)) return prev;
+            return [...prev, assistantMessage];
+          });
+          if (!openRef.current && settledPhase === 'completed') {
+            setUnreadCompleted(true);
+          }
           setConversations((prev) =>
             prev.map((c) => (c.id === conversation.id ? { ...c, ...conversation } : c)),
           );
         },
       });
+      if (!outcome.receivedDone && !explicitStopRef.current) {
+        handoffToPolling = true;
+        const syncNow = await syncConversationFromServer(convId);
+        if (!syncNow.settled) {
+          pollConversationUntilSettled(convId);
+        } else {
+          handoffToPolling = false;
+        }
+      }
     } catch (err) {
-      if ((err as { name?: string })?.name !== 'AbortError') {
-        toast.error(err instanceof Error ? err.message : 'Could not regenerate response.');
+      const isClientAbort = (err as { name?: string })?.name === 'AbortError';
+      if (!isClientAbort && !explicitStopRef.current) {
+        handoffToPolling = true;
+        const syncNow = await syncConversationFromServer(convId);
+        if (!syncNow.settled) {
+          pollConversationUntilSettled(convId);
+        } else {
+          handoffToPolling = false;
+          settleDetachedRun(convId, 'failed');
+          setRequestPhase('failed');
+          toast.error(err instanceof Error ? err.message : 'Could not regenerate response.');
+        }
       }
       setStreamingText('');
     } finally {
-      setStreaming(false);
+      inFlightSubmitRef.current = false;
       abortControllerRef.current = null;
+      if (!handoffToPolling) {
+        setStreaming(false);
+        activeRequestIdRef.current = null;
+      }
     }
   };
 
   const handleStopGenerating = () => {
+    explicitStopRef.current = true;
+    stopPolling();
+    const convId = activeConvIdRef.current;
+    const reqId = convId
+      ? abortDetachedRun(convId) || activeRequestIdRef.current || undefined
+      : activeRequestIdRef.current || undefined;
     abortControllerRef.current?.abort();
+    setStreaming(false);
+    setRequestPhase('stopped');
+    setUploadProgress(null);
+    if (convId) {
+      void api.stopConversationGeneration(convId, reqId).catch(() => {});
+    }
   };
 
   const handleCopyMessage = async (msg: AiMessage) => {
@@ -2043,14 +2356,10 @@ export function BappaAssistant({
             {/* Top Header Bar */}
             <header className="bg-gradient-to-r from-[#EA580C] via-[#F97316] to-[#F59E0B] px-2.5 sm:px-4 py-2.5 pt-safe text-white flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-1 sm:gap-2 min-w-0">
-                {/* Mobile Back button -> minimizes chatbot */}
+                {/* Mobile Back button -> explicit user minimize/close */}
                 <button
                   type="button"
-                  onClick={() => {
-                    stopSpeechPlayback();
-                    setMobileSidebarOpen(false);
-                    setOpen(false);
-                  }}
+                  onClick={closeChatExplicitly}
                   aria-label="Back and minimize chat"
                   title="Back / Minimize"
                   className="sm:hidden h-12 w-12 inline-flex items-center justify-center rounded-xl hover:bg-white/20 active:bg-white/25 transition-colors cursor-pointer shrink-0"
@@ -2083,10 +2392,31 @@ export function BappaAssistant({
                     <h2 className="text-[18px] sm:text-sm font-bold leading-tight truncate">
                       Bappa&apos;s Assistant
                     </h2>
-                    <p className="text-[13px] sm:text-[11px] text-orange-50/95 truncate">
-                      {activeConversation?.title && activeConversation.title !== 'New Chat'
-                        ? activeConversation.title
-                        : 'Mangalmurti Mandal Helper · Marathi, Hindi & English'}
+                    <p className="text-[13px] sm:text-[11px] text-orange-50/95 truncate flex items-center gap-1.5">
+                      {requestPhase === 'processing' || streaming ? (
+                        <>
+                          <span className="inline-block w-2 h-2 rounded-full bg-amber-200 animate-pulse shrink-0" />
+                          <span>Processing response…</span>
+                        </>
+                      ) : requestPhase === 'failed' ? (
+                        <>
+                          <span className="inline-block w-2 h-2 rounded-full bg-red-200 shrink-0" />
+                          <span>Failed — tap Retry below</span>
+                        </>
+                      ) : requestPhase === 'completed' ? (
+                        <>
+                          <span className="inline-block w-2 h-2 rounded-full bg-emerald-200 shrink-0" />
+                          <span>
+                            {activeConversation?.title && activeConversation.title !== 'New Chat'
+                              ? `Completed · ${activeConversation.title}`
+                              : 'Completed'}
+                          </span>
+                        </>
+                      ) : activeConversation?.title && activeConversation.title !== 'New Chat' ? (
+                        <span>{activeConversation.title}</span>
+                      ) : (
+                        <span>Mangalmurti Mandal Helper · Marathi, Hindi &amp; English</span>
+                      )}
                     </p>
                   </div>
                 </div>
@@ -2137,10 +2467,7 @@ export function BappaAssistant({
 
                 <button
                   type="button"
-                  onClick={() => {
-                    stopSpeechPlayback();
-                    setOpen(false);
-                  }}
+                  onClick={closeChatExplicitly}
                   aria-label="Close Bappa Assistant"
                   title="Close"
                   className="h-12 w-12 sm:h-9 sm:w-9 inline-flex items-center justify-center rounded-xl hover:bg-white/20 active:bg-white/25 transition-colors cursor-pointer"
@@ -2215,6 +2542,15 @@ export function BappaAssistant({
 
                 {/* Outer Scrollable Timeline — Individual text cards NEVER scroll */}
                 <div
+                  ref={timelineRef}
+                  onScroll={(e) => {
+                    const el = e.currentTarget;
+                    const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+                    shouldAutoScrollRef.current = distFromBottom < 120;
+                    if (activeConvIdRef.current) {
+                      savePersistedScrollTop(activeConvIdRef.current, el.scrollTop);
+                    }
+                  }}
                   onClick={() => menuOpenConvId && setMenuOpenConvId(null)}
                   className="flex-1 overflow-y-auto touch-scroll px-3.5 sm:px-5 py-4 flex flex-col gap-4"
                 >
@@ -2405,6 +2741,31 @@ export function BappaAssistant({
                                           <ArrowUpRight className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                                         </button>
                                       )}
+                                  </div>
+                                )}
+
+                                {/* Retry action for real failed assistant messages */}
+                                {!isUser && msg.status === 'error' && (
+                                  <div className="flex flex-wrap items-center gap-2 px-1 text-sm sm:text-[11px]">
+                                    <span className="text-red-600 dark:text-red-400 font-medium">
+                                      Request failed
+                                    </span>
+                                    <button
+                                      type="button"
+                                      disabled={streaming}
+                                      onClick={() => {
+                                        const prevUser = [...messages.slice(0, msgIdx)]
+                                          .reverse()
+                                          .find((m) => m.role === 'user');
+                                        if (prevUser?.content) {
+                                          void sendMessage(prevUser.content);
+                                        }
+                                      }}
+                                      className="inline-flex items-center gap-1 min-h-[38px] sm:min-h-0 px-2.5 py-1 sm:px-2 sm:py-0.5 rounded-md border border-red-300 dark:border-red-800 text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/40 font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                                    >
+                                      <RefreshCw className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
+                                      <span>Retry</span>
+                                    </button>
                                   </div>
                                 )}
 
@@ -3315,7 +3676,7 @@ export function BappaAssistant({
                             ) : (
                               <span className="inline-flex items-center gap-1.5 text-stone-500 dark:text-stone-400">
                                 <Sparkles className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-saffron-500 animate-pulse" />
-                                <span>Bappa is thinking...</span>
+                                <span>Processing… Bappa is preparing your response</span>
                               </span>
                             )}
                           </div>
@@ -3400,8 +3761,8 @@ export function BappaAssistant({
                       className="w-full bg-transparent px-2 py-2 sm:py-1.5 text-base sm:text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none resize-none overflow-hidden leading-relaxed"
                     />
 
-                    <div className="flex items-center justify-between gap-2 pt-1.5 mt-1 border-t border-[#E6D8C0]/70 dark:border-stone-800/80">
-                      <div className="flex items-center gap-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 mt-1 border-t border-[#E6D8C0]/70 dark:border-stone-800/80">
+                      <div className="flex flex-wrap items-center gap-1">
                         {currentUser?.role === 'Super Admin' && (
                           <>
                             <button
@@ -3490,34 +3851,72 @@ export function BappaAssistant({
         )}
       </AnimatePresence>
 
-      {/* 5. Fixed Bottom-Right Floating "Ask Bappa 🧡" Toggle Button (Accessible on Every Page) */}
+      {/* 5. Elevated Floating "Ask Bappa 🧡" Toggle Button (Accessible on Every Page) */}
       <motion.button
         type="button"
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={() => {
+          if (open) {
+            closeChatExplicitly();
+          } else {
+            setUnreadCompleted(false);
+            setOpen(true);
+          }
+        }}
         animate={
           reduceMotion || open
             ? undefined
-            : { y: [0, -3, 0] }
+            : { y: [0, -7, 0] }
         }
-        transition={{ duration: 3.2, repeat: Infinity, ease: 'easeInOut' }}
-        whileHover={{ scale: 1.04 }}
-        whileTap={{ scale: 0.96 }}
+        transition={{ duration: 2.8, repeat: Infinity, ease: 'easeInOut' }}
+        whileHover={{ scale: 1.06, y: -2 }}
+        whileTap={{ scale: 0.95 }}
         aria-label={open ? 'Close Bappa Assistant' : 'Ask Bappa'}
         className={cn(
-          'fixed bottom-[84px] lg:bottom-6 right-3 sm:right-6 z-40 group flex items-center gap-2.5 rounded-full pl-1.5 pr-4 py-1.5 min-h-[50px] text-white shadow-[0_12px_28px_-8px_rgba(234,88,12,0.55)] border border-amber-200/70 bg-gradient-to-r from-[#EA580C] via-[#F97316] to-[#F59E0B] hover:from-[#DC4F09] hover:to-[#E08A08] transition-all cursor-pointer',
+          'fixed bottom-[88px] lg:bottom-7 right-3.5 sm:right-6 z-40 group flex items-center gap-3 rounded-full pl-2 pr-5 py-2 min-h-[56px] text-white shadow-[0_18px_36px_-8px_rgba(234,88,12,0.65),0_0_0_4px_rgba(251,146,60,0.22)] border border-amber-200/85 bg-gradient-to-r from-[#DC4F09] via-[#F97316] to-[#F59E0B] hover:from-[#C84304] hover:to-[#E08A08] transition-all cursor-pointer',
           open && 'hidden sm:flex',
         )}
       >
-        <span className="relative w-10 h-10 rounded-full overflow-hidden ring-2 ring-white/85 bg-[#FFF6EA] shrink-0">
+        {!open && !reduceMotion && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute -inset-1 rounded-full bg-orange-400/25 blur-md animate-pulse"
+          />
+        )}
+        <span className="relative w-11 h-11 rounded-full overflow-hidden ring-2 ring-white/95 bg-[#FFF6EA] shrink-0 shadow-sm">
           <img
             src={ASSETS.emblem}
             alt="Bappa"
             referrerPolicy="no-referrer"
             className="w-full h-full object-cover object-center"
           />
+          <span
+            aria-hidden="true"
+            className={cn(
+              'absolute bottom-0 right-0 w-3 h-3 rounded-full ring-2 ring-white',
+              requestPhase === 'processing' || streaming
+                ? 'bg-amber-300 animate-ping'
+                : requestPhase === 'failed'
+                  ? 'bg-red-500'
+                  : unreadCompleted
+                    ? 'bg-emerald-400'
+                    : 'bg-emerald-400',
+            )}
+          />
         </span>
-        <span className="text-[15px] sm:text-[13px] font-bold tracking-tight whitespace-nowrap">
-          Ask Bappa 🧡
+        <span className="relative flex flex-col items-start leading-tight">
+          <span className="text-[15px] sm:text-[13.5px] font-bold tracking-tight whitespace-nowrap">
+            {open ? 'Bappa Open' : 'Ask Bappa 🧡'}
+          </span>
+          {(requestPhase === 'processing' || streaming) && (
+            <span className="text-[11px] sm:text-[10px] font-medium text-amber-100 whitespace-nowrap">
+              Processing…
+            </span>
+          )}
+          {!streaming && unreadCompleted && !open && (
+            <span className="text-[11px] sm:text-[10px] font-medium text-emerald-100 whitespace-nowrap">
+              Reply ready
+            </span>
+          )}
         </span>
       </motion.button>
     </>

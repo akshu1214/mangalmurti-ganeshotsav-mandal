@@ -143,9 +143,31 @@ const sendMessageSchema = z.object({
   lang: z.enum(['en', 'mr']).catch('en').default('en'),
   targetYear: z.number().int().min(1980).max(2100).optional(),
   stream: z.boolean().optional().default(true),
+  requestId: z.string().trim().min(6).max(80).optional(),
   attachments: z.array(chatAttachmentInputSchema).max(5).optional().default([]),
   history: z.unknown().optional(),
 });
+
+interface ActiveConversationRun {
+  convId: string;
+  ownerId: string;
+  requestId: string;
+  abortController: AbortController;
+  explicitStop: boolean;
+  startedAt: number;
+}
+
+const activeConversationRuns = new Map<string, ActiveConversationRun>();
+const STALE_PENDING_TIMEOUT_MS = 180_000;
+
+function hasActiveRunForConversation(convId: string, requestId?: string | null): boolean {
+  for (const run of activeConversationRuns.values()) {
+    if (run.convId === convId && (!requestId || run.requestId === requestId)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 const importRecordItemSchema = z.object({
   id: z.string().trim().min(1).max(80),
@@ -1029,7 +1051,44 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
           ...m,
           content: typeof m.content === 'string' ? m.content : '',
         }));
-      res.json({ conversation: conv, messages });
+      const isCurrentlyActive = hasActiveRunForConversation(conv.id, conv.pendingRequestId);
+      const pendingAgeMs = conv.pendingStartedAt
+        ? Date.now() - Date.parse(conv.pendingStartedAt)
+        : Number.POSITIVE_INFINITY;
+      const responseConv =
+        conv.pendingRequestId &&
+        !isCurrentlyActive &&
+        (Number.isNaN(pendingAgeMs) || pendingAgeMs > STALE_PENDING_TIMEOUT_MS)
+          ? {
+              ...conv,
+              pendingRequestId: null,
+              pendingStartedAt: null,
+              lastRequestStatus:
+                conv.lastRequestStatus === 'pending' ? 'error' : conv.lastRequestStatus,
+              lastRequestError:
+                conv.lastRequestError ||
+                'Previous request was interrupted before finishing. You can retry below.',
+            }
+          : conv;
+
+      const requestStatus = isCurrentlyActive
+        ? 'processing'
+        : responseConv.lastRequestStatus === 'pending'
+          ? 'processing'
+          : responseConv.lastRequestStatus === 'complete'
+            ? 'completed'
+            : responseConv.lastRequestStatus === 'error'
+              ? 'failed'
+              : responseConv.lastRequestStatus === 'stopped'
+                ? 'stopped'
+                : 'idle';
+
+      res.json({
+        conversation: responseConv,
+        messages,
+        isRunning: isCurrentlyActive,
+        requestStatus,
+      });
     },
   );
 
@@ -1120,6 +1179,7 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
     let lang: 'en' | 'mr' = 'en';
     let targetYear = new Date().getFullYear();
     let wantsStream = true;
+    let clientRequestId: string | undefined;
     let rawAttachments: z.infer<typeof chatAttachmentInputSchema>[] = [];
 
     if (options.regenerate) {
@@ -1128,6 +1188,9 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
         return;
       }
       lang = req.body?.lang === 'mr' ? 'mr' : 'en';
+      if (typeof req.body?.requestId === 'string' && req.body.requestId.trim().length >= 6) {
+        clientRequestId = req.body.requestId.trim().slice(0, 80);
+      }
       const convMsgs = db.aiMessages
         .filter((m) => m.conversationId === conv!.id)
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -1147,6 +1210,12 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
         return;
       }
       userPrompt = lastUser.content;
+      const runId = clientRequestId || nextId('req');
+      clientRequestId = runId;
+      conv.pendingRequestId = runId;
+      conv.pendingStartedAt = new Date().toISOString();
+      conv.lastRequestStatus = 'pending';
+      conv.lastRequestError = null;
       saveDatabase(db);
     } else {
       const parsed = sendMessageSchema.safeParse(req.body);
@@ -1158,6 +1227,7 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
       lang = parsed.data.lang;
       targetYear = parsed.data.targetYear ?? new Date().getFullYear();
       wantsStream = parsed.data.stream;
+      clientRequestId = parsed.data.requestId;
       rawAttachments = parsed.data.attachments;
 
       if (!userPrompt && rawAttachments.length === 0) {
@@ -1182,6 +1252,54 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
         };
         db.aiConversations.unshift(conv);
       }
+
+      // Idempotency check: prevent duplicate submission if same requestId already exists or is running
+      if (clientRequestId) {
+        const convMsgs = db.aiMessages
+          .filter((m) => m.conversationId === conv!.id)
+          .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        const dupUserIdx = convMsgs.findIndex((m) => m.clientRequestId === clientRequestId);
+        const dupRunActive = activeConversationRuns.has(`${conv.id}:${clientRequestId}`);
+        if (dupUserIdx !== -1 || dupRunActive) {
+          const dupUserMsg = dupUserIdx !== -1 ? convMsgs[dupUserIdx] : null;
+          const dupAssistantMsg =
+            dupUserIdx !== -1
+              ? convMsgs.slice(dupUserIdx + 1).find((m) => m.role === 'assistant') || null
+              : null;
+          if (wantsStream) {
+            res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-cache, no-transform');
+            res.setHeader('Connection', 'keep-alive');
+            res.flushHeaders?.();
+            try {
+              res.write(
+                `event: meta\ndata: ${JSON.stringify({ conversation: conv, userMessage: dupUserMsg })}\n\n`,
+              );
+              if (dupAssistantMsg) {
+                res.write(
+                  `event: done\ndata: ${JSON.stringify({ conversation: conv, assistantMessage: dupAssistantMsg })}\n\n`,
+                );
+              } else {
+                res.write(
+                  `event: pending\ndata: ${JSON.stringify({ conversation: conv, requestId: clientRequestId })}\n\n`,
+                );
+              }
+              res.end();
+            } catch {
+              // Socket already closed
+            }
+          } else {
+            res.json({
+              duplicate: true,
+              conversation: conv,
+              userMessage: dupUserMsg,
+              assistantMessage: dupAssistantMsg,
+              isRunning: dupRunActive,
+            });
+          }
+          return;
+        }
+      }
     }
 
     if (!isGeminiConfigured()) {
@@ -1191,18 +1309,31 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
       return;
     }
 
-    // Set up SSE if requested
+    // Set up SSE if requested (safe against dropped tabs / mobile backgrounding)
     const sendSse = (event: string, payload: unknown) => {
-      if (!wantsStream || res.writableEnded) return;
-      res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
+      if (!wantsStream || res.writableEnded || res.destroyed) return;
+      try {
+        res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
+      } catch {
+        // Client disconnected — continue processing server-side and persist result
+      }
     };
 
+    const runId = clientRequestId || nextId('req');
+    const runKey = `${conv.id}:${runId}`;
     const abortController = new AbortController();
-    res.on('close', () => {
-      if (!res.writableEnded) {
-        abortController.abort();
-      }
-    });
+    const runEntry: ActiveConversationRun = {
+      convId: conv.id,
+      ownerId,
+      requestId: runId,
+      abortController,
+      explicitStop: false,
+      startedAt: Date.now(),
+    };
+    activeConversationRuns.set(runKey, runEntry);
+
+    // IMPORTANT: Do NOT abort on res.on('close')!
+    // Users switching browser tabs, minimizing, or switching mobile apps must NOT cancel server-side generation.
 
     if (wantsStream) {
       res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -1252,6 +1383,7 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
             ? `${attachmentMetas.map((a) => a.fileName).join(', ')} मधील नोंदी वाचा व तपासा`
             : `Analyze and extract records from ${attachmentMetas.map((a) => a.fileName).join(', ')}`),
         attachments: attachmentMetas.length > 0 ? attachmentMetas : undefined,
+        clientRequestId: runId,
         status: 'complete',
         createdAt: new Date().toISOString(),
       };
@@ -1264,7 +1396,7 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
 
       const convSnapshot = conv;
       const userMsgToSave = savedUserMsg;
-      const persistedConv = await withDatabaseMutationLock(async () => {
+      const persistResult = await withDatabaseMutationLock(async () => {
         const freshDb = await reloadFreshDatabaseForMutation();
         let targetConv = freshDb.aiConversations.find(
           (c) => c.id === convSnapshot.id && c.userId === ownerId,
@@ -1278,18 +1410,40 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
         } else if (generatedTitle && (targetConv.title === 'New Chat' || !targetConv.title)) {
           targetConv.title = generatedTitle;
         }
+        // Double-check race-free idempotency inside write lock
+        const raceDup = freshDb.aiMessages.find(
+          (m) => m.conversationId === targetConv!.id && m.clientRequestId === runId,
+        );
+        if (raceDup) {
+          return { conv: targetConv, duplicate: true };
+        }
         freshDb.aiMessages.push(userMsgToSave);
         targetConv.updatedAt = userMsgToSave.createdAt;
+        targetConv.pendingRequestId = runId;
+        targetConv.pendingStartedAt = userMsgToSave.createdAt;
+        targetConv.lastRequestStatus = 'pending';
+        targetConv.lastRequestError = null;
         saveDatabase(freshDb);
         await flushDatabaseStorage();
-        return targetConv;
+        return { conv: targetConv, duplicate: false };
       });
-      conv = persistedConv;
+      if (persistResult.duplicate) {
+        activeConversationRuns.delete(runKey);
+        if (wantsStream) {
+          sendSse('pending', { conversation: persistResult.conv, requestId: runId });
+          if (!res.writableEnded && !res.destroyed) res.end();
+        } else {
+          res.json({ duplicate: true, conversation: persistResult.conv, isRunning: true });
+        }
+        return;
+      }
+      conv = persistResult.conv;
     }
 
     sendSse('meta', {
       conversation: conv,
       userMessage: savedUserMsg,
+      requestId: runId,
     });
 
     try {
@@ -1477,6 +1631,10 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
 
       // Re-sync fresh DB state after Gemini finishes so NO record deleted during streaming is EVER overwritten!
       // Only persist the assistant message if the parent conversation still exists.
+      const finalStatus =
+        runEntry.explicitStop || abortController.signal.aborted ? 'stopped' : 'complete';
+      assistantMsg.status = finalStatus;
+
       const savedConv = await withDatabaseMutationLock(async () => {
         const freshDb = await reloadFreshDatabaseForMutation();
         const freshConv = freshDb.aiConversations.find(
@@ -1485,6 +1643,12 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
         if (freshConv) {
           freshDb.aiMessages.push(assistantMsg);
           freshConv.updatedAt = assistantMsg.createdAt;
+          if (!freshConv.pendingRequestId || freshConv.pendingRequestId === runId) {
+            freshConv.pendingRequestId = null;
+            freshConv.pendingStartedAt = null;
+            freshConv.lastRequestStatus = finalStatus;
+            freshConv.lastRequestError = null;
+          }
           saveDatabase(freshDb);
           await flushDatabaseStorage();
         }
@@ -1496,7 +1660,7 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
           conversation: savedConv || conv,
           assistantMessage: assistantMsg,
         });
-        res.end();
+        if (!res.writableEnded && !res.destroyed) res.end();
       } else {
         res.json({
           conversation: savedConv || conv,
@@ -1506,57 +1670,69 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
       }
     } catch (error) {
       const rawMsg = error instanceof Error ? error.message : '';
-      const isUserStop = rawMsg.toLowerCase().includes('stopped by user');
+      const isUserStop = runEntry.explicitStop || rawMsg.toLowerCase().includes('stopped by user');
       if (!isUserStop) {
         console.error('[Bappa Assistant Turn Error]', error);
       }
       const friendlyMessage = isUserStop
-        ? rawMsg
+        ? 'Generation stopped.'
         : buildPoliteFallbackReply(userPrompt, lang);
       const fallbackAssistantMsg: AiMessage = {
         id: nextId('msg'),
         conversationId: conv.id,
         role: 'assistant',
         content: friendlyMessage,
-        status: isUserStop ? 'stopped' : 'complete',
+        status: isUserStop ? 'stopped' : 'error',
         createdAt: new Date().toISOString(),
       };
-      if (!isUserStop) {
-        try {
-          await withDatabaseMutationLock(async () => {
-            const freshDb = await reloadFreshDatabaseForMutation();
-            const freshConv = freshDb.aiConversations.find(
-              (c) => c.id === conv!.id && c.userId === ownerId,
-            );
-            if (freshConv) {
+      let updatedConv: AiConversation = conv;
+      try {
+        const persisted = await withDatabaseMutationLock(async () => {
+          const freshDb = await reloadFreshDatabaseForMutation();
+          const freshConv = freshDb.aiConversations.find(
+            (c) => c.id === conv!.id && c.userId === ownerId,
+          );
+          if (freshConv) {
+            if (!isUserStop) {
               freshDb.aiMessages.push(fallbackAssistantMsg);
               freshConv.updatedAt = fallbackAssistantMsg.createdAt;
-              saveDatabase(freshDb);
-              await flushDatabaseStorage();
             }
-          });
-        } catch (saveErr) {
-          console.error('Failed to save fallback AI message:', saveErr);
-        }
+            if (!freshConv.pendingRequestId || freshConv.pendingRequestId === runId) {
+              freshConv.pendingRequestId = null;
+              freshConv.pendingStartedAt = null;
+              freshConv.lastRequestStatus = isUserStop ? 'stopped' : 'error';
+              freshConv.lastRequestError = isUserStop
+                ? null
+                : rawMsg || 'Request failed before completion.';
+            }
+            saveDatabase(freshDb);
+            await flushDatabaseStorage();
+          }
+          return freshConv;
+        });
+        if (persisted) updatedConv = persisted;
+      } catch (saveErr) {
+        console.error('Failed to save fallback AI message:', saveErr);
       }
       if (wantsStream) {
         if (isUserStop) {
-          sendSse('error', { error: friendlyMessage });
+          sendSse('error', { error: friendlyMessage, stopped: true });
         } else {
-          sendSse('delta', { text: friendlyMessage });
           sendSse('done', {
-            conversation: conv,
+            conversation: updatedConv,
             assistantMessage: fallbackAssistantMsg,
           });
         }
-        res.end();
+        if (!res.writableEnded && !res.destroyed) res.end();
       } else {
         res.json({
-          conversation: conv,
+          conversation: updatedConv,
           userMessage: savedUserMsg,
           assistantMessage: fallbackAssistantMsg,
         });
       }
+    } finally {
+      activeConversationRuns.delete(runKey);
     }
   };
 
@@ -1573,6 +1749,51 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
     deps.attachOptionalAuth,
     (req: AiAuthedRequest, res: Response) => {
       void handleConversationTurn(req, res, { regenerate: true });
+    },
+  );
+
+  router.post(
+    '/ai/conversations/:id/stop',
+    deps.attachOptionalAuth,
+    async (req: AiAuthedRequest, res: Response) => {
+      const ownerId = resolveChatOwnerId(req);
+      const convId = req.params.id;
+      const requestedId =
+        typeof req.body?.requestId === 'string' && req.body.requestId.trim()
+          ? req.body.requestId.trim()
+          : undefined;
+
+      let stoppedCount = 0;
+      for (const run of activeConversationRuns.values()) {
+        if (
+          run.convId === convId &&
+          run.ownerId === ownerId &&
+          (!requestedId || run.requestId === requestedId)
+        ) {
+          run.explicitStop = true;
+          run.abortController.abort();
+          stoppedCount++;
+        }
+      }
+
+      await withDatabaseMutationLock(async () => {
+        const freshDb = await reloadFreshDatabaseForMutation();
+        const freshConv = freshDb.aiConversations.find(
+          (c) => c.id === convId && c.userId === ownerId,
+        );
+        if (freshConv && freshConv.pendingRequestId) {
+          if (!requestedId || freshConv.pendingRequestId === requestedId) {
+            freshConv.pendingRequestId = null;
+            freshConv.pendingStartedAt = null;
+            freshConv.lastRequestStatus = 'stopped';
+            freshConv.lastRequestError = null;
+            saveDatabase(freshDb);
+            await flushDatabaseStorage();
+          }
+        }
+      });
+
+      res.json({ ok: true, stopped: stoppedCount > 0 });
     },
   );
 

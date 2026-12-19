@@ -1894,7 +1894,9 @@ export function prepareDeleteActionPlan(
   const deleteAll = Boolean(args.deleteAll);
   const rawQueryInput = String(args.query || args.donorName || args.title || '').trim();
   const cleanedRaw = cleanSearchQuery(rawQueryInput);
-  const noiseOnlyPattern = /^(all|saare|sare|saari|sari|sabhi|sab|sagle|sagale|sarva|permanently|permanent|everything|delete|remove|hatao|mitao|nikalo|donations?|expenses?|members?|events?|gallery|documents?|inventory|tasks?|visitors?|volunteers?)$/i;
+  const noiseOnlyPattern = /^(all|every|saare|sare|saari|sari|sabhi|sab|sagle|sagale|sarva|permanently|permanent|everything|delete|remove|clear|hatao|mitao|nikalo|from|in|of|the|my|our|donations?|expenses?|members?|events?|gallery|photos?|images?|pictures?|pics?|snapshots?|videos?|clips?|media|documents?|inventory|tasks?|visitors?|volunteers?)$/i;
+  const mediaTypeFilter =
+    args.mediaType === 'photo' || args.mediaType === 'video' ? args.mediaType : undefined;
   const rawQuery = !cleanedRaw || (deleteAll && noiseOnlyPattern.test(cleanedRaw)) || (cleanedRaw === rawQueryInput.toLowerCase() && noiseOnlyPattern.test(cleanedRaw))
     ? ''
     : rawQueryInput;
@@ -2107,6 +2109,7 @@ export function prepareDeleteActionPlan(
   } else if (mod === 'gallery') {
     const matched = db.gallery.filter((g) => {
       if (recordIds.length > 0 && !recordIds.includes(g.id)) return false;
+      if (mediaTypeFilter && g.mediaType !== mediaTypeFilter) return false;
       if (year && g.year !== year) return false;
       if (onlyPastYears && g.year >= currentYear) return false;
       if (rawQuery) {

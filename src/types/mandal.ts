@@ -423,6 +423,10 @@ export interface AiConversation {
   archivedAt?: string | null;
   lastMessagePreview?: string;
   messageCount?: number;
+  pendingRequestId?: string | null;
+  pendingStartedAt?: string | null;
+  lastRequestStatus?: 'idle' | 'pending' | 'complete' | 'error' | 'stopped';
+  lastRequestError?: string | null;
 }
 
 export interface AiDisambiguationOption {
@@ -456,6 +460,7 @@ export interface AiMessage {
   navigateTo?: NavSection;
   verifiedSources?: string[];
   authRequired?: boolean;
+  clientRequestId?: string;
   status: 'complete' | 'error' | 'stopped';
   createdAt: string;
 }

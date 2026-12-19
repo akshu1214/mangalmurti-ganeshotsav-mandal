@@ -9,6 +9,7 @@ export type NavSection =
   | 'dashboard'
   | 'members'
   | 'donations'
+  | 'monthly'
   | 'expenses'
   | 'yearly'
   | 'gallery'

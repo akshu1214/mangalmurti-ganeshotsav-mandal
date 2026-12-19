@@ -18,6 +18,7 @@ import {
   RefreshCw,
   Shield,
   Sun,
+  TableProperties,
   Users,
   X,
 } from 'lucide-react';
@@ -57,6 +58,9 @@ const GalleryView = lazy(() =>
 const MembersView = lazy(() =>
   import('./components/modules/MembersView').then((m) => ({ default: m.MembersView })),
 );
+const MonthlyDonationsView = lazy(() =>
+  import('./components/modules/MonthlyDonationsView').then((m) => ({ default: m.MonthlyDonationsView })),
+);
 const ReportsView = lazy(() =>
   import('./components/modules/ReportsView').then((m) => ({ default: m.ReportsView })),
 );
@@ -93,6 +97,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'dashboard', labelKey: 'navDashboard', icon: LayoutDashboard, groupKey: 'groupOverview' },
   { id: 'members', labelKey: 'navMembers', icon: Users, groupKey: 'groupPeopleFinance' },
   { id: 'donations', labelKey: 'navDonations', icon: IndianRupee, groupKey: 'groupPeopleFinance' },
+  { id: 'monthly', labelKey: 'navMonthly', icon: TableProperties, groupKey: 'groupPeopleFinance' },
   { id: 'expenses', labelKey: 'navExpenses', icon: Receipt, groupKey: 'groupPeopleFinance' },
   { id: 'yearly', labelKey: 'navYearly', icon: CalendarRange, groupKey: 'groupPeopleFinance' },
   { id: 'gallery', labelKey: 'navGallery', icon: ImageIcon, groupKey: 'groupArchiveGov' },
@@ -121,6 +126,7 @@ const VALID_NAV_SECTIONS: NavSection[] = [
   'dashboard',
   'members',
   'donations',
+  'monthly',
   'expenses',
   'yearly',
   'gallery',
@@ -421,6 +427,7 @@ export default function App() {
           '4': 'expenses',
           '5': 'yearly',
           '6': 'reports',
+          '7': 'monthly',
         };
         if (shortcuts[e.key]) {
           e.preventDefault();
@@ -1149,6 +1156,7 @@ export default function App() {
                         onConsumeCreateSignal={consumeDonationSignal}
                       />
                     )}
+                    {section === 'monthly' && <MonthlyDonationsView snapshot={snapshot} />}
                     {section === 'expenses' && (
                       <ExpensesView
                         snapshot={snapshot}

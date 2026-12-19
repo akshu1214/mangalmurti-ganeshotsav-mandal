@@ -17,7 +17,6 @@ import {
   Trash2,
   TrendingUp,
   Upload,
-  Users,
   Wallet,
 } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
@@ -89,7 +88,6 @@ interface ComputedYearLedger {
   cashCollection: number;
   onlineCollection: number;
   pendingCollection: number;
-  uniqueDonors: number;
   averageDonation: number;
   expenseCount: number;
   totalExpenses: number;
@@ -157,8 +155,6 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
         .reduce((s, d) => s + d.amount, 0);
       const pendingCollection = pendingDon.reduce((s, d) => s + d.amount, 0);
 
-      const uniqueDonors = new Set(yDon.map((d) => d.donorName.trim().toLowerCase()).filter(Boolean))
-        .size;
       const averageDonation =
         completedDon.length > 0 ? Math.round(totalCollection / completedDon.length) : 0;
 
@@ -185,7 +181,6 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
         cashCollection,
         onlineCollection,
         pendingCollection,
-        uniqueDonors,
         averageDonation,
         expenseCount: yExp.length,
         totalExpenses,
@@ -453,7 +448,6 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
         { Metric: 'Online / Bank Donations (INR)', Value: activeLedger.onlineCollection },
         { Metric: 'Total Approved Expenses (INR)', Value: activeLedger.totalExpenses },
         { Metric: 'Closing Balance (INR)', Value: activeLedger.closingBalance },
-        { Metric: 'Unique Donors', Value: activeLedger.uniqueDonors },
         { Metric: 'Average Donation (INR)', Value: activeLedger.averageDonation },
         { Metric: 'Pending Collection (INR)', Value: activeLedger.pendingCollection },
       ];
@@ -496,7 +490,7 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
           ['Online / Bank Donations', formatINR(activeLedger.onlineCollection)],
           ['Total Approved Expenses', formatINR(activeLedger.totalExpenses)],
           ['Closing Balance', formatINR(activeLedger.closingBalance)],
-          ['Total Donations / Unique Donors', `${activeLedger.donationCount} / ${activeLedger.uniqueDonors}`],
+          ['Total Donations', `${activeLedger.donationCount}`],
           ['Average Donation', formatINR(activeLedger.averageDonation)],
           ['Pending Collection', formatINR(activeLedger.pendingCollection)],
         ],
@@ -892,23 +886,9 @@ export function YearWiseView({ snapshot, onRefresh, onRequireAuth }: YearWiseVie
             </Card>
           </div>
 
-          {/* Secondary Donor & Pending Metrics Strip */}
+          {/* Secondary Average & Pending Metrics Strip */}
           <Reveal direction="up" delay={40}>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-            <Card interactive>
-              <CardContent className="p-4 sm:p-3.5 flex items-center justify-between">
-                <div>
-                  <p className="text-base sm:text-xs font-medium text-stone-500">
-                    {lang === 'mr' ? 'एकूण स्वतंत्र देणगीदार' : 'Unique Donors'}
-                  </p>
-                  <p className="text-[24px] sm:text-lg font-bold font-mono text-stone-900 dark:text-stone-100 mt-0.5">
-                    <AnimatedCounter value={activeLedger.uniqueDonors} format={(n) => formatNumber(Math.round(n))} />
-                  </p>
-                </div>
-                <Users className="w-6 h-6 sm:w-5 sm:h-5 text-amber-600 shrink-0" />
-              </CardContent>
-            </Card>
-
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <Card interactive>
               <CardContent className="p-4 sm:p-3.5 flex items-center justify-between">
                 <div>

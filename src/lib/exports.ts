@@ -211,6 +211,7 @@ export async function exportToPDF(
     columnStyles[colIdx] = { halign: 'right' };
   });
 
+  const isWideTable = headers.length >= 12;
   autoTable(doc, {
     head: [headers],
     body: rows.map((row) => row.map((cell) => String(cell ?? ''))),
@@ -220,8 +221,8 @@ export async function exportToPDF(
     startY,
     columnStyles,
     styles: {
-      fontSize: 8.5,
-      cellPadding: 3,
+      fontSize: isWideTable ? 6.8 : 8.5,
+      cellPadding: isWideTable ? 1.8 : 3,
       textColor: [28, 25, 23],
       overflow: 'linebreak',
     },

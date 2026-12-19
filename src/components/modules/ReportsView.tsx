@@ -2,6 +2,11 @@ import { Download, FileSpreadsheet, FileText, HeartHandshake, Receipt } from 'lu
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
+  buildMonthlyMemberMatrix,
+  MONTH_SHORT_LABELS_EN,
+  MONTH_SHORT_LABELS_MR,
+} from '../../lib/donorGrouping';
+import {
   exportDonationsReport,
   exportExpensesReport,
   exportToCSV,
@@ -37,7 +42,7 @@ interface ReportsViewProps {
   snapshot: MandalSnapshot;
 }
 
-type ReportTab = 'financial' | 'donations' | 'expenses' | 'members';
+type ReportTab = 'financial' | 'monthlyMatrix' | 'donations' | 'expenses' | 'members';
 
 export function ReportsView({ snapshot }: ReportsViewProps) {
   const { t, lang, tStatus } = useI18n();
@@ -49,6 +54,7 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
   const [paymentFilter, setPaymentFilter] = useState<'All' | PaymentMethod>('All');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const [includeNonMembers, setIncludeNonMembers] = useState(false);
   const [exportFormat, setExportFormat] = useState<ExportFormat>('excel');
   const [exportingKind, setExportingKind] = useState<'donations' | 'expenses' | 'quick' | null>(null);
   const [page, setPage] = useState(1);
@@ -57,7 +63,7 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
 
   useEffect(() => {
     setPage(1);
-  }, [tab, yearFilter, paymentFilter, startDate, endDate]);
+  }, [tab, yearFilter, paymentFilter, startDate, endDate, includeNonMembers]);
 
   const availableYears = useMemo(
     () =>
@@ -141,14 +147,46 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
     [filteredExpenses],
   );
 
+  // Yearly Member Monthly Donation Matrix (uses calendar year from yearFilter, or current/latest year)
+  const matrixYear = useMemo(() => {
+    if (yearFilter !== 'All') {
+      const parsed = Number(yearFilter);
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    }
+    return availableYears.includes(currentYear) ? currentYear : availableYears[0] || currentYear;
+  }, [yearFilter, availableYears, currentYear]);
+
+  const effectiveIncludeNonMembers = members.length === 0 ? true : includeNonMembers;
+
+  const matrixDonationsSource = useMemo(() => {
+    return donations.filter((d) => {
+      if (paymentFilter !== 'All' && d.paymentMethod !== paymentFilter) return false;
+      if (startDate && d.date < startDate) return false;
+      if (endDate && d.date > endDate) return false;
+      return true;
+    });
+  }, [donations, paymentFilter, startDate, endDate]);
+
+  const monthlyMatrix = useMemo(
+    () =>
+      buildMonthlyMemberMatrix(members, matrixDonationsSource, matrixYear, {
+        includeNonMembers: effectiveIncludeNonMembers,
+      }),
+    [members, matrixDonationsSource, matrixYear, effectiveIncludeNonMembers],
+  );
+
+  const monthLabels = lang === 'mr' ? MONTH_SHORT_LABELS_MR : MONTH_SHORT_LABELS_EN;
+
   const activeTotal =
     tab === 'financial'
       ? monthlySummary.length
-      : tab === 'donations'
-        ? filteredDonations.length
-        : tab === 'expenses'
-          ? filteredExpenses.length
-          : members.length;
+      : tab === 'monthlyMatrix'
+        ? monthlyMatrix.rows.length
+        : tab === 'donations'
+          ? filteredDonations.length
+          : tab === 'expenses'
+            ? filteredExpenses.length
+            : members.length;
   const totalPages = Math.max(1, Math.ceil(activeTotal / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const pageStart = (safePage - 1) * PAGE_SIZE;
@@ -156,6 +194,10 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
   const pagedMonthly = useMemo(
     () => monthlySummary.slice(pageStart, pageStart + PAGE_SIZE),
     [monthlySummary, pageStart],
+  );
+  const pagedMatrixRows = useMemo(
+    () => monthlyMatrix.rows.slice(pageStart, pageStart + PAGE_SIZE),
+    [monthlyMatrix.rows, pageStart],
   );
   const pagedDonations = useMemo(
     () => filteredDonations.slice(pageStart, pageStart + PAGE_SIZE),
@@ -176,6 +218,10 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
     headers: string[];
     rows: (string | number)[][];
     summary: string[];
+    footerRow?: (string | number)[];
+    rightAlignColumns?: number[];
+    columnWidths?: number[];
+    sheetName?: string;
   } => {
     const rangeLabel = [
       yearFilter === 'All' ? 'All Years' : `Year ${yearFilter}`,
@@ -185,6 +231,42 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
       .filter(Boolean)
       .join(' · ');
     const fileTag = `${yearFilter === 'All' ? 'AllYears' : yearFilter}${paymentFilter === 'All' ? '' : `_${paymentFilter.replace(/\s+/g, '')}`}`;
+    if (tab === 'monthlyMatrix') {
+      const headers = ['Sr. No.', 'Name', ...MONTH_SHORT_LABELS_EN, 'Total (INR)'];
+      const rows: (string | number)[][] = monthlyMatrix.rows.map((r, i) => [
+        i + 1,
+        r.name,
+        ...r.months,
+        r.total,
+      ]);
+      const footerRow: (string | number)[] = [
+        '',
+        'TOTAL',
+        ...monthlyMatrix.monthTotals,
+        monthlyMatrix.grandTotal,
+      ];
+      const matrixTag = `${matrixYear}${paymentFilter === 'All' ? '' : `_${paymentFilter.replace(/\s+/g, '')}`}`;
+      return {
+        filename: `Member_Monthly_Donations_${matrixTag}`,
+        sheetName: `Monthly ${matrixYear}`,
+        title: `${settings.mandalName} — Member Monthly Donations (${matrixYear})`,
+        headers,
+        rows,
+        footerRow,
+        rightAlignColumns: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
+        columnWidths: [8, 26, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 14],
+        summary: [
+          `Year: ${matrixYear}  |  Payment: ${paymentFilter === 'All' ? 'All Payments' : paymentFilter}  |  Rows: ${monthlyMatrix.rows.length}${
+            effectiveIncludeNonMembers ? ' (Members + Other Donors)' : ' (Registered Members)'
+          }`,
+          `Grand Total (Completed Donations): Rs. ${monthlyMatrix.grandTotal.toLocaleString('en-IN')}${
+            monthlyMatrix.pendingCount > 0
+              ? `  |  Excluded Pending: Rs. ${monthlyMatrix.pendingAmount.toLocaleString('en-IN')} (${monthlyMatrix.pendingCount})`
+              : ''
+          }`,
+        ],
+      };
+    }
     if (tab === 'donations') {
       return {
         filename: `Mandal_Donations_${fileTag}`,
@@ -330,10 +412,19 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
     const data = buildReportExportData();
     try {
       if (format === 'csv') {
-        exportToCSV(data.filename, data.headers, data.rows);
+        exportToCSV(data.filename, data.headers, data.rows, data.footerRow);
         toast.success('Exported CSV report');
       } else if (format === 'excel') {
-        await exportToExcel(data.filename, tab.toUpperCase(), data.headers, data.rows);
+        await exportToExcel(data.filename, data.sheetName || tab.toUpperCase(), data.headers, data.rows, {
+          ...(data.footerRow ? { footerRow: data.footerRow } : {}),
+          ...(data.columnWidths ? { columnWidths: data.columnWidths } : {}),
+          ...(tab === 'monthlyMatrix'
+            ? {
+                title: data.title,
+                subtitle: data.summary.join('  |  '),
+              }
+            : {}),
+        });
         toast.success('Exported Excel (.xlsx) workbook');
       } else {
         await exportToPDF(
@@ -343,6 +434,12 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
           data.headers,
           data.rows,
           data.summary,
+          data.footerRow || data.rightAlignColumns
+            ? {
+                footerRow: data.footerRow,
+                rightAlignColumns: data.rightAlignColumns,
+              }
+            : undefined,
         );
         toast.success('Downloaded PDF report');
       }
@@ -513,6 +610,11 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
         onChange={setTab}
         options={[
           { value: 'financial', label: t('tabFinancial') },
+          {
+            value: 'monthlyMatrix',
+            label: lang === 'mr' ? 'मासिक सदस्य देणगी' : 'Monthly Member Matrix',
+            count: monthlyMatrix.rows.length,
+          },
           { value: 'donations', label: t('tabDonationReport'), count: filteredDonations.length },
           { value: 'expenses', label: t('tabExpenseReport'), count: filteredExpenses.length },
           { value: 'members', label: t('tabMemberReport'), count: members.length },
@@ -587,20 +689,167 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
       <Reveal direction="up" delay={60}>
         <Card>
           <CardHeader>
-            <div className="min-w-0">
-              <CardTitle className="text-[20px] sm:text-base">
-                {tab === 'financial' && t('tabFinancial')}
-                {tab === 'donations' && t('tabDonationReport')}
-                {tab === 'expenses' && t('tabExpenseReport')}
-                {tab === 'members' && t('tabMemberReport')}
-              </CardTitle>
-              <p className="text-[15px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1 tabular-nums leading-relaxed break-words">
-                {t('totalCollectedIncome')}: {formatINR(totalIncome)} · {t('approvedExpensesLabel')}:{' '}
-                {formatINR(totalExpense)} · {t('remainingBalanceLabel')}:{' '}
-                {formatINR(totalIncome - totalExpense)}
-              </p>
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="min-w-0">
+                <CardTitle className="text-[20px] sm:text-base">
+                  {tab === 'financial' && t('tabFinancial')}
+                  {tab === 'monthlyMatrix' &&
+                    (lang === 'mr'
+                      ? `सदस्य मासिक देणगी तक्ता (${matrixYear})`
+                      : `Member Monthly Donations (${matrixYear})`)}
+                  {tab === 'donations' && t('tabDonationReport')}
+                  {tab === 'expenses' && t('tabExpenseReport')}
+                  {tab === 'members' && t('tabMemberReport')}
+                </CardTitle>
+                {tab === 'monthlyMatrix' ? (
+                  <div className="mt-1 space-y-0.5">
+                    <p className="text-[15px] sm:text-xs text-stone-500 dark:text-stone-400 tabular-nums leading-relaxed break-words">
+                      {lang === 'mr'
+                        ? `एकूण (${matrixYear}): ${formatINR(monthlyMatrix.grandTotal)} · ${monthlyMatrix.rows.length} नोंदी (जानेवारी – डिसेंबर)`
+                        : `Year ${matrixYear} Grand Total: ${formatINR(monthlyMatrix.grandTotal)} · ${monthlyMatrix.rows.length} ${
+                            effectiveIncludeNonMembers ? 'members & donors' : 'members'
+                          } (Jan – Dec)`}
+                    </p>
+                    {monthlyMatrix.pendingCount > 0 && (
+                      <p className="text-[13px] sm:text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                        {lang === 'mr'
+                          ? `टीप: ${monthlyMatrix.pendingCount} प्रलंबित देणग्या (${formatINR(monthlyMatrix.pendingAmount)}) एकूणमध्ये समाविष्ट नाहीत.`
+                          : `Note: ${monthlyMatrix.pendingCount} pending donation(s) (${formatINR(monthlyMatrix.pendingAmount)}) are excluded from totals.`}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-[15px] sm:text-xs text-stone-500 dark:text-stone-400 mt-1 tabular-nums leading-relaxed break-words">
+                    {t('totalCollectedIncome')}: {formatINR(totalIncome)} · {t('approvedExpensesLabel')}:{' '}
+                    {formatINR(totalExpense)} · {t('remainingBalanceLabel')}:{' '}
+                    {formatINR(totalIncome - totalExpense)}
+                  </p>
+                )}
+              </div>
+
+              {tab === 'monthlyMatrix' && (
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <Select
+                    aria-label="Matrix Year"
+                    value={String(matrixYear)}
+                    onChange={(e) => setYearFilter(e.target.value)}
+                    className="w-28 h-10 sm:h-8 text-sm sm:text-xs font-mono rounded-lg"
+                  >
+                    {availableYears.map((yr) => (
+                      <option key={yr} value={String(yr)}>
+                        {yr}
+                      </option>
+                    ))}
+                  </Select>
+                  {members.length > 0 && (
+                    <label className="inline-flex items-center gap-2 px-3 py-2 sm:py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/80 dark:bg-stone-900/60 text-[14px] sm:text-xs font-medium text-stone-700 dark:text-stone-300 cursor-pointer select-none whitespace-nowrap">
+                      <input
+                        type="checkbox"
+                        checked={includeNonMembers}
+                        onChange={(e) => setIncludeNonMembers(e.target.checked)}
+                        className="accent-saffron-600 w-4 h-4 sm:w-3.5 sm:h-3.5 rounded cursor-pointer"
+                      />
+                      <span>
+                        {lang === 'mr'
+                          ? `इतर देणगीदार (${monthlyMatrix.nonMemberRowCount})`
+                          : `Include other donors (${monthlyMatrix.nonMemberRowCount})`}
+                      </span>
+                    </label>
+                  )}
+                </div>
+              )}
             </div>
           </CardHeader>
+
+        {/* Yearly Member Monthly Donation Matrix Table (All Viewports — horizontal scroll with sticky Name & Total) */}
+        {tab === 'monthlyMatrix' && (
+          <div className="overflow-x-auto">
+            {monthlyMatrix.rows.length === 0 ? (
+              <p className="p-8 text-center text-base sm:text-sm text-stone-500">
+                {lang === 'mr'
+                  ? `${matrixYear} साठी कोणतेही सदस्य किंवा देणगी नोंदी आढळल्या नाहीत.`
+                  : `No members or donations found for ${matrixYear}.`}
+              </p>
+            ) : (
+              <table className="w-full min-w-[980px] text-left border-collapse">
+                <thead>
+                  <tr className="bg-saffron-50/90 dark:bg-amber-950/25 border-y border-stone-200/90 dark:border-stone-800 text-[11px] sm:text-xs font-semibold text-[#5A1818] dark:text-amber-200">
+                    <th className="py-3 px-3 w-14 min-w-[56px] max-w-[56px] text-center sticky left-0 z-20 bg-saffron-50 dark:bg-[#241B15] border-r border-stone-200/70 dark:border-stone-800">
+                      {lang === 'mr' ? 'अ.क्र.' : 'Sr. No.'}
+                    </th>
+                    <th className="py-3 px-3.5 min-w-[165px] max-w-[220px] sticky left-14 z-20 bg-saffron-50 dark:bg-[#241B15] border-r border-stone-200/80 dark:border-stone-800 shadow-[2px_0_6px_-4px_rgba(0,0,0,0.12)]">
+                      {lang === 'mr' ? 'नाव' : 'Name'}
+                    </th>
+                    {monthLabels.map((mLabel, mIdx) => (
+                      <th
+                        key={MONTH_SHORT_LABELS_EN[mIdx]}
+                        className="py-3 px-2.5 text-right whitespace-nowrap min-w-[68px]"
+                      >
+                        {mLabel}
+                      </th>
+                    ))}
+                    <th className="py-3 px-3.5 text-right whitespace-nowrap min-w-[96px] sticky right-0 z-20 bg-saffron-50 dark:bg-[#241B15] border-l border-stone-200/80 dark:border-stone-800 shadow-[-2px_0_6px_-4px_rgba(0,0,0,0.12)]">
+                      {lang === 'mr' ? 'एकूण' : 'Total'}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-200/70 dark:divide-stone-800/80 text-xs sm:text-[13px]">
+                  {pagedMatrixRows.map((row, idx) => (
+                    <tr key={row.key} className="premium-table-row group">
+                      <td className="py-2.5 px-3 w-14 min-w-[56px] max-w-[56px] text-center font-mono tabular-nums text-stone-500 dark:text-stone-400 sticky left-0 z-10 bg-white dark:bg-[#1B1714] group-hover:bg-amber-50/40 dark:group-hover:bg-[#231D18] border-r border-stone-200/60 dark:border-stone-800/80">
+                        {pageStart + idx + 1}
+                      </td>
+                      <td className="py-2.5 px-3.5 sticky left-14 z-10 bg-white dark:bg-[#1B1714] group-hover:bg-amber-50/40 dark:group-hover:bg-[#231D18] border-r border-stone-200/70 dark:border-stone-800/80 shadow-[2px_0_6px_-4px_rgba(0,0,0,0.08)]">
+                        <span className="font-medium text-stone-900 dark:text-stone-100 block truncate max-w-[200px]">
+                          {row.name}
+                        </span>
+                        {!row.isRegisteredMember && (
+                          <span className="text-[10px] font-medium text-stone-500 dark:text-stone-400">
+                            {lang === 'mr' ? 'देणगीदार' : 'Donor'}
+                          </span>
+                        )}
+                      </td>
+                      {row.months.map((amt, mIdx) => (
+                        <td
+                          key={MONTH_SHORT_LABELS_EN[mIdx]}
+                          className={`py-2.5 px-2.5 text-right font-mono tabular-nums whitespace-nowrap ${
+                            amt > 0
+                              ? 'text-stone-900 dark:text-stone-100 font-medium'
+                              : 'text-stone-300 dark:text-stone-600'
+                          }`}
+                        >
+                          {amt > 0 ? amt.toLocaleString('en-IN') : '—'}
+                        </td>
+                      ))}
+                      <td className="py-2.5 px-3.5 text-right font-mono tabular-nums font-bold whitespace-nowrap sticky right-0 z-10 bg-white dark:bg-[#1B1714] group-hover:bg-amber-50/40 dark:group-hover:bg-[#231D18] border-l border-stone-200/70 dark:border-stone-800/80 shadow-[-2px_0_6px_-4px_rgba(0,0,0,0.08)] text-emerald-700 dark:text-emerald-400">
+                        {formatINR(row.total)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr className="bg-amber-50/90 dark:bg-amber-950/30 border-t-2 border-amber-300/80 dark:border-amber-800/70 text-xs sm:text-[13px] font-bold text-[#5A1818] dark:text-amber-200">
+                    <td className="py-3 px-3 w-14 min-w-[56px] max-w-[56px] sticky left-0 z-20 bg-amber-50 dark:bg-[#261C14] border-r border-amber-200/70 dark:border-amber-800/60" />
+                    <td className="py-3 px-3.5 sticky left-14 z-20 bg-amber-50 dark:bg-[#261C14] border-r border-amber-200/80 dark:border-amber-800/60 shadow-[2px_0_6px_-4px_rgba(0,0,0,0.12)] whitespace-nowrap">
+                      {lang === 'mr' ? 'महिन्याची एकूण रक्कम' : 'Total of Month'}
+                    </td>
+                    {monthlyMatrix.monthTotals.map((mTotal, mIdx) => (
+                      <td
+                        key={MONTH_SHORT_LABELS_EN[mIdx]}
+                        className="py-3 px-2.5 text-right font-mono tabular-nums whitespace-nowrap"
+                      >
+                        {mTotal > 0 ? mTotal.toLocaleString('en-IN') : '—'}
+                      </td>
+                    ))}
+                    <td className="py-3 px-3.5 text-right font-mono tabular-nums whitespace-nowrap sticky right-0 z-20 bg-amber-100/90 dark:bg-[#2D2016] border-l border-amber-300/80 dark:border-amber-800/70 shadow-[-2px_0_6px_-4px_rgba(0,0,0,0.12)] text-emerald-800 dark:text-emerald-300">
+                      {formatINR(monthlyMatrix.grandTotal)}
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            )}
+          </div>
+        )}
 
         {/* Mobile Card Lists */}
         <div className="md:hidden divide-y divide-stone-200/70 dark:divide-stone-800/80">

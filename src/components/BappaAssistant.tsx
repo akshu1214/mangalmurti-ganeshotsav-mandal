@@ -149,6 +149,7 @@ const SECTION_LABELS: Record<NavSection, string> = {
   dashboard: 'Dashboard',
   members: 'Members',
   donations: 'Donations',
+  monthly: 'Monthly Donations',
   expenses: 'Expenses',
   yearly: 'Year-Wise History',
   gallery: 'Gallery & Docs',

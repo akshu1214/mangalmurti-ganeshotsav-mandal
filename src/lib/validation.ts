@@ -450,7 +450,17 @@ export interface RowValidationIssue {
  */
 export function validateExtractedRecord(
   row: {
-    module: 'donation' | 'expense' | 'member' | 'event' | 'gallery' | 'document';
+    module:
+      | 'donation'
+      | 'expense'
+      | 'member'
+      | 'event'
+      | 'gallery'
+      | 'document'
+      | 'inventory'
+      | 'task'
+      | 'visitor'
+      | 'volunteer';
     title: string;
     personOrVendor: string;
     phone: string;

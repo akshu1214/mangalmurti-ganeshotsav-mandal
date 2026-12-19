@@ -23,7 +23,10 @@ import type {
 import type { StoredOtpChallenge } from './otp.ts';
 import {
   flushSupabaseSync,
+  getLastHydratedUpdatedAt,
   getLastSupabaseError,
+  getLastWriteVerifiedAt,
+  getSupabaseTableName,
   hasPendingSupabaseSync,
   initializeEmptySupabaseRow,
   isSupabaseConfigured,
@@ -31,10 +34,22 @@ import {
   markSupabaseHydrated,
   queueSupabaseSync,
   readDatabaseRowFromSupabase,
+  type SupabaseWriteResult,
 } from './supabaseStore.ts';
 
 export interface StoredUser extends AuthUser {
   passwordHash: string;
+}
+
+export interface DeletionTombstoneLedger {
+  /** Non-PII opaque record IDs (e.g. "don-1a2b3c4d") that were permanently deleted. */
+  deletedRecordIds: string[];
+  /** Non-PII one-way SHA-256 identity fingerprints to block resurrection from old backups/imports. */
+  deletedRecordHashes: string[];
+  /** ISO timestamp watermark of the last full business-data purge, if any. */
+  lastFullPurgeAt?: string;
+  /** Cumulative count of permanently deleted records captured in this ledger. */
+  totalTombstonedCount: number;
 }
 
 export interface MandalDatabase {
@@ -56,6 +71,7 @@ export interface MandalDatabase {
   aiConversations: AiConversation[];
   aiMessages: AiMessage[];
   historicalSeedMigrated?: boolean;
+  deletionTombstones?: DeletionTombstoneLedger;
 }
 
 const IS_VERCEL = Boolean(process.env.VERCEL);
@@ -114,10 +130,35 @@ export function createEmptyDatabase(): MandalDatabase {
     aiConversations: [],
     aiMessages: [],
     historicalSeedMigrated: true,
+    deletionTombstones: {
+      deletedRecordIds: [],
+      deletedRecordHashes: [],
+      totalTombstonedCount: 0,
+    },
   };
 }
 
 let cachedDb: MandalDatabase | null = null;
+let lastDiskMtimeMs = 0;
+let lastDiskSize = -1;
+let localWriteVerifiedAt: string | null = null;
+
+// In-process async mutex so overlapping mutations NEVER read the same stale snapshot and overwrite each other
+let mutationLockChain: Promise<void> = Promise.resolve();
+
+export async function withDatabaseMutationLock<T>(fn: () => Promise<T>): Promise<T> {
+  const previous = mutationLockChain;
+  let release!: () => void;
+  mutationLockChain = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await previous;
+  try {
+    return await fn();
+  } finally {
+    release();
+  }
+}
 
 /**
  * Safely normalizes schema shape on loaded databases without EVER inserting demo records,
@@ -221,6 +262,31 @@ function ensureDatabaseShape(db: MandalDatabase): boolean {
     dirty = true;
   }
 
+  if (!db.deletionTombstones || typeof db.deletionTombstones !== 'object') {
+    db.deletionTombstones = {
+      deletedRecordIds: [],
+      deletedRecordHashes: [],
+      totalTombstonedCount: 0,
+    };
+    dirty = true;
+  } else {
+    if (!Array.isArray(db.deletionTombstones.deletedRecordIds)) {
+      db.deletionTombstones.deletedRecordIds = [];
+      dirty = true;
+    }
+    if (!Array.isArray(db.deletionTombstones.deletedRecordHashes)) {
+      db.deletionTombstones.deletedRecordHashes = [];
+      dirty = true;
+    }
+    if (
+      typeof db.deletionTombstones.totalTombstonedCount !== 'number' ||
+      !Number.isFinite(db.deletionTombstones.totalTombstonedCount)
+    ) {
+      db.deletionTombstones.totalTombstonedCount = db.deletionTombstones.deletedRecordIds.length;
+      dirty = true;
+    }
+  }
+
   // Ensure every year that actually has user-created donations/expenses is present in festivalYears
   const knownYears = new Set(db.festivalYears.map((y) => y.year));
   for (const d of db.donations) {
@@ -261,12 +327,34 @@ function ensureDatabaseShape(db: MandalDatabase): boolean {
   return dirty;
 }
 
+function recordDiskStat(): void {
+  try {
+    const stat = fs.statSync(DB_FILE);
+    lastDiskMtimeMs = stat.mtimeMs;
+    lastDiskSize = stat.size;
+  } catch {
+    lastDiskMtimeMs = 0;
+    lastDiskSize = -1;
+  }
+}
+
+function diskFileChanged(): boolean {
+  try {
+    if (!fs.existsSync(DB_FILE)) return lastDiskSize !== -1;
+    const stat = fs.statSync(DB_FILE);
+    return stat.mtimeMs !== lastDiskMtimeMs || stat.size !== lastDiskSize;
+  } catch {
+    return false;
+  }
+}
+
 function readLocalDatabaseFile(): MandalDatabase | null {
   try {
     if (!fs.existsSync(DB_FILE)) return null;
     const raw = fs.readFileSync(DB_FILE, 'utf8');
     const parsed = JSON.parse(raw) as MandalDatabase;
     if (parsed && Array.isArray(parsed.members) && Array.isArray(parsed.donations)) {
+      recordDiskStat();
       return parsed;
     }
   } catch (error) {
@@ -280,9 +368,18 @@ function writeLocalDatabaseFile(db: MandalDatabase): void {
     if (!fs.existsSync(DATA_DIR)) {
       fs.mkdirSync(DATA_DIR, { recursive: true });
     }
+    const serialized = JSON.stringify(db, null, 2);
     const tempPath = `${DB_FILE}.${crypto.randomBytes(6).toString('hex')}.tmp`;
-    fs.writeFileSync(tempPath, JSON.stringify(db, null, 2), 'utf8');
+    const fd = fs.openSync(tempPath, 'w', 0o600);
+    try {
+      fs.writeFileSync(fd, serialized, 'utf8');
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
     fs.renameSync(tempPath, DB_FILE);
+    recordDiskStat();
+    localWriteVerifiedAt = new Date().toISOString();
   } catch (err) {
     if (!IS_VERCEL) {
       throw err;
@@ -297,24 +394,23 @@ function writeLocalDatabaseFile(db: MandalDatabase): void {
 
 export function invalidateDatabaseCache(): void {
   cachedDb = null;
+  lastDiskMtimeMs = 0;
+  lastDiskSize = -1;
 }
 
 export function loadDatabase(): MandalDatabase {
-  if (cachedDb) {
-    const currentYear = new Date().getFullYear();
-    if (!cachedDb.festivalYears.some((y) => y.year === currentYear)) {
-      cachedDb.festivalYears.push({
-        year: currentYear,
-        openingBalance: 0,
-        useAutoCarryForward: true,
-        notes: `Ganeshotsav ${currentYear} financial year`,
-        createdAt: new Date().toISOString(),
-      });
-      cachedDb.festivalYears.sort((a, b) => a.year - b.year);
-      if (!isSupabaseConfigured() || isSupabaseHydrated()) {
-        saveDatabase(cachedDb);
-      }
+  // In local-file mode, detect external edits or restarts on disk instead of serving stale memory
+  if (cachedDb && !isSupabaseConfigured() && diskFileChanged()) {
+    const fresh = readLocalDatabaseFile();
+    if (fresh) {
+      ensureDatabaseShape(fresh);
+      cachedDb = fresh;
+      return cachedDb;
     }
+  }
+
+  if (cachedDb) {
+    // Pure read: never trigger writes inside loadDatabase()
     return cachedDb;
   }
 
@@ -330,7 +426,7 @@ export function loadDatabase(): MandalDatabase {
   if (localDb) {
     const normalized = ensureDatabaseShape(localDb);
     cachedDb = localDb;
-    if (normalized) {
+    if (normalized && !isSupabaseConfigured()) {
       writeLocalDatabaseFile(cachedDb);
     }
     return cachedDb;
@@ -368,11 +464,12 @@ export async function initDatabaseStorage(): Promise<void> {
   if (readRes.status === 'hydrated') {
     const normalized = ensureDatabaseShape(readRes.db);
     cachedDb = readRes.db;
-    markSupabaseHydrated(true);
+    markSupabaseHydrated(true, readRes.updatedAt);
     writeLocalDatabaseFile(cachedDb);
     if (normalized) {
       queueSupabaseSync(cachedDb);
       await flushSupabaseSync();
+      writeLocalDatabaseFile(cachedDb);
     }
     console.log('Hydrated Mandal database from Supabase.');
     return;
@@ -392,13 +489,13 @@ export async function initDatabaseStorage(): Promise<void> {
     if (verifyRes.status === 'hydrated') {
       ensureDatabaseShape(verifyRes.db);
       cachedDb = verifyRes.db;
-      markSupabaseHydrated(true);
+      markSupabaseHydrated(true, verifyRes.updatedAt);
       writeLocalDatabaseFile(cachedDb);
       console.log('Initialized empty Supabase table cleanly (no demo seed data).');
       return;
     }
     cachedDb = emptyDb;
-    markSupabaseHydrated(true);
+    markSupabaseHydrated(true, initRes.updatedAt ?? null);
     writeLocalDatabaseFile(cachedDb);
     return;
   }
@@ -421,18 +518,19 @@ export async function syncDatabaseBeforeRequest(isMutation = false): Promise<voi
 
   // Flush any pending local write before reading remote state
   if (hasPendingSupabaseSync()) {
-    await flushSupabaseSync();
+    await flushDatabaseStorage();
   }
 
   const readRes = await readDatabaseRowFromSupabase();
   if (readRes.status === 'hydrated') {
     const normalized = ensureDatabaseShape(readRes.db);
     cachedDb = readRes.db;
-    markSupabaseHydrated(true);
+    markSupabaseHydrated(true, readRes.updatedAt);
     writeLocalDatabaseFile(cachedDb);
     if (normalized) {
       queueSupabaseSync(cachedDb);
       await flushSupabaseSync();
+      writeLocalDatabaseFile(cachedDb);
     }
     return;
   }
@@ -445,8 +543,16 @@ export async function syncDatabaseBeforeRequest(isMutation = false): Promise<voi
       cachedDb = null;
       throw new Error(initRes.error || 'Failed to initialize empty Supabase database row.');
     }
+    const verifyRes = await readDatabaseRowFromSupabase();
+    if (verifyRes.status === 'hydrated') {
+      ensureDatabaseShape(verifyRes.db);
+      cachedDb = verifyRes.db;
+      markSupabaseHydrated(true, verifyRes.updatedAt);
+      writeLocalDatabaseFile(cachedDb);
+      return;
+    }
     cachedDb = emptyDb;
-    markSupabaseHydrated(true);
+    markSupabaseHydrated(true, initRes.updatedAt ?? null);
     writeLocalDatabaseFile(cachedDb);
     return;
   }
@@ -463,12 +569,41 @@ export async function syncDatabaseBeforeRequest(isMutation = false): Promise<voi
   }
 }
 
+/**
+ * Re-loads the absolute latest committed DB state right before applying a mutation after an async
+ * operation (e.g., Gemini streaming, file extraction, SMTP/SMS OTP sending) so concurrent deletes
+ * are never overwritten by a stale snapshot held across an await boundary.
+ */
+export async function reloadFreshDatabaseForMutation(): Promise<MandalDatabase> {
+  if (isSupabaseConfigured()) {
+    await syncDatabaseBeforeRequest(true);
+    return loadDatabase();
+  }
+  const fresh = readLocalDatabaseFile();
+  if (fresh) {
+    ensureDatabaseShape(fresh);
+    cachedDb = fresh;
+    return cachedDb;
+  }
+  return loadDatabase();
+}
+
 export function hasPendingDatabaseWrites(): boolean {
   return hasPendingSupabaseSync();
 }
 
-export async function flushDatabaseStorage(): Promise<void> {
-  await flushSupabaseSync();
+export async function flushDatabaseStorage(): Promise<SupabaseWriteResult[]> {
+  if (!isSupabaseConfigured()) {
+    return [];
+  }
+  const results = await flushSupabaseSync();
+  const last = results[results.length - 1];
+  // Mirror ONLY the exact payload confirmed & returned by Supabase into local cache
+  if (last?.committedPayload) {
+    cachedDb = last.committedPayload;
+    writeLocalDatabaseFile(last.committedPayload);
+  }
+  return results;
 }
 
 export function saveDatabase(db: MandalDatabase): void {
@@ -478,14 +613,340 @@ export function saveDatabase(db: MandalDatabase): void {
     );
   }
   cachedDb = db;
-  writeLocalDatabaseFile(db);
-  queueSupabaseSync(db);
+  if (isSupabaseConfigured()) {
+    // Only persist local cache AFTER Supabase confirms the write succeeded inside flushDatabaseStorage()
+    queueSupabaseSync(db);
+  } else {
+    writeLocalDatabaseFile(db);
+  }
+}
+
+export type RecordCollectionKey =
+  | 'donations'
+  | 'expenses'
+  | 'members'
+  | 'events'
+  | 'inventory'
+  | 'tasks'
+  | 'visitors'
+  | 'volunteers'
+  | 'gallery'
+  | 'documents';
+
+const MAX_TOMBSTONE_IDS = 5000;
+const MAX_TOMBSTONE_HASHES = 5000;
+
+export interface TombstoneRecordDescriptor {
+  id?: string;
+  module:
+    | 'donation'
+    | 'expense'
+    | 'member'
+    | 'event'
+    | 'inventory'
+    | 'task'
+    | 'visitor'
+    | 'volunteer'
+    | 'gallery'
+    | 'document';
+  festivalYear?: number;
+  title?: string;
+  personOrVendor?: string;
+  amount?: number;
+  date?: string;
+  referenceNo?: string;
+}
+
+function normalizeToken(value?: string | number | null): string {
+  if (value === undefined || value === null) return '';
+  return String(value)
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Computes a one-way, non-PII SHA-256 identity fingerprint (32 hex chars / 128-bit)
+ * so permanently deleted records can be recognized and blocked if an old backup or
+ * spreadsheet/PDF is later re-imported — without storing any names, phones, or payloads.
+ */
+export function computeRecordFingerprint(item: TombstoneRecordDescriptor): string {
+  const year = item.festivalYear || Number(item.date?.slice(0, 4)) || 0;
+  const amount = Number.isFinite(item.amount) ? Math.round(Number(item.amount)) : 0;
+  const primaryLabel = normalizeToken(item.title || item.personOrVendor);
+  const secondaryLabel = normalizeToken(item.personOrVendor || '');
+  const ref = normalizeToken(item.referenceNo);
+  const date = normalizeToken(item.date);
+
+  const canonical = [
+    item.module,
+    year,
+    primaryLabel,
+    item.module === 'donation' || item.module === 'expense' ? secondaryLabel : '',
+    amount,
+    date,
+    ref,
+  ].join('|');
+
+  return crypto.createHash('sha256').update(canonical).digest('hex').slice(0, 32);
+}
+
+function ensureTombstoneLedger(db: MandalDatabase): DeletionTombstoneLedger {
+  if (!db.deletionTombstones || typeof db.deletionTombstones !== 'object') {
+    db.deletionTombstones = {
+      deletedRecordIds: [],
+      deletedRecordHashes: [],
+      totalTombstonedCount: 0,
+    };
+  }
+  if (!Array.isArray(db.deletionTombstones.deletedRecordIds)) {
+    db.deletionTombstones.deletedRecordIds = [];
+  }
+  if (!Array.isArray(db.deletionTombstones.deletedRecordHashes)) {
+    db.deletionTombstones.deletedRecordHashes = [];
+  }
+  if (typeof db.deletionTombstones.totalTombstonedCount !== 'number') {
+    db.deletionTombstones.totalTombstonedCount = db.deletionTombstones.deletedRecordIds.length;
+  }
+  return db.deletionTombstones;
+}
+
+/**
+ * Records non-PII opaque IDs and one-way SHA-256 fingerprints of permanently deleted records.
+ * Strictly capped to prevent unbounded DB growth over 10+ years while blocking resurrection.
+ */
+export function recordDeletionTombstones(
+  db: MandalDatabase,
+  items: TombstoneRecordDescriptor[],
+): void {
+  if (!items || items.length === 0) return;
+  const ledger = ensureTombstoneLedger(db);
+  const idSet = new Set(ledger.deletedRecordIds);
+  const hashSet = new Set(ledger.deletedRecordHashes);
+
+  for (const item of items) {
+    if (item.id && !idSet.has(item.id)) {
+      ledger.deletedRecordIds.push(item.id);
+      idSet.add(item.id);
+    }
+    const fp = computeRecordFingerprint(item);
+    if (fp && !hashSet.has(fp)) {
+      ledger.deletedRecordHashes.push(fp);
+      hashSet.add(fp);
+    }
+    ledger.totalTombstonedCount += 1;
+  }
+
+  if (ledger.deletedRecordIds.length > MAX_TOMBSTONE_IDS) {
+    ledger.deletedRecordIds = ledger.deletedRecordIds.slice(-MAX_TOMBSTONE_IDS);
+  }
+  if (ledger.deletedRecordHashes.length > MAX_TOMBSTONE_HASHES) {
+    ledger.deletedRecordHashes = ledger.deletedRecordHashes.slice(-MAX_TOMBSTONE_HASHES);
+  }
+}
+
+/**
+ * Checks whether a candidate record from a bulk file import or backup restoration matches
+ * a permanently deleted record (by opaque ID or one-way SHA-256 identity fingerprint).
+ */
+export function isSuppressedByTombstone(
+  db: MandalDatabase,
+  item: TombstoneRecordDescriptor,
+): boolean {
+  const ledger = db.deletionTombstones;
+  if (!ledger) return false;
+  if (item.id && Array.isArray(ledger.deletedRecordIds) && ledger.deletedRecordIds.includes(item.id)) {
+    return true;
+  }
+  if (Array.isArray(ledger.deletedRecordHashes) && ledger.deletedRecordHashes.length > 0) {
+    const fp = computeRecordFingerprint(item);
+    if (ledger.deletedRecordHashes.includes(fp)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function getDeletionPolicyDiagnostics(db: MandalDatabase): {
+  tombstoneLedgerEnabled: boolean;
+  tombstonedIdCount: number;
+  tombstonedHashCount: number;
+  totalTombstonedCount: number;
+  lastFullPurgeAt: string | null;
+  freshReadAfterWriteEnabled: boolean;
+  zeroSeedRestoration: boolean;
+} {
+  const ledger = db.deletionTombstones;
+  return {
+    tombstoneLedgerEnabled: true,
+    tombstonedIdCount: ledger?.deletedRecordIds?.length ?? 0,
+    tombstonedHashCount: ledger?.deletedRecordHashes?.length ?? 0,
+    totalTombstonedCount: ledger?.totalTombstonedCount ?? 0,
+    lastFullPurgeAt: ledger?.lastFullPurgeAt ?? null,
+    freshReadAfterWriteEnabled: true,
+    zeroSeedRestoration: true,
+  };
+}
+
+/**
+ * Verifies against the actual persisted database (fresh Supabase read-after-write OR fresh disk read)
+ * that deleted record IDs no longer exist anywhere in the target collection.
+ */
+export async function verifyRecordsDeleted(
+  checks: Partial<Record<RecordCollectionKey, string[]>>,
+): Promise<{ ok: boolean; remaining: string[] }> {
+  let persistedDb: MandalDatabase | null = null;
+
+  if (isSupabaseConfigured()) {
+    if (hasPendingSupabaseSync()) {
+      await flushDatabaseStorage();
+    }
+    const readRes = await readDatabaseRowFromSupabase();
+    if (readRes.status !== 'hydrated') {
+      throw new Error(
+        readRes.status === 'error'
+          ? readRes.error
+          : 'Unable to verify permanent deletion in Supabase database.',
+      );
+    }
+    persistedDb = readRes.db;
+  } else {
+    persistedDb = readLocalDatabaseFile();
+    if (!persistedDb) {
+      throw new Error('Unable to read database file to verify permanent deletion.');
+    }
+  }
+
+  const remaining: string[] = [];
+  for (const [collectionKey, ids] of Object.entries(checks) as Array<
+    [RecordCollectionKey, string[] | undefined]
+  >) {
+    if (!ids || ids.length === 0) continue;
+    const rows = persistedDb[collectionKey];
+    if (!Array.isArray(rows)) continue;
+    const existingIds = new Set(rows.map((r) => r.id));
+    for (const id of ids) {
+      if (existingIds.has(id)) {
+        remaining.push(`${collectionKey}:${id}`);
+      }
+    }
+  }
+
+  return { ok: remaining.length === 0, remaining };
+}
+
+/**
+ * Verifies all business tables are genuinely empty in persisted storage after a full purge
+ * using a fresh read-after-write from Supabase (or disk in local-file mode).
+ */
+export async function verifyAllBusinessDataPurged(): Promise<{
+  ok: boolean;
+  nonEmptyCounts: Record<string, number>;
+}> {
+  let persistedDb: MandalDatabase | null = null;
+
+  if (isSupabaseConfigured()) {
+    if (hasPendingSupabaseSync()) {
+      await flushDatabaseStorage();
+    }
+    const readRes = await readDatabaseRowFromSupabase();
+    if (readRes.status !== 'hydrated') {
+      throw new Error(
+        readRes.status === 'error'
+          ? readRes.error
+          : 'Unable to verify full purge in Supabase database.',
+      );
+    }
+    persistedDb = readRes.db;
+  } else {
+    persistedDb = readLocalDatabaseFile();
+    if (!persistedDb) {
+      throw new Error('Unable to read database file to verify full purge.');
+    }
+  }
+
+  const keys: RecordCollectionKey[] = [
+    'donations',
+    'expenses',
+    'members',
+    'gallery',
+    'documents',
+    'events',
+    'inventory',
+    'tasks',
+    'visitors',
+    'volunteers',
+  ];
+  const nonEmptyCounts: Record<string, number> = {};
+  for (const key of keys) {
+    const len = Array.isArray(persistedDb[key]) ? persistedDb[key].length : 0;
+    if (len > 0) nonEmptyCounts[key] = len;
+  }
+  return { ok: Object.keys(nonEmptyCounts).length === 0, nonEmptyCounts };
+}
+
+/**
+ * Removes dangling child/cross-module references and stale AI pending plans/cards after
+ * records are permanently deleted so deleted records can never be re-referenced or re-imported.
+ */
+export function cleanupDeletedRecordReferences(
+  db: MandalDatabase,
+  deletedIds: string[],
+  deletedMemberIds: string[] = [],
+): void {
+  const idSet = new Set(deletedIds.filter(Boolean));
+  const memberIdSet = new Set(deletedMemberIds.filter(Boolean));
+
+  if (memberIdSet.size > 0) {
+    for (const d of db.donations) {
+      if (d.memberId && memberIdSet.has(d.memberId)) {
+        d.memberId = undefined;
+      }
+    }
+    for (const t of db.tasks) {
+      if (Array.isArray(t.assigneeIds) && t.assigneeIds.length > 0) {
+        t.assigneeIds = t.assigneeIds.filter((aid) => !memberIdSet.has(aid));
+      }
+    }
+  }
+
+  if (idSet.size > 0 && Array.isArray(db.aiMessages)) {
+    for (const msg of db.aiMessages) {
+      if (Array.isArray(msg.actionPlans)) {
+        for (const plan of msg.actionPlans) {
+          if (plan.status === 'pending' && Array.isArray(plan.targetIds)) {
+            const before = plan.targetIds.length;
+            plan.targetIds = plan.targetIds.filter((tid) => !idSet.has(tid));
+            plan.targets = plan.targets.filter((t) => !t.id || !idSet.has(t.id));
+            if (plan.perRecordUpdates) {
+              plan.perRecordUpdates = plan.perRecordUpdates.filter((u) => !idSet.has(u.id));
+            }
+            plan.affectedCount = plan.targetIds.length || plan.targets.length;
+            if (before > 0 && plan.targetIds.length === 0 && plan.operation !== 'create') {
+              plan.status = 'failed';
+              plan.executionSummary = 'Target record(s) were already permanently deleted.';
+            }
+          }
+        }
+      }
+      if (msg.selectionPrompt && Array.isArray(msg.selectionPrompt.options)) {
+        msg.selectionPrompt.options = msg.selectionPrompt.options.filter(
+          (opt) => !idSet.has(opt.id),
+        );
+        msg.selectionPrompt.totalMatched = msg.selectionPrompt.options.length;
+        if (msg.selectionPrompt.options.length === 0) {
+          msg.selectionPrompt = undefined;
+        }
+      }
+    }
+  }
 }
 
 /**
  * Permanently deletes all Mandal business records (donations, expenses, members, gallery,
  * documents, historical years, and legacy arrays) while strictly preserving user accounts,
  * authentication settings, Mandal settings, and database schema.
+ * Also sanitizes stale pending AI action plans / extracted cards referencing deleted records.
  */
 export function purgeAllBusinessData(db: MandalDatabase): {
   donations: number;
@@ -514,6 +975,88 @@ export function purgeAllBusinessData(db: MandalDatabase): {
     festivalYearsCleared: db.festivalYears.length,
   };
 
+  // Capture non-PII deletion tombstones BEFORE wiping collections so old backups/imports
+  // can never resurrect permanently purged records (ledger itself is strictly preserved).
+  const tombstones: TombstoneRecordDescriptor[] = [
+    ...db.donations.map((d) => ({
+      id: d.id,
+      module: 'donation' as const,
+      festivalYear: d.festivalYear,
+      title: d.donorName,
+      personOrVendor: d.donorName,
+      amount: d.amount,
+      date: d.date,
+      referenceNo: d.receiptNo,
+    })),
+    ...db.expenses.map((e) => ({
+      id: e.id,
+      module: 'expense' as const,
+      festivalYear: e.festivalYear,
+      title: e.title,
+      personOrVendor: e.vendorName,
+      amount: e.amount,
+      date: e.date,
+    })),
+    ...db.members.map((m) => ({
+      id: m.id,
+      module: 'member' as const,
+      title: m.name,
+      personOrVendor: m.name,
+      date: m.joiningDate,
+      referenceNo: m.memberCode,
+    })),
+    ...db.events.map((ev) => ({
+      id: ev.id,
+      module: 'event' as const,
+      title: ev.name,
+      date: ev.date,
+    })),
+    ...db.inventory.map((it) => ({
+      id: it.id,
+      module: 'inventory' as const,
+      title: it.name,
+      date: it.purchaseDate,
+    })),
+    ...db.tasks.map((t) => ({
+      id: t.id,
+      module: 'task' as const,
+      title: t.title,
+      date: t.deadline,
+    })),
+    ...db.visitors.map((v) => ({
+      id: v.id,
+      module: 'visitor' as const,
+      title: v.date,
+      amount: v.dailyCount,
+      date: v.date,
+    })),
+    ...db.volunteers.map((vol) => ({
+      id: vol.id,
+      module: 'volunteer' as const,
+      title: vol.name,
+      personOrVendor: vol.name,
+    })),
+    ...db.gallery.map((g) => ({
+      id: g.id,
+      module: 'gallery' as const,
+      festivalYear: g.year,
+      title: g.title,
+      date: g.uploadedAt ? g.uploadedAt.slice(0, 10) : undefined,
+    })),
+    ...db.documents.map((doc) => ({
+      id: doc.id,
+      module: 'document' as const,
+      festivalYear: doc.year,
+      title: doc.title,
+      personOrVendor: doc.issuedBy,
+      date: doc.issueDate,
+      referenceNo: doc.documentNo,
+    })),
+  ];
+  recordDeletionTombstones(db, tombstones);
+  const ledger = ensureTombstoneLedger(db);
+  ledger.lastFullPurgeAt = new Date().toISOString();
+
   const currentYear = new Date().getFullYear();
   db.donations = [];
   db.expenses = [];
@@ -536,6 +1079,27 @@ export function purgeAllBusinessData(db: MandalDatabase): {
   ];
   db.historicalSeedMigrated = true;
 
+  // Clear stale pending AI action plans, selection prompts, and extracted record cards so erased data can never be re-imported
+  if (Array.isArray(db.aiMessages)) {
+    for (const msg of db.aiMessages) {
+      msg.extractedRecords = undefined;
+      msg.selectionPrompt = undefined;
+      if (Array.isArray(msg.actionPlans)) {
+        for (const plan of msg.actionPlans) {
+          if (plan.status === 'pending') {
+            plan.status = 'failed';
+            plan.targetIds = [];
+            plan.targets = [];
+            plan.createPayload = undefined;
+            plan.perRecordUpdates = undefined;
+            plan.affectedCount = 0;
+            plan.executionSummary = 'Cleared after permanent database purge.';
+          }
+        }
+      }
+    }
+  }
+
   return counts;
 }
 
@@ -543,6 +1107,9 @@ export function getStorageDiagnostics(): {
   storageMode: 'supabase' | 'ephemeral-tmp' | 'local-file';
   supabaseConfigured: boolean;
   supabaseHydrated: boolean;
+  supabaseTable: string | null;
+  lastHydratedUpdatedAt: string | null;
+  lastWriteVerifiedAt: string | null;
   lastSupabaseError: string | null;
 } {
   const configured = isSupabaseConfigured();
@@ -550,6 +1117,9 @@ export function getStorageDiagnostics(): {
     storageMode: configured ? 'supabase' : IS_VERCEL ? 'ephemeral-tmp' : 'local-file',
     supabaseConfigured: configured,
     supabaseHydrated: isSupabaseHydrated(),
+    supabaseTable: getSupabaseTableName(),
+    lastHydratedUpdatedAt: configured ? getLastHydratedUpdatedAt() : null,
+    lastWriteVerifiedAt: configured ? getLastWriteVerifiedAt() : localWriteVerifiedAt,
     lastSupabaseError: getLastSupabaseError(),
   };
 }

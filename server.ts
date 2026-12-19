@@ -32,6 +32,7 @@ import {
 } from './server/otp.ts';
 import {
   appendAuditLog,
+  cleanupDeletedRecordReferences,
   flushDatabaseStorage,
   generateNextMemberCode,
   generateNextReceiptNo,
@@ -42,9 +43,13 @@ import {
   loadDatabase,
   nextId,
   purgeAllBusinessData,
+  reloadFreshDatabaseForMutation,
   saveDatabase,
   stripPasswordHash,
   syncDatabaseBeforeRequest,
+  verifyAllBusinessDataPurged,
+  verifyRecordsDeleted,
+  withDatabaseMutationLock,
   type StoredUser,
 } from './server/store.ts';
 import { isSupabaseConfigured } from './server/supabaseStore.ts';
@@ -60,7 +65,13 @@ import {
   prepareDeleteActionPlan,
   prepareUpdateActionPlan,
   searchDonationsInDb,
+  searchEventsTool,
   searchExpensesInDb,
+  searchInventoryInDb,
+  searchPendingApprovalsInDb,
+  searchTasksInDb,
+  searchVisitorsInDb,
+  searchVolunteersInDb,
 } from './server/aiCrudEngine.ts';
 import { createAiAndYearRouter } from './server/aiRoutes.ts';
 import { computeYearLedgers, ensureFestivalYearExists } from './server/yearLedger.ts';
@@ -706,69 +717,92 @@ export async function createApp(options: CreateAppOptions = {}) {
 
       const method = req.method.toUpperCase();
       const isMutation = method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS';
+      // Streaming AI & async import routes manage their own fine-grained locks around each DB read/write
+      const managesOwnLock =
+        /^\/ai\/conversations\/[^/]+\/(messages|regenerate)$/.test(req.path) ||
+        req.path === '/yearly/import' ||
+        req.path === '/auth/forgot-password/send-otp';
 
-      try {
-        await syncDatabaseBeforeRequest(isMutation);
-      } catch (err) {
-        const message =
-          err instanceof Error
-            ? err.message
-            : 'Unable to reach Supabase database. Please verify connection and retry.';
-        res.status(503).json({ error: message });
-        return;
+      const handleRequest = async () => {
+        try {
+          await syncDatabaseBeforeRequest(isMutation);
+        } catch (err) {
+          const message =
+            err instanceof Error
+              ? err.message
+              : 'Unable to reach Supabase database. Please verify connection and retry.';
+          res.status(503).json({ error: message });
+          return;
+        }
+
+        // Intercept res.json so queued DB mutations are flushed and verified BEFORE headers/status are sent
+        const origJson = res.json.bind(res);
+        res.json = ((body?: unknown) => {
+          if (!hasPendingDatabaseWrites()) {
+            return origJson(body);
+          }
+          void flushDatabaseStorage()
+            .then(() => {
+              if (!res.headersSent) {
+                origJson(body);
+              }
+            })
+            .catch((flushErr) => {
+              invalidateDatabaseCache();
+              const errObj = flushErr as Error & { httpStatus?: number; conflict?: boolean };
+              const message =
+                errObj instanceof Error
+                  ? errObj.message
+                  : 'Database persistence failed. No changes were committed.';
+              console.error('Supabase write flush error:', message);
+              if (!res.headersSent) {
+                res.status(errObj?.conflict ? 409 : 503);
+                origJson({ error: message });
+              }
+            });
+          return res;
+        }) as Response['json'];
+
+        // Also intercept res.end for streaming routes (SSE) that do not call res.json
+        const origEnd = res.end.bind(res);
+        let endCalled = false;
+        res.end = ((...args: Parameters<Response['end']>) => {
+          if (endCalled) return res;
+          endCalled = true;
+          if (!hasPendingDatabaseWrites()) {
+            return origEnd(...args);
+          }
+          void flushDatabaseStorage()
+            .catch((flushErr) => {
+              invalidateDatabaseCache();
+              console.error(
+                'Supabase stream flush error:',
+                flushErr instanceof Error ? flushErr.message : 'Unknown error',
+              );
+            })
+            .finally(() => {
+              origEnd(...args);
+            });
+          return res;
+        }) as Response['end'];
+
+        next();
+      };
+
+      if (isMutation && !managesOwnLock) {
+        // Hold the mutation lock until the HTTP response finishes flushing to Supabase
+        void withDatabaseMutationLock(
+          () =>
+            new Promise<void>((resolve) => {
+              res.once('finish', resolve);
+              res.once('close', resolve);
+              res.once('error', resolve);
+              void handleRequest().catch(() => resolve());
+            }),
+        );
+      } else {
+        await handleRequest();
       }
-
-      // Intercept res.json so queued DB mutations are flushed and verified BEFORE headers/status are sent
-      const origJson = res.json.bind(res);
-      res.json = ((body?: unknown) => {
-        if (!hasPendingDatabaseWrites()) {
-          return origJson(body);
-        }
-        void flushDatabaseStorage()
-          .then(() => {
-            if (!res.headersSent) {
-              origJson(body);
-            }
-          })
-          .catch((flushErr) => {
-            invalidateDatabaseCache();
-            const message =
-              flushErr instanceof Error
-                ? flushErr.message
-                : 'Database persistence failed. No changes were committed.';
-            console.error('Supabase write flush error:', message);
-            if (!res.headersSent) {
-              res.status(503);
-              origJson({ error: message });
-            }
-          });
-        return res;
-      }) as Response['json'];
-
-      // Also intercept res.end for streaming routes (SSE) that do not call res.json
-      const origEnd = res.end.bind(res);
-      let endCalled = false;
-      res.end = ((...args: Parameters<Response['end']>) => {
-        if (endCalled) return res;
-        endCalled = true;
-        if (!hasPendingDatabaseWrites()) {
-          return origEnd(...args);
-        }
-        void flushDatabaseStorage()
-          .catch((flushErr) => {
-            invalidateDatabaseCache();
-            console.error(
-              'Supabase stream flush error:',
-              flushErr instanceof Error ? flushErr.message : 'Unknown error',
-            );
-          })
-          .finally(() => {
-            origEnd(...args);
-          });
-        return res;
-      }) as Response['end'];
-
-      next();
     });
   }
 
@@ -779,6 +813,9 @@ export async function createApp(options: CreateAppOptions = {}) {
       ok: true,
       supabaseConfigured: storage.supabaseConfigured,
       supabaseHydrated: storage.supabaseHydrated,
+      supabaseTable: storage.supabaseTable,
+      lastHydratedUpdatedAt: storage.lastHydratedUpdatedAt,
+      lastWriteVerifiedAt: storage.lastWriteVerifiedAt,
       storageMode: storage.storageMode,
       storageWarning:
         storage.storageMode === 'ephemeral-tmp'
@@ -956,8 +993,14 @@ export async function createApp(options: CreateAppOptions = {}) {
           mandalName: db.settings.mandalName || 'Mangalmurti Mandal',
         });
       } catch (err) {
-        clearOtpChallenge(db.otpChallenges, user.id, 'email');
-        saveDatabase(db);
+        await withDatabaseMutationLock(async () => {
+          const freshDb = await reloadFreshDatabaseForMutation();
+          if (Array.isArray(freshDb.otpChallenges)) {
+            clearOtpChallenge(freshDb.otpChallenges, user.id, 'email');
+            saveDatabase(freshDb);
+            await flushDatabaseStorage();
+          }
+        });
         res.status(502).json({
           error:
             err instanceof Error
@@ -968,14 +1011,18 @@ export async function createApp(options: CreateAppOptions = {}) {
       }
 
       const maskedDestination = maskEmail(user.email);
-      appendAuditLog(db, {
-        actorName: user.name,
-        actorRole: user.role,
-        action: 'AUTH',
-        module: 'Security',
-        summary: `Password reset OTP sent via Email to ${maskedDestination}`,
+      await withDatabaseMutationLock(async () => {
+        const freshDb = await reloadFreshDatabaseForMutation();
+        appendAuditLog(freshDb, {
+          actorName: user.name,
+          actorRole: user.role,
+          action: 'AUTH',
+          module: 'Security',
+          summary: `Password reset OTP sent via Email to ${maskedDestination}`,
+        });
+        saveDatabase(freshDb);
+        await flushDatabaseStorage();
       });
-      saveDatabase(db);
 
       res.json({
         ok: true,
@@ -1021,8 +1068,14 @@ export async function createApp(options: CreateAppOptions = {}) {
     try {
       await sendSmsOtp(phone10, challenge.otp, db.settings.mandalName || 'Mangalmurti Mandal');
     } catch (err) {
-      clearOtpChallenge(db.otpChallenges, user.id, 'sms');
-      saveDatabase(db);
+      await withDatabaseMutationLock(async () => {
+        const freshDb = await reloadFreshDatabaseForMutation();
+        if (Array.isArray(freshDb.otpChallenges)) {
+          clearOtpChallenge(freshDb.otpChallenges, user.id, 'sms');
+          saveDatabase(freshDb);
+          await flushDatabaseStorage();
+        }
+      });
       res.status(502).json({
         error:
           err instanceof Error
@@ -1033,14 +1086,18 @@ export async function createApp(options: CreateAppOptions = {}) {
     }
 
     const maskedDestination = maskPhone(phone10);
-    appendAuditLog(db, {
-      actorName: user.name,
-      actorRole: user.role,
-      action: 'AUTH',
-      module: 'Security',
-      summary: `Password reset OTP sent via SMS to ${maskedDestination}`,
+    await withDatabaseMutationLock(async () => {
+      const freshDb = await reloadFreshDatabaseForMutation();
+      appendAuditLog(freshDb, {
+        actorName: user.name,
+        actorRole: user.role,
+        action: 'AUTH',
+        module: 'Security',
+        summary: `Password reset OTP sent via SMS to ${maskedDestination}`,
+      });
+      saveDatabase(freshDb);
+      await flushDatabaseStorage();
     });
-    saveDatabase(db);
 
     res.json({
       ok: true,
@@ -1334,7 +1391,7 @@ export async function createApp(options: CreateAppOptions = {}) {
   });
 
   // --- Permanent Bulk Data Deletion (Super Admin only; preserves users, auth, settings & schema) ---
-  app.post('/api/admin/purge-all-data', requirePermission('canManageSettings'), (req: AuthedRequest, res) => {
+  app.post('/api/admin/purge-all-data', requirePermission('canManageSettings'), async (req: AuthedRequest, res) => {
     const confirm = typeof req.body?.confirm === 'string' ? req.body.confirm.trim() : '';
     if (confirm !== 'DELETE_ALL_DATA') {
       res.status(400).json({
@@ -1366,8 +1423,26 @@ export async function createApp(options: CreateAppOptions = {}) {
     });
     saveDatabase(db);
 
+    try {
+      await flushDatabaseStorage();
+      const verification = await verifyAllBusinessDataPurged();
+      if (!verification.ok) {
+        res.status(500).json({
+          error: 'Permanent purge verification failed. Some records remained in the database.',
+          nonEmptyCounts: verification.nonEmptyCounts,
+        });
+        return;
+      }
+    } catch (err) {
+      res.status(503).json({
+        error: err instanceof Error ? err.message : 'Failed to verify permanent database purge.',
+      });
+      return;
+    }
+
     res.json({
       ok: true,
+      verified: true,
       totalDeleted,
       deletedCounts,
     });
@@ -1435,7 +1510,7 @@ export async function createApp(options: CreateAppOptions = {}) {
     res.json({ member: updated });
   });
 
-  app.delete('/api/members/:id', requirePermission('canManageMembers'), (req: AuthedRequest, res) => {
+  app.delete('/api/members/:id', requirePermission('canManageMembers'), async (req: AuthedRequest, res) => {
     const db = loadDatabase();
     const idx = db.members.findIndex((m) => m.id === req.params.id);
     if (idx === -1) {
@@ -1443,6 +1518,7 @@ export async function createApp(options: CreateAppOptions = {}) {
       return;
     }
     const [removed] = db.members.splice(idx, 1);
+    cleanupDeletedRecordReferences(db, [removed.id], [removed.id]);
     appendAuditLog(db, {
       actorName: req.authUser!.name,
       actorRole: req.authUser!.role,
@@ -1451,7 +1527,22 @@ export async function createApp(options: CreateAppOptions = {}) {
       summary: `Removed member ${removed.name} (${removed.memberCode})`,
     });
     saveDatabase(db);
-    res.json({ ok: true });
+
+    try {
+      await flushDatabaseStorage();
+      const check = await verifyRecordsDeleted({ members: [removed.id] });
+      if (!check.ok) {
+        res.status(500).json({ error: 'Member deletion verification failed in database.' });
+        return;
+      }
+    } catch (err) {
+      res.status(503).json({
+        error: err instanceof Error ? err.message : 'Failed to verify member deletion.',
+      });
+      return;
+    }
+
+    res.json({ ok: true, verified: true, deletedId: removed.id });
   });
 
   // --- Donations CRUD ---
@@ -1551,7 +1642,7 @@ export async function createApp(options: CreateAppOptions = {}) {
     res.json({ donation: updated });
   });
 
-  app.delete('/api/donations/:id', requirePermission('canDeleteDonation'), (req: AuthedRequest, res) => {
+  app.delete('/api/donations/:id', requirePermission('canDeleteDonation'), async (req: AuthedRequest, res) => {
     const db = loadDatabase();
     const idx = db.donations.findIndex((d) => d.id === req.params.id);
     if (idx === -1) {
@@ -1559,6 +1650,7 @@ export async function createApp(options: CreateAppOptions = {}) {
       return;
     }
     const [removed] = db.donations.splice(idx, 1);
+    cleanupDeletedRecordReferences(db, [removed.id]);
     appendAuditLog(db, {
       actorName: req.authUser!.name,
       actorRole: req.authUser!.role,
@@ -1567,7 +1659,22 @@ export async function createApp(options: CreateAppOptions = {}) {
       summary: `Deleted donation ${removed.receiptNo} (₹${removed.amount.toLocaleString('en-IN')})`,
     });
     saveDatabase(db);
-    res.json({ ok: true });
+
+    try {
+      await flushDatabaseStorage();
+      const check = await verifyRecordsDeleted({ donations: [removed.id] });
+      if (!check.ok) {
+        res.status(500).json({ error: 'Donation deletion verification failed in database.' });
+        return;
+      }
+    } catch (err) {
+      res.status(503).json({
+        error: err instanceof Error ? err.message : 'Failed to verify donation deletion.',
+      });
+      return;
+    }
+
+    res.json({ ok: true, verified: true, deletedId: removed.id });
   });
 
   // --- Expenses CRUD + Approval Workflow ---
@@ -1664,7 +1771,7 @@ export async function createApp(options: CreateAppOptions = {}) {
     res.json({ expense });
   });
 
-  app.delete('/api/expenses/:id', requirePermission('canDeleteExpense'), (req: AuthedRequest, res) => {
+  app.delete('/api/expenses/:id', requirePermission('canDeleteExpense'), async (req: AuthedRequest, res) => {
     const db = loadDatabase();
     const idx = db.expenses.findIndex((e) => e.id === req.params.id);
     if (idx === -1) {
@@ -1672,6 +1779,7 @@ export async function createApp(options: CreateAppOptions = {}) {
       return;
     }
     const [removed] = db.expenses.splice(idx, 1);
+    cleanupDeletedRecordReferences(db, [removed.id]);
     appendAuditLog(db, {
       actorName: req.authUser!.name,
       actorRole: req.authUser!.role,
@@ -1680,7 +1788,22 @@ export async function createApp(options: CreateAppOptions = {}) {
       summary: `Deleted expense "${removed.title}" (₹${removed.amount.toLocaleString('en-IN')})`,
     });
     saveDatabase(db);
-    res.json({ ok: true });
+
+    try {
+      await flushDatabaseStorage();
+      const check = await verifyRecordsDeleted({ expenses: [removed.id] });
+      if (!check.ok) {
+        res.status(500).json({ error: 'Expense deletion verification failed in database.' });
+        return;
+      }
+    } catch (err) {
+      res.status(503).json({
+        error: err instanceof Error ? err.message : 'Failed to verify expense deletion.',
+      });
+      return;
+    }
+
+    res.json({ ok: true, verified: true, deletedId: removed.id });
   });
 
   // --- Events CRUD ---
@@ -1733,7 +1856,7 @@ export async function createApp(options: CreateAppOptions = {}) {
     res.json({ event: updated });
   });
 
-  app.delete('/api/events/:id', requirePermission('canManageEvents'), (req: AuthedRequest, res) => {
+  app.delete('/api/events/:id', requirePermission('canManageEvents'), async (req: AuthedRequest, res) => {
     const db = loadDatabase();
     const idx = db.events.findIndex((e) => e.id === req.params.id);
     if (idx === -1) {
@@ -1741,6 +1864,7 @@ export async function createApp(options: CreateAppOptions = {}) {
       return;
     }
     const [removed] = db.events.splice(idx, 1);
+    cleanupDeletedRecordReferences(db, [removed.id]);
     appendAuditLog(db, {
       actorName: req.authUser!.name,
       actorRole: req.authUser!.role,
@@ -1749,7 +1873,22 @@ export async function createApp(options: CreateAppOptions = {}) {
       summary: `Removed event "${removed.name}"`,
     });
     saveDatabase(db);
-    res.json({ ok: true });
+
+    try {
+      await flushDatabaseStorage();
+      const check = await verifyRecordsDeleted({ events: [removed.id] });
+      if (!check.ok) {
+        res.status(500).json({ error: 'Event deletion verification failed in database.' });
+        return;
+      }
+    } catch (err) {
+      res.status(503).json({
+        error: err instanceof Error ? err.message : 'Failed to verify event deletion.',
+      });
+      return;
+    }
+
+    res.json({ ok: true, verified: true, deletedId: removed.id });
   });
 
   // --- Inventory CRUD & Stock Adjustment ---
@@ -1862,7 +2001,7 @@ export async function createApp(options: CreateAppOptions = {}) {
     res.json({ item });
   });
 
-  app.delete('/api/inventory/:id', requirePermission('canManageInventory'), (req: AuthedRequest, res) => {
+  app.delete('/api/inventory/:id', requirePermission('canManageInventory'), async (req: AuthedRequest, res) => {
     const db = loadDatabase();
     const idx = db.inventory.findIndex((i) => i.id === req.params.id);
     if (idx === -1) {
@@ -1878,7 +2017,22 @@ export async function createApp(options: CreateAppOptions = {}) {
       summary: `Deleted asset "${removed.name}"`,
     });
     saveDatabase(db);
-    res.json({ ok: true });
+
+    try {
+      await flushDatabaseStorage();
+      const check = await verifyRecordsDeleted({ inventory: [removed.id] });
+      if (!check.ok) {
+        res.status(500).json({ error: 'Inventory deletion verification failed in database.' });
+        return;
+      }
+    } catch (err) {
+      res.status(503).json({
+        error: err instanceof Error ? err.message : 'Failed to verify inventory deletion.',
+      });
+      return;
+    }
+
+    res.json({ ok: true, verified: true, deletedId: removed.id });
   });
 
   // --- Tasks CRUD + Updates ---
@@ -1962,7 +2116,7 @@ export async function createApp(options: CreateAppOptions = {}) {
     res.json({ task });
   });
 
-  app.delete('/api/tasks/:id', requirePermission('canManageTasks'), (req: AuthedRequest, res) => {
+  app.delete('/api/tasks/:id', requirePermission('canManageTasks'), async (req: AuthedRequest, res) => {
     const db = loadDatabase();
     const idx = db.tasks.findIndex((t) => t.id === req.params.id);
     if (idx === -1) {
@@ -1978,7 +2132,22 @@ export async function createApp(options: CreateAppOptions = {}) {
       summary: `Deleted task "${removed.title}"`,
     });
     saveDatabase(db);
-    res.json({ ok: true });
+
+    try {
+      await flushDatabaseStorage();
+      const check = await verifyRecordsDeleted({ tasks: [removed.id] });
+      if (!check.ok) {
+        res.status(500).json({ error: 'Task deletion verification failed in database.' });
+        return;
+      }
+    } catch (err) {
+      res.status(503).json({
+        error: err instanceof Error ? err.message : 'Failed to verify task deletion.',
+      });
+      return;
+    }
+
+    res.json({ ok: true, verified: true, deletedId: removed.id });
   });
 
   // --- Visitors & VIP Logs ---
@@ -2031,7 +2200,7 @@ export async function createApp(options: CreateAppOptions = {}) {
     res.json({ visitor: updated });
   });
 
-  app.delete('/api/visitors/:id', requirePermission('canManageVisitors'), (req: AuthedRequest, res) => {
+  app.delete('/api/visitors/:id', requirePermission('canManageVisitors'), async (req: AuthedRequest, res) => {
     const db = loadDatabase();
     const idx = db.visitors.findIndex((v) => v.id === req.params.id);
     if (idx === -1) {
@@ -2047,7 +2216,22 @@ export async function createApp(options: CreateAppOptions = {}) {
       summary: `Deleted visitor log for ${removed.date}`,
     });
     saveDatabase(db);
-    res.json({ ok: true });
+
+    try {
+      await flushDatabaseStorage();
+      const check = await verifyRecordsDeleted({ visitors: [removed.id] });
+      if (!check.ok) {
+        res.status(500).json({ error: 'Visitor log deletion verification failed in database.' });
+        return;
+      }
+    } catch (err) {
+      res.status(503).json({
+        error: err instanceof Error ? err.message : 'Failed to verify visitor log deletion.',
+      });
+      return;
+    }
+
+    res.json({ ok: true, verified: true, deletedId: removed.id });
   });
 
   // --- Volunteers CRUD ---
@@ -2105,7 +2289,7 @@ export async function createApp(options: CreateAppOptions = {}) {
     res.json({ volunteer: updated });
   });
 
-  app.delete('/api/volunteers/:id', requirePermission('canManageVisitors'), (req: AuthedRequest, res) => {
+  app.delete('/api/volunteers/:id', requirePermission('canManageVisitors'), async (req: AuthedRequest, res) => {
     const db = loadDatabase();
     const idx = db.volunteers.findIndex((v) => v.id === req.params.id);
     if (idx === -1) {
@@ -2121,7 +2305,22 @@ export async function createApp(options: CreateAppOptions = {}) {
       summary: `Removed volunteer ${removed.name}`,
     });
     saveDatabase(db);
-    res.json({ ok: true });
+
+    try {
+      await flushDatabaseStorage();
+      const check = await verifyRecordsDeleted({ volunteers: [removed.id] });
+      if (!check.ok) {
+        res.status(500).json({ error: 'Volunteer deletion verification failed in database.' });
+        return;
+      }
+    } catch (err) {
+      res.status(503).json({
+        error: err instanceof Error ? err.message : 'Failed to verify volunteer deletion.',
+      });
+      return;
+    }
+
+    res.json({ ok: true, verified: true, deletedId: removed.id });
   });
 
   // --- Gallery & Documents ---
@@ -2178,7 +2377,7 @@ export async function createApp(options: CreateAppOptions = {}) {
     res.json({ item: updated });
   });
 
-  app.delete('/api/gallery/:id', requirePermission('canManageGallery'), (req: AuthedRequest, res) => {
+  app.delete('/api/gallery/:id', requirePermission('canManageGallery'), async (req: AuthedRequest, res) => {
     const db = loadDatabase();
     const idx = db.gallery.findIndex((g) => g.id === req.params.id);
     if (idx === -1) {
@@ -2186,6 +2385,7 @@ export async function createApp(options: CreateAppOptions = {}) {
       return;
     }
     const [removed] = db.gallery.splice(idx, 1);
+    cleanupDeletedRecordReferences(db, [removed.id]);
     appendAuditLog(db, {
       actorName: req.authUser!.name,
       actorRole: req.authUser!.role,
@@ -2194,7 +2394,22 @@ export async function createApp(options: CreateAppOptions = {}) {
       summary: `Removed media "${removed.title}"`,
     });
     saveDatabase(db);
-    res.json({ ok: true });
+
+    try {
+      await flushDatabaseStorage();
+      const check = await verifyRecordsDeleted({ gallery: [removed.id] });
+      if (!check.ok) {
+        res.status(500).json({ error: 'Gallery deletion verification failed in database.' });
+        return;
+      }
+    } catch (err) {
+      res.status(503).json({
+        error: err instanceof Error ? err.message : 'Failed to verify gallery deletion.',
+      });
+      return;
+    }
+
+    res.json({ ok: true, verified: true, deletedId: removed.id });
   });
 
   app.post('/api/documents', requirePermission('canManageDocuments'), (req: AuthedRequest, res) => {
@@ -2258,7 +2473,7 @@ export async function createApp(options: CreateAppOptions = {}) {
     res.json({ document: updated });
   });
 
-  app.delete('/api/documents/:id', requirePermission('canManageDocuments'), (req: AuthedRequest, res) => {
+  app.delete('/api/documents/:id', requirePermission('canManageDocuments'), async (req: AuthedRequest, res) => {
     const db = loadDatabase();
     const idx = db.documents.findIndex((d) => d.id === req.params.id);
     if (idx === -1) {
@@ -2266,6 +2481,7 @@ export async function createApp(options: CreateAppOptions = {}) {
       return;
     }
     const [removed] = db.documents.splice(idx, 1);
+    cleanupDeletedRecordReferences(db, [removed.id]);
     appendAuditLog(db, {
       actorName: req.authUser!.name,
       actorRole: req.authUser!.role,
@@ -2274,7 +2490,22 @@ export async function createApp(options: CreateAppOptions = {}) {
       summary: `Deleted document "${removed.title}"`,
     });
     saveDatabase(db);
-    res.json({ ok: true });
+
+    try {
+      await flushDatabaseStorage();
+      const check = await verifyRecordsDeleted({ documents: [removed.id] });
+      if (!check.ok) {
+        res.status(500).json({ error: 'Document deletion verification failed in database.' });
+        return;
+      }
+    } catch (err) {
+      res.status(503).json({
+        error: err instanceof Error ? err.message : 'Failed to verify document deletion.',
+      });
+      return;
+    }
+
+    res.json({ ok: true, verified: true, deletedId: removed.id });
   });
 
   // --- Admin User Management (Super Admin only) ---
@@ -2402,6 +2633,15 @@ export async function createApp(options: CreateAppOptions = {}) {
             label: 'Permissions & Documents Archive',
             data: { count: db.documents.length, documents: db.documents.slice(0, 15) },
           }),
+          searchEvents: (args) => searchEventsTool(db, args),
+          searchInventory: (args) => searchInventoryInDb(db, args),
+          searchTasks: (args) => searchTasksInDb(db, args),
+          searchVisitors: (args) => searchVisitorsInDb(db, args),
+          searchVolunteers: (args) =>
+            searchVolunteersInDb(db, args, {
+              maskPhoneFn: perms.canViewSensitivePII ? undefined : maskPhone,
+            }),
+          searchPendingApprovals: () => searchPendingApprovalsInDb(db),
           prepareCreateAction: (args) =>
             prepareCreateActionPlan(db, perms, Boolean(req.authUser), args, todayYmd),
           prepareUpdateAction: (args) =>

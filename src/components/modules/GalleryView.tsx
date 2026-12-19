@@ -369,9 +369,14 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
     inFlightRef.current = true;
     setSubmitting(true);
     try {
-      await api.deleteGalleryItem(deletingMedia.id);
+      const deletedId = deletingMedia.id;
+      await api.deleteGalleryItem(deletedId);
       toast.success(`Deleted "${deletingMedia.title}"`);
-      if (lightbox?.id === deletingMedia.id) setLightbox(null);
+      if (lightbox?.id === deletedId) setLightbox(null);
+      if (editingMedia?.id === deletedId) {
+        setEditingMedia(null);
+        setMediaModal(false);
+      }
       setDeletingMedia(null);
       await onRefresh();
     } catch (err) {
@@ -445,9 +450,14 @@ export function GalleryView({ snapshot, onRefresh }: GalleryViewProps) {
     inFlightRef.current = true;
     setSubmitting(true);
     try {
-      await api.deleteDocument(deletingDoc.id);
+      const deletedId = deletingDoc.id;
+      await api.deleteDocument(deletedId);
       toast.success(`Deleted "${deletingDoc.title}"`);
-      if (viewingDoc?.id === deletingDoc.id) setViewingDoc(null);
+      if (viewingDoc?.id === deletedId) setViewingDoc(null);
+      if (editingDoc?.id === deletedId) {
+        setEditingDoc(null);
+        setDocModal(false);
+      }
       setDeletingDoc(null);
       await onRefresh();
     } catch (err) {

@@ -119,6 +119,10 @@ const MODULE_LABELS: Record<AiRecordModule, { label: string; nav: NavSection }> 
   event: { label: 'Events', nav: 'dashboard' },
   gallery: { label: 'Gallery', nav: 'gallery' },
   document: { label: 'Documents', nav: 'gallery' },
+  inventory: { label: 'Inventory', nav: 'dashboard' },
+  task: { label: 'Tasks', nav: 'dashboard' },
+  visitor: { label: 'Visitors', nav: 'dashboard' },
+  volunteer: { label: 'Volunteers', nav: 'dashboard' },
 };
 
 const SECTION_LABELS: Record<NavSection, string> = {
@@ -1497,11 +1501,17 @@ export function BappaAssistant({
 
       if (decision === 'cancel') {
         toast.info(res.summary || 'Action cancelled. No changes were made.');
-      } else if (res.ok && (res.affectedCount ?? 0) > 0) {
-        toast.success(res.summary || 'Database action completed successfully.');
+      } else if (res.ok && res.verified === true && (res.affectedCount ?? 0) > 0) {
+        toast.success(res.summary || 'Database action completed and verified.');
         await onRefresh();
+        try {
+          const freshChat = await api.getConversationMessages(convId);
+          setMessages(freshChat.messages);
+        } catch {
+          // Non-fatal: app snapshot is already refreshed
+        }
       } else {
-        toast.error(res.summary || 'Action could not be completed.');
+        toast.error(res.summary || 'Action could not be verified in the database.');
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to execute action.');

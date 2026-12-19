@@ -305,7 +305,12 @@ export function ExpensesView({
     inFlightRef.current = true;
     setSubmitting(true);
     try {
-      await api.deleteExpense(deleting.id);
+      const deletedId = deleting.id;
+      await api.deleteExpense(deletedId);
+      if (editing?.id === deletedId) {
+        setEditing(null);
+        setModalOpen(false);
+      }
       toast.success(`Deleted ${deleting.title}`);
       setDeleting(null);
       await onRefresh();

@@ -253,7 +253,12 @@ export function MembersView({
     inFlightRef.current = true;
     setSubmitting(true);
     try {
-      await api.deleteMember(deleting.id);
+      const deletedId = deleting.id;
+      await api.deleteMember(deletedId);
+      if (editing?.id === deletedId) {
+        setEditing(null);
+        setModalOpen(false);
+      }
       toast.success(`Removed ${deleting.name}`);
       setDeleting(null);
       await onRefresh();

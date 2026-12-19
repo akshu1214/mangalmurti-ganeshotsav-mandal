@@ -8,13 +8,16 @@ interface SupabaseConfig {
 
 export type SupabaseReadResult =
   | { status: 'unconfigured' }
-  | { status: 'hydrated'; db: MandalDatabase; updatedAt?: string }
+  | { status: 'hydrated'; db: MandalDatabase; updatedAt: string | null }
   | { status: 'empty' }
   | { status: 'error'; error: string; httpStatus?: number };
 
 export interface SupabaseWriteResult {
   ok: boolean;
   httpStatus?: number;
+  conflict?: boolean;
+  updatedAt?: string | null;
+  committedPayload?: MandalDatabase;
   error?: string;
 }
 
@@ -22,6 +25,8 @@ const VALID_TABLE_RE = /^[a-zA-Z_][a-zA-Z0-9_]{0,62}$/;
 const STATE_ROW_ID = 'primary';
 
 let supabaseHydrated = false;
+let lastHydratedUpdatedAt: string | null = null;
+let lastWriteVerifiedAt: string | null = null;
 let lastSupabaseError: string | null = null;
 
 function isJwtToken(value: string): boolean {
@@ -51,6 +56,10 @@ function getSupabaseConfig(): SupabaseConfig | null {
   return { baseUrl: rawUrl, secretKey, table };
 }
 
+export function getSupabaseTableName(): string | null {
+  return getSupabaseConfig()?.table ?? null;
+}
+
 export function isSupabaseConfigured(): boolean {
   return getSupabaseConfig() !== null;
 }
@@ -59,15 +68,28 @@ export function isSupabaseHydrated(): boolean {
   return supabaseHydrated;
 }
 
-export function markSupabaseHydrated(value: boolean): void {
+export function markSupabaseHydrated(value: boolean, updatedAt?: string | null): void {
   supabaseHydrated = value;
   if (value) {
     lastSupabaseError = null;
+    if (updatedAt !== undefined) {
+      lastHydratedUpdatedAt = updatedAt;
+    }
+  } else {
+    lastHydratedUpdatedAt = null;
   }
 }
 
 export function getLastSupabaseError(): string | null {
   return lastSupabaseError;
+}
+
+export function getLastWriteVerifiedAt(): string | null {
+  return lastWriteVerifiedAt;
+}
+
+export function getLastHydratedUpdatedAt(): string | null {
+  return lastHydratedUpdatedAt;
 }
 
 function buildHeaders(
@@ -100,7 +122,7 @@ function formatSupabaseHttpError(status: number, body: string, action: string): 
 /**
  * Reads the persisted Mandal database row from Supabase without mutating or seeding anything.
  * Distinguishes between:
- *  - 'hydrated': existing persisted row loaded cleanly
+ *  - 'hydrated': existing persisted row loaded cleanly (with exact updated_at version token)
  *  - 'empty': table responded HTTP 200 with 0 rows (fresh first-time setup)
  *  - 'error': network/timeout/auth/RLS/HTTP error (caller MUST NOT overwrite Supabase!)
  */
@@ -109,7 +131,7 @@ export async function readDatabaseRowFromSupabase(): Promise<SupabaseReadResult>
   if (!cfg) return { status: 'unconfigured' };
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8000);
+  const timeout = setTimeout(() => controller.abort(), 10000);
 
   try {
     const url = `${cfg.baseUrl}/rest/v1/${cfg.table}?id=eq.${encodeURIComponent(STATE_ROW_ID)}&select=payload,updated_at&limit=1`;
@@ -142,7 +164,11 @@ export async function readDatabaseRowFromSupabase(): Promise<SupabaseReadResult>
         Array.isArray(payload.donations)
       ) {
         lastSupabaseError = null;
-        return { status: 'hydrated', db: payload, updatedAt: rows[0].updated_at };
+        return {
+          status: 'hydrated',
+          db: payload,
+          updatedAt: typeof rows[0].updated_at === 'string' ? rows[0].updated_at : null,
+        };
       }
       const error = 'Supabase row payload is corrupted or missing required arrays.';
       lastSupabaseError = error;
@@ -174,19 +200,20 @@ export async function initializeEmptySupabaseRow(
   if (!cfg) return { ok: true };
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10000);
+  const timeout = setTimeout(() => controller.abort(), 12000);
 
   try {
-    const url = `${cfg.baseUrl}/rest/v1/${cfg.table}?on_conflict=id`;
+    const url = `${cfg.baseUrl}/rest/v1/${cfg.table}?on_conflict=id&select=id,updated_at`;
+    const nowIso = new Date().toISOString();
     const res = await fetch(url, {
       method: 'POST',
       headers: buildHeaders(cfg, {
-        Prefer: 'resolution=ignore-duplicates,return=minimal',
+        Prefer: 'resolution=ignore-duplicates,return=representation',
       }),
       body: JSON.stringify({
         id: STATE_ROW_ID,
         payload: emptyDb,
-        updated_at: new Date().toISOString(),
+        updated_at: nowIso,
       }),
       cache: 'no-store',
       signal: controller.signal,
@@ -200,8 +227,12 @@ export async function initializeEmptySupabaseRow(
       return { ok: false, httpStatus: res.status, error };
     }
 
+    const rows = (await res.json().catch(() => [])) as Array<{ updated_at?: string }>;
     lastSupabaseError = null;
-    return { ok: true };
+    return {
+      ok: true,
+      updatedAt: typeof rows[0]?.updated_at === 'string' ? rows[0].updated_at : null,
+    };
   } catch (err) {
     const error = `Supabase initial insert error: ${err instanceof Error ? err.message : 'Unknown error'}`;
     lastSupabaseError = error;
@@ -212,7 +243,17 @@ export async function initializeEmptySupabaseRow(
   }
 }
 
-async function pushDatabaseToSupabase(db: MandalDatabase): Promise<SupabaseWriteResult> {
+/**
+ * Commits the full Mandal database state to Supabase with:
+ *  - Optimistic concurrency (compare-and-swap on updated_at) so a stale serverless instance
+ *    can NEVER silently overwrite and resurrect records deleted by another instance.
+ *  - `return=representation` so PostgreSQL confirms the row was actually written and returns
+ *    the exact persisted updated_at timestamp and payload.
+ */
+async function pushDatabaseToSupabase(
+  db: MandalDatabase,
+  expectedUpdatedAt: string | null,
+): Promise<SupabaseWriteResult> {
   const cfg = getSupabaseConfig();
   if (!cfg) return { ok: true };
 
@@ -225,23 +266,47 @@ async function pushDatabaseToSupabase(db: MandalDatabase): Promise<SupabaseWrite
   }
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 12000);
+  const timeout = setTimeout(() => controller.abort(), 20000);
 
   try {
-    const url = `${cfg.baseUrl}/rest/v1/${cfg.table}?on_conflict=id`;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: buildHeaders(cfg, {
-        Prefer: 'resolution=merge-duplicates,return=minimal',
-      }),
-      body: JSON.stringify({
-        id: STATE_ROW_ID,
-        payload: db,
-        updated_at: new Date().toISOString(),
-      }),
-      cache: 'no-store',
-      signal: controller.signal,
-    });
+    const nowIso = new Date().toISOString();
+    let res: Response;
+
+    if (expectedUpdatedAt) {
+      // Compare-and-swap PATCH: only commits if updated_at still matches what we read
+      const url =
+        `${cfg.baseUrl}/rest/v1/${cfg.table}` +
+        `?id=eq.${encodeURIComponent(STATE_ROW_ID)}` +
+        `&updated_at=eq.${encodeURIComponent(expectedUpdatedAt)}` +
+        `&select=id,updated_at,payload`;
+      res = await fetch(url, {
+        method: 'PATCH',
+        headers: buildHeaders(cfg, {
+          Prefer: 'return=representation',
+        }),
+        body: JSON.stringify({
+          payload: db,
+          updated_at: nowIso,
+        }),
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+    } else {
+      const url = `${cfg.baseUrl}/rest/v1/${cfg.table}?on_conflict=id&select=id,updated_at,payload`;
+      res = await fetch(url, {
+        method: 'POST',
+        headers: buildHeaders(cfg, {
+          Prefer: 'resolution=merge-duplicates,return=representation',
+        }),
+        body: JSON.stringify({
+          id: STATE_ROW_ID,
+          payload: db,
+          updated_at: nowIso,
+        }),
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+    }
 
     if (!res.ok) {
       const errBody = await res.text().catch(() => '');
@@ -251,8 +316,36 @@ async function pushDatabaseToSupabase(db: MandalDatabase): Promise<SupabaseWrite
       return { ok: false, httpStatus: res.status, error };
     }
 
+    const rows = (await res.json().catch(() => [])) as Array<{
+      id?: string;
+      updated_at?: string;
+      payload?: MandalDatabase;
+    }>;
+
+    if (!Array.isArray(rows) || rows.length === 0) {
+      if (expectedUpdatedAt) {
+        const error =
+          'Database changed concurrently in another session or tab. Blocked stale overwrite to protect deleted records — please refresh and retry.';
+        lastSupabaseError = error;
+        console.warn('Supabase optimistic concurrency conflict prevented stale overwrite.');
+        return { ok: false, httpStatus: 409, conflict: true, error };
+      }
+      const error = 'Supabase write returned 0 updated rows. Database changes were NOT confirmed.';
+      lastSupabaseError = error;
+      console.error(error);
+      return { ok: false, httpStatus: 500, error };
+    }
+
+    const committedUpdatedAt =
+      typeof rows[0].updated_at === 'string' ? rows[0].updated_at : nowIso;
+    lastHydratedUpdatedAt = committedUpdatedAt;
+    lastWriteVerifiedAt = new Date().toISOString();
     lastSupabaseError = null;
-    return { ok: true };
+    return {
+      ok: true,
+      updatedAt: committedUpdatedAt,
+      committedPayload: rows[0].payload,
+    };
   } catch (err) {
     const error = `Supabase write error: ${err instanceof Error ? err.message : 'Unknown error'}`;
     lastSupabaseError = error;
@@ -263,54 +356,86 @@ async function pushDatabaseToSupabase(db: MandalDatabase): Promise<SupabaseWrite
   }
 }
 
-// Serialized write queue so rapid back-to-back mutations always write the latest state in order
-let syncChain: Promise<void> = Promise.resolve();
-let pendingSnapshot: MandalDatabase | null = null;
-let inFlightWrites = 0;
-let pendingWriteError: string | null = null;
-
-export function hasPendingSupabaseSync(): boolean {
-  return pendingSnapshot !== null || inFlightWrites > 0;
+// Serialized write queue where each queued write retains its own outcome and cannot be silenced by later queues
+interface QueuedWriteEntry {
+  snapshot: MandalDatabase;
+  promise: Promise<SupabaseWriteResult>;
 }
 
-export function queueSupabaseSync(db: MandalDatabase): void {
-  if (!isSupabaseConfigured()) return;
+let syncChain: Promise<void> = Promise.resolve();
+let pendingEntries: QueuedWriteEntry[] = [];
+let inFlightWrites = 0;
+
+export function hasPendingSupabaseSync(): boolean {
+  return pendingEntries.length > 0 || inFlightWrites > 0;
+}
+
+export function queueSupabaseSync(db: MandalDatabase): Promise<SupabaseWriteResult> {
+  if (!isSupabaseConfigured()) {
+    return Promise.resolve({ ok: true });
+  }
   if (!supabaseHydrated) {
     throw new Error(
       'Database has not finished loading from Supabase yet. Please retry in a moment.',
     );
   }
-  pendingSnapshot = structuredClone(db);
-  pendingWriteError = null;
+
+  const snapshot = structuredClone(db);
   inFlightWrites += 1;
+
+  let resolveEntry!: (result: SupabaseWriteResult) => void;
+  const entryPromise = new Promise<SupabaseWriteResult>((resolve) => {
+    resolveEntry = resolve;
+  });
+
+  const entry: QueuedWriteEntry = { snapshot, promise: entryPromise };
+  pendingEntries.push(entry);
 
   syncChain = syncChain
     .then(async () => {
-      if (!pendingSnapshot) return;
-      const toWrite = pendingSnapshot;
-      pendingSnapshot = null;
-      const result = await pushDatabaseToSupabase(toWrite);
-      if (!result.ok) {
-        pendingWriteError = result.error || 'Failed to persist changes to Supabase.';
-      }
+      const idx = pendingEntries.indexOf(entry);
+      if (idx === -1) return;
+      pendingEntries.splice(idx, 1);
+
+      const result = await pushDatabaseToSupabase(entry.snapshot, lastHydratedUpdatedAt);
+      resolveEntry(result);
+    })
+    .catch((err) => {
+      resolveEntry({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unexpected Supabase sync failure.',
+      });
     })
     .finally(() => {
       inFlightWrites = Math.max(0, inFlightWrites - 1);
     });
+
+  return entryPromise;
 }
 
-export async function flushSupabaseSync(): Promise<void> {
-  if (!isSupabaseConfigured()) return;
+export async function flushSupabaseSync(): Promise<SupabaseWriteResult[]> {
+  if (!isSupabaseConfigured()) return [];
+
+  const tracked: Promise<SupabaseWriteResult>[] = pendingEntries.map((e) => e.promise);
   let guard = 0;
-  while ((pendingSnapshot !== null || inFlightWrites > 0) && guard < 15) {
+  while ((pendingEntries.length > 0 || inFlightWrites > 0) && guard < 20) {
     guard += 1;
+    for (const e of pendingEntries) {
+      if (!tracked.includes(e.promise)) {
+        tracked.push(e.promise);
+      }
+    }
     await syncChain;
   }
   await syncChain;
 
-  if (pendingWriteError) {
-    const err = pendingWriteError;
-    pendingWriteError = null;
-    throw new Error(err);
+  const results = await Promise.all(tracked);
+  const failed = results.find((r) => !r.ok);
+  if (failed) {
+    const err = new Error(failed.error || 'Failed to persist changes to Supabase.');
+    (err as Error & { httpStatus?: number; conflict?: boolean }).httpStatus = failed.httpStatus;
+    (err as Error & { httpStatus?: number; conflict?: boolean }).conflict = failed.conflict;
+    throw err;
   }
+  return results;
 }

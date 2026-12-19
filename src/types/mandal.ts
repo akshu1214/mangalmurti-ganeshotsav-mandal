@@ -308,7 +308,17 @@ export interface RolePermissions {
   canViewSensitivePII: boolean;
 }
 
-export type AiRecordModule = 'donation' | 'expense' | 'member' | 'event' | 'gallery' | 'document';
+export type AiRecordModule =
+  | 'donation'
+  | 'expense'
+  | 'member'
+  | 'event'
+  | 'gallery'
+  | 'document'
+  | 'inventory'
+  | 'task'
+  | 'visitor'
+  | 'volunteer';
 
 export interface AiAttachmentMeta {
   id: string;
@@ -380,6 +390,16 @@ export interface AiExtractedRecordItem {
   venue?: string;
   startTime?: string;
   endTime?: string;
+  quantity?: number;
+  unit?: string;
+  location?: string;
+  url?: string;
+  mediaType?: MediaType;
+  dailyCount?: number;
+  prasadDistributed?: number;
+  priority?: TaskPriority;
+  skills?: string;
+  availability?: string;
   isDuplicate: boolean;
   duplicateReason?: string;
   uncertainFields: string[];
@@ -417,7 +437,7 @@ export interface AiDisambiguationOption {
 
 export interface AiDisambiguationPrompt {
   operation: 'delete' | 'update';
-  module: AiRecordModule;
+  module: AiRecordModule | 'mixed';
   query: string;
   totalMatched: number;
   options: AiDisambiguationOption[];

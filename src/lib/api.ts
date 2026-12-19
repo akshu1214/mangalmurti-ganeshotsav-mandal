@@ -39,6 +39,11 @@ interface RequestOptions extends RequestInit {
 const DEFAULT_TIMEOUT_MS = 18_000;
 const LONG_TIMEOUT_MS = 55_000;
 
+function withCacheBust(path: string): string {
+  const sep = path.includes('?') ? '&' : '?';
+  return `${path}${sep}_t=${Date.now()}`;
+}
+
 async function fetchWithTimeout(
   url: string,
   init: RequestInit,
@@ -220,7 +225,8 @@ export interface BappaExtractedRecord {
 }
 
 export const api = {
-  getAuthStatus: (signal?: AbortSignal) => request<AuthStatusResponse>('/api/auth/status', { signal }),
+  getAuthStatus: (signal?: AbortSignal) =>
+    request<AuthStatusResponse>(withCacheBust('/api/auth/status'), { signal }),
   bootstrapAdmin: (payload: {
     password: string;
     name?: string;
@@ -262,8 +268,10 @@ export const api = {
     }),
   logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
 
-  getHealth: (signal?: AbortSignal) => request<HealthStatusResponse>('/api/health', { signal }),
-  getSnapshot: (signal?: AbortSignal) => request<MandalSnapshot>('/api/snapshot', { signal }),
+  getHealth: (signal?: AbortSignal) =>
+    request<HealthStatusResponse>(withCacheBust('/api/health'), { signal }),
+  getSnapshot: (signal?: AbortSignal) =>
+    request<MandalSnapshot>(withCacheBust('/api/snapshot'), { signal }),
   updateSettings: (payload: unknown) =>
     request('/api/settings', { method: 'PUT', body: JSON.stringify(payload) }),
   downloadBackup: () => request<Record<string, unknown>>('/api/backup'),
@@ -425,7 +433,7 @@ export const api = {
     return request<{
       conversations: import('../types/mandal').AiConversation[];
       archivedCount: number;
-    }>(`/api/ai/conversations${query ? `?${query}` : ''}`);
+    }>(withCacheBust(`/api/ai/conversations${query ? `?${query}` : ''}`));
   },
   createConversation: (title?: string) =>
     request<{ conversation: import('../types/mandal').AiConversation }>('/api/ai/conversations', {
@@ -436,7 +444,7 @@ export const api = {
     request<{
       conversation: import('../types/mandal').AiConversation;
       messages: import('../types/mandal').AiMessage[];
-    }>(`/api/ai/conversations/${id}/messages`),
+    }>(withCacheBust(`/api/ai/conversations/${id}/messages`)),
   updateConversation: (id: string, payload: { title?: string; archived?: boolean }) =>
     request<{ conversation: import('../types/mandal').AiConversation }>(
       `/api/ai/conversations/${id}`,
@@ -475,6 +483,7 @@ export const api = {
   }) =>
     request<{
       ok: boolean;
+      verified?: boolean;
       plan: import('../types/mandal').AiActionPlan;
       summary: string;
       affectedCount?: number;

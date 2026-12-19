@@ -6,25 +6,44 @@ import type {
   AiRecordModule,
   Donation,
   DonationStatus,
+  AssetCondition,
   EventType,
   Expense,
   ExpenseStatus,
+  MediaType,
   MembershipStatus,
+  OwnershipType,
   PaymentMethod,
   RolePermissions,
+  TaskPriority,
+  TaskStatus,
+  VolunteerStatus,
 } from '../src/types/mandal.ts';
 import { getPermissionsForRole } from './auth.ts';
 import {
   appendAuditLog,
+  cleanupDeletedRecordReferences,
   generateNextMemberCode,
   generateNextReceiptNo,
   nextId,
   type MandalDatabase,
+  type RecordCollectionKey,
   type StoredUser,
 } from './store.ts';
 import { checkRecordDuplicate, ensureFestivalYearExists } from './yearLedger.ts';
 
-const VALID_MODULES: AiRecordModule[] = ['donation', 'expense', 'member', 'gallery', 'document'];
+const VALID_MODULES: AiRecordModule[] = [
+  'donation',
+  'expense',
+  'member',
+  'event',
+  'gallery',
+  'document',
+  'inventory',
+  'task',
+  'visitor',
+  'volunteer',
+];
 const VALID_PAYMENT_METHODS: PaymentMethod[] = ['Cash', 'UPI', 'Bank Transfer', 'Cheque', 'Other'];
 const VALID_EVENT_TYPES: EventType[] = [
   'Aarti',
@@ -34,6 +53,23 @@ const VALID_EVENT_TYPES: EventType[] = [
   'Procession',
   'Meeting',
 ];
+const VALID_TASK_PRIORITIES: TaskPriority[] = ['Urgent', 'High', 'Medium', 'Low'];
+const VALID_TASK_STATUSES: TaskStatus[] = ['Pending', 'In Progress', 'Completed'];
+const VALID_VOLUNTEER_STATUSES: VolunteerStatus[] = ['Active', 'On Duty', 'Completed'];
+const VALID_INV_OWNERSHIP: OwnershipType[] = ['Owned', 'Rented', 'Borrowed'];
+const VALID_INV_CONDITIONS: AssetCondition[] = ['Excellent', 'Good', 'Needs Repair', 'Damaged'];
+
+function isSafeMediaUrl(raw: string): boolean {
+  const s = raw.trim();
+  if (!s) return false;
+  if (s.startsWith('/') && !s.startsWith('//')) return true;
+  try {
+    const parsed = new URL(s);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
 
 function normalizePaymentMethod(raw: unknown): PaymentMethod | undefined {
   if (typeof raw !== 'string' || !raw.trim()) return undefined;
@@ -99,6 +135,9 @@ export function requiredPermissionFor(
   if (module === 'event') return 'canManageEvents';
   if (module === 'gallery') return 'canManageGallery';
   if (module === 'document') return 'canManageDocuments';
+  if (module === 'inventory') return 'canManageInventory';
+  if (module === 'task') return 'canManageTasks';
+  if (module === 'visitor' || module === 'volunteer') return 'canManageVisitors';
   if (op === 'delete') return 'canDeleteDonation';
   if (op === 'update') return 'canEditDonation';
   return 'canRecordDonation';
@@ -130,6 +169,14 @@ function moduleDisplayName(mod: AiRecordModule | 'mixed'): string {
       return 'Gallery';
     case 'document':
       return 'Documents';
+    case 'inventory':
+      return 'Inventory';
+    case 'task':
+      return 'Tasks';
+    case 'visitor':
+      return 'Visitors';
+    case 'volunteer':
+      return 'Volunteers';
     default:
       return 'Mandal Records';
   }
@@ -241,14 +288,25 @@ function levenshtein(a: string, b: string): number {
 }
 
 const SEARCH_NOISE_WORDS = new Set([
-  'the', 'a', 'an', 'of', 'for', 'from', 'by', 'to', 'in', 'on', 'at', 'my', 'this', 'that',
-  'record', 'records', 'entry', 'entries', 'please', 'plz', 'pls', 'kindly',
+  'the', 'a', 'an', 'of', 'for', 'from', 'by', 'to', 'in', 'on', 'at', 'my', 'this', 'that', 'is', 'want', 'i',
+  'record', 'records', 'entry', 'entries', 'item', 'items', 'please', 'plz', 'pls', 'kindly', 'new', 'naya', 'nayi', 'navin',
   'donation', 'donations', 'vargani', 'dengi', 'chanda', 'jama', 'donor',
   'expense', 'expenses', 'kharch', 'bill', 'bills',
   'member', 'members', 'karyakarta', 'sadasya',
-  'event', 'events', 'program', 'document', 'documents',
-  'delete', 'remove', 'erase', 'drop', 'cancel', 'clear', 'hatav', 'hatao', 'kadha', 'kadh', 'mitao',
-  'update', 'edit', 'change', 'modify', 'badal', 'badlo',
+  'event', 'events', 'program', 'programs', 'aarti',
+  'gallery', 'photo', 'photos', 'video', 'videos', 'image', 'images', 'media',
+  'document', 'documents', 'dastavej', 'permission', 'permissions', 'noc',
+  'inventory', 'asset', 'assets', 'saman', 'samagri', 'stock',
+  'task', 'tasks', 'kaam', 'kam',
+  'visitor', 'visitors', 'footfall', 'darshan',
+  'volunteer', 'volunteers', 'sevak', 'swayamsevak',
+  'pending', 'approval', 'approvals',
+  'add', 'create', 'insert', 'save', 'jodo', 'jod', 'banao', 'karna', 'hai', 'haye',
+  'delete', 'remove', 'erase', 'drop', 'cancel', 'clear', 'hatav', 'hatava', 'hatao', 'kadha', 'kadh', 'mitao', 'nikalo', 'saaf', 'khatam',
+  'permanently', 'permanent', 'parmanently', 'completely', 'totally', 'forever', 'hamesha', 'kayam', 'kayamche',
+  'all', 'everything', 'saare', 'sare', 'saari', 'sari', 'sabhi', 'sab', 'sagle', 'sagale', 'sarva', 'pura', 'pure', 'puri',
+  'update', 'edit', 'change', 'modify', 'badal', 'badlo', 'sudharo',
+  'search', 'find', 'show', 'dikhao', 'batao', 'khojo',
   'chi', 'cha', 'che', 'chya', 'madhil', 'madhle', 'madhe', 'la', 'ne',
   'ka', 'ki', 'ke', 'ko', 'se', 'mein', 'me', 'wala', 'wali', 'wale', 'kar', 'karo', 'kara', 'kijiye', 'dijiye',
 ]);
@@ -519,6 +577,7 @@ export function searchEventsTool(
   return {
     label: `Events schedule${year ? ` (${year})` : ''}`,
     data: {
+      totalEventsInDb: db.events.length,
       matchedCount: matches.length,
       events: matches.slice(0, 25).map((ev) => ({
         id: ev.id,
@@ -529,9 +588,189 @@ export function searchEventsTool(
         endTime: ev.endTime,
         venue: ev.venue,
         budget: ev.budget,
+        actualSpend: ev.actualSpend,
         status: ev.status,
         coordinator: ev.coordinator,
       })),
+    },
+  };
+}
+
+export function searchInventoryInDb(
+  db: MandalDatabase,
+  args: Record<string, unknown>,
+): { label: string; data: Record<string, unknown> } {
+  const q = String(args.query || '').trim();
+  const conditionQ = String(args.condition || '').trim().toLowerCase();
+  const ownershipQ = String(args.ownership || '').trim().toLowerCase();
+  const matches = db.inventory.filter((it) => {
+    if (conditionQ && it.condition.toLowerCase() !== conditionQ) return false;
+    if (ownershipQ && it.ownership.toLowerCase() !== ownershipQ) return false;
+    if (q) {
+      if (!matchesSearchQuery([it.id, it.name, it.category, it.location, it.vendorOrOwner, it.notes], q)) {
+        return false;
+      }
+    }
+    return true;
+  });
+  return {
+    label: 'Mandal Inventory & Assets',
+    data: {
+      totalInventoryInDb: db.inventory.length,
+      matchedCount: matches.length,
+      lowStockCount: matches.filter((it) => it.quantity <= it.minStock).length,
+      items: matches.slice(0, 25).map((it) => ({
+        id: it.id,
+        name: it.name,
+        category: it.category,
+        quantity: it.quantity,
+        unit: it.unit,
+        ownership: it.ownership,
+        condition: it.condition,
+        location: it.location,
+        cost: it.cost,
+      })),
+    },
+  };
+}
+
+export function searchTasksInDb(
+  db: MandalDatabase,
+  args: Record<string, unknown>,
+): { label: string; data: Record<string, unknown> } {
+  const q = String(args.query || '').trim();
+  const statusQ = String(args.status || '').trim().toLowerCase();
+  const priorityQ = String(args.priority || '').trim().toLowerCase();
+  const matches = db.tasks.filter((t) => {
+    if (statusQ && t.status.toLowerCase() !== statusQ) return false;
+    if (priorityQ && t.priority.toLowerCase() !== priorityQ) return false;
+    if (q) {
+      if (!matchesSearchQuery([t.id, t.title, t.description, t.category, t.notes, t.createdBy], q)) {
+        return false;
+      }
+    }
+    return true;
+  });
+  return {
+    label: 'Committee Tasks',
+    data: {
+      totalTasksInDb: db.tasks.length,
+      matchedCount: matches.length,
+      pendingCount: matches.filter((t) => t.status === 'Pending').length,
+      tasks: matches.slice(0, 25).map((t) => ({
+        id: t.id,
+        title: t.title,
+        deadline: t.deadline,
+        priority: t.priority,
+        status: t.status,
+        category: t.category,
+        description: t.description,
+      })),
+    },
+  };
+}
+
+export function searchVisitorsInDb(
+  db: MandalDatabase,
+  args: Record<string, unknown>,
+): { label: string; data: Record<string, unknown> } {
+  const q = String(args.query || '').trim();
+  const year = typeof args.year === 'number' ? Math.trunc(args.year) : undefined;
+  const matches = db.visitors.filter((v) => {
+    if (year && Number(v.date.slice(0, 4)) !== year) return false;
+    if (q) {
+      if (!matchesSearchQuery([v.id, v.date, v.vipName, v.vipDesignation, v.escortMember, v.notes], q)) {
+        return false;
+      }
+    }
+    return true;
+  });
+  return {
+    label: `Visitor & Footfall Logs${year ? ` (${year})` : ''}`,
+    data: {
+      totalVisitorLogsInDb: db.visitors.length,
+      matchedCount: matches.length,
+      totalFootfall: matches.reduce((s, v) => s + v.dailyCount, 0),
+      totalPrasadDistributed: matches.reduce((s, v) => s + v.prasadDistributed, 0),
+      logs: matches.slice(0, 25).map((v) => ({
+        id: v.id,
+        date: v.date,
+        dailyCount: v.dailyCount,
+        vipName: v.vipName,
+        vipDesignation: v.vipDesignation,
+        prasadDistributed: v.prasadDistributed,
+        notes: v.notes,
+      })),
+    },
+  };
+}
+
+export function searchVolunteersInDb(
+  db: MandalDatabase,
+  args: Record<string, unknown>,
+  options?: { maskPhoneFn?: (p: string) => string },
+): { label: string; data: Record<string, unknown> } {
+  const q = String(args.query || '').trim();
+  const statusQ = String(args.status || '').trim().toLowerCase();
+  const matches = db.volunteers.filter((vol) => {
+    if (statusQ && vol.status.toLowerCase() !== statusQ) return false;
+    if (q) {
+      if (!matchesSearchQuery([vol.id, vol.name, vol.skills, vol.assignedDuty, vol.availability, vol.ageGroup], q)) {
+        return false;
+      }
+    }
+    return true;
+  });
+  return {
+    label: 'Volunteers Roster',
+    data: {
+      totalVolunteersInDb: db.volunteers.length,
+      matchedCount: matches.length,
+      volunteers: matches.slice(0, 25).map((vol) => ({
+        id: vol.id,
+        name: vol.name,
+        phone: options?.maskPhoneFn ? options.maskPhoneFn(vol.phone) : vol.phone,
+        skills: vol.skills,
+        availability: vol.availability,
+        assignedDuty: vol.assignedDuty,
+        status: vol.status,
+      })),
+    },
+  };
+}
+
+export function searchPendingApprovalsInDb(db: MandalDatabase): {
+  label: string;
+  data: Record<string, unknown>;
+} {
+  const pendingExpenses = db.expenses.filter((e) => e.status === 'Pending');
+  const pendingDonations = db.donations.filter((d) => d.status === 'Pending');
+  const pendingTasks = db.tasks.filter((t) => t.status === 'Pending');
+  return {
+    label: 'Pending Approvals',
+    data: {
+      totalPendingCount: pendingExpenses.length + pendingDonations.length,
+      pendingExpensesCount: pendingExpenses.length,
+      pendingExpensesTotalINR: pendingExpenses.reduce((s, e) => s + e.amount, 0),
+      pendingExpenses: pendingExpenses.slice(0, 20).map((e) => ({
+        id: e.id,
+        title: e.title,
+        amount: e.amount,
+        date: e.date,
+        vendorName: e.vendorName,
+        festivalYear: e.festivalYear,
+      })),
+      pendingDonationsCount: pendingDonations.length,
+      pendingDonationsTotalINR: pendingDonations.reduce((s, d) => s + d.amount, 0),
+      pendingDonations: pendingDonations.slice(0, 20).map((d) => ({
+        id: d.id,
+        donorName: d.donorName,
+        amount: d.amount,
+        date: d.date,
+        receiptNo: d.receiptNo,
+        festivalYear: d.festivalYear,
+      })),
+      pendingTasksCount: pendingTasks.length,
     },
   };
 }
@@ -567,21 +806,15 @@ export function prepareCreateActionPlan(
     return buildSignInRequiredResult('add/create');
   }
 
-  if (args.module === 'event') {
-    return {
-      label: 'Unsupported Section',
-      data: { prepared: false, unsupportedModule: true, message: 'This section is not available on the website.' },
-    };
-  }
   const mod: AiRecordModule = VALID_MODULES.includes(args.module as AiRecordModule)
     ? (args.module as AiRecordModule)
     : 'donation';
   const currentYear = Number(todayYmd.slice(0, 4)) || new Date().getFullYear();
 
-  const dateStr =
-    typeof args.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(args.date.trim())
-      ? args.date.trim()
-      : todayYmd;
+  const rawDate = typeof args.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(args.date.trim())
+    ? args.date.trim()
+    : '';
+  const dateStr = rawDate || todayYmd;
   const year =
     typeof args.festivalYear === 'number' && args.festivalYear >= 1980 && args.festivalYear <= 2100
       ? Math.trunc(args.festivalYear)
@@ -589,8 +822,16 @@ export function prepareCreateActionPlan(
   const method: PaymentMethod = normalizePaymentMethod(args.paymentMethod) || 'Cash';
   const rawAmt = typeof args.amount === 'number' ? args.amount : Number(args.amount);
   const amount = Number.isFinite(rawAmt) && rawAmt > 0 ? Math.round(rawAmt * 100) / 100 : 0;
+  const rawQty = typeof args.quantity === 'number' ? args.quantity : Number(args.quantity);
+  const quantity = Number.isFinite(rawQty) && rawQty > 0 ? Math.round(rawQty) : 0;
+  const rawDaily = typeof args.dailyCount === 'number' ? args.dailyCount : Number(args.dailyCount);
+  const dailyCount = Number.isFinite(rawDaily) && rawDaily >= 0 ? Math.round(rawDaily) : -1;
+  const rawPrasad = typeof args.prasadDistributed === 'number' ? args.prasadDistributed : Number(args.prasadDistributed);
+  const prasadDistributed = Number.isFinite(rawPrasad) && rawPrasad >= 0 ? Math.round(rawPrasad) : 0;
   const personOrVendor = String(args.personOrVendor || '').trim();
   const rawTitle = String(args.title || '').trim();
+  const rawUrl = String(args.url || '').trim();
+  const rawPhone = sanitizePhone(String(args.phone || ''));
   const title = rawTitle || personOrVendor;
 
   const missingFields: string[] = [];
@@ -604,8 +845,24 @@ export function prepareCreateActionPlan(
     if (!personOrVendor && !rawTitle) missingFields.push('memberName');
   } else if (mod === 'event') {
     if (!rawTitle) missingFields.push('eventName');
+    if (!rawDate) missingFields.push('date (YYYY-MM-DD)');
+  } else if (mod === 'gallery') {
+    if (!rawTitle) missingFields.push('title');
+    if (!isSafeMediaUrl(rawUrl)) missingFields.push('valid http(s) media URL');
   } else if (mod === 'document') {
     if (!rawTitle) missingFields.push('documentTitle');
+  } else if (mod === 'inventory') {
+    if (!rawTitle) missingFields.push('itemName');
+    if (quantity <= 0) missingFields.push('quantity');
+  } else if (mod === 'task') {
+    if (!rawTitle) missingFields.push('taskTitle');
+    if (!rawDate && typeof args.deadline !== 'string') missingFields.push('deadline (YYYY-MM-DD)');
+  } else if (mod === 'visitor') {
+    if (!rawDate) missingFields.push('date (YYYY-MM-DD)');
+    if (dailyCount <= 0 && !personOrVendor) missingFields.push('dailyCount or vipName');
+  } else if (mod === 'volunteer') {
+    if (!personOrVendor && !rawTitle) missingFields.push('volunteerName');
+    if (!rawPhone) missingFields.push('phone');
   }
 
   if (missingFields.length > 0) {
@@ -614,12 +871,22 @@ export function prepareCreateActionPlan(
       data: {
         prepared: false,
         needsFollowUp: true,
+        module: mod,
         missingFields,
         instruction:
-          'Required details are missing. Ask ONE short, friendly question in the user language to collect only the missing field(s). Do NOT guess missing values.',
+          'Required details are missing. Ask ONE short, friendly question in the user language to collect ONLY the missing field(s). Do NOT guess or fabricate missing values, and do NOT save anything yet.',
       },
     };
   }
+
+  const resolvedDeadline =
+    typeof args.deadline === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(args.deadline.trim())
+      ? args.deadline.trim()
+      : dateStr;
+  const mediaType: MediaType = args.mediaType === 'video' ? 'video' : 'photo';
+  const taskPriority: TaskPriority = VALID_TASK_PRIORITIES.includes(args.priority as TaskPriority)
+    ? (args.priority as TaskPriority)
+    : 'Medium';
 
   const dup = checkRecordDuplicate(db, {
     module: mod,
@@ -627,7 +894,7 @@ export function prepareCreateActionPlan(
     title: title || 'New Record',
     personOrVendor: personOrVendor || title,
     amount,
-    date: dateStr,
+    date: mod === 'task' ? resolvedDeadline : dateStr,
     referenceNo: String(args.referenceNo || '').trim(),
   });
 
@@ -637,17 +904,27 @@ export function prepareCreateActionPlan(
     festivalYear: year,
     title: title || 'New Record',
     personOrVendor: personOrVendor || title,
-    phone: sanitizePhone(String(args.phone || '')),
+    phone: rawPhone,
     amount,
-    date: dateStr,
+    date: mod === 'task' ? resolvedDeadline : dateStr,
     paymentMethod: method,
-    category: String(args.category || (mod === 'donation' ? 'Vargani' : 'General')).trim(),
+    category: String(args.category || (mod === 'donation' ? 'Vargani' : mod === 'event' ? 'Cultural' : 'General')).trim(),
     purposeOrDescription: String(args.purposeOrDescription || 'Ganeshotsav Seva').trim(),
     referenceNo: String(args.referenceNo || '').trim(),
     roleOrDesignation: args.roleOrDesignation ? String(args.roleOrDesignation).trim() : undefined,
     venue: args.venue ? String(args.venue).trim() : undefined,
     startTime: typeof args.startTime === 'string' ? args.startTime : undefined,
     endTime: typeof args.endTime === 'string' ? args.endTime : undefined,
+    quantity: quantity > 0 ? quantity : undefined,
+    unit: args.unit ? String(args.unit).trim() : undefined,
+    location: args.location ? String(args.location).trim() : undefined,
+    url: rawUrl || undefined,
+    mediaType,
+    dailyCount: dailyCount >= 0 ? dailyCount : undefined,
+    prasadDistributed: prasadDistributed >= 0 ? prasadDistributed : undefined,
+    priority: taskPriority,
+    skills: args.skills ? String(args.skills).trim() : undefined,
+    availability: args.availability ? String(args.availability).trim() : undefined,
     isDuplicate: dup.isDuplicate,
     duplicateReason: dup.duplicateReason,
     uncertainFields: [],
@@ -689,21 +966,63 @@ export function prepareCreateActionPlan(
             ? {
                 Event: item.title,
                 Date: item.date,
+                Type: item.category,
                 Venue: item.venue || db.settings.address || 'Main Mandap',
                 ...(item.amount > 0 ? { Budget: formatINRSimple(item.amount) } : {}),
               }
-            : {
-                Document: item.title,
-                Year: item.festivalYear,
-                Date: item.date,
-              };
+            : mod === 'gallery'
+              ? {
+                  Title: item.title,
+                  Type: item.mediaType || 'photo',
+                  Year: item.festivalYear,
+                  URL: item.url || '',
+                }
+              : mod === 'inventory'
+                ? {
+                    Item: item.title,
+                    Quantity: `${item.quantity} ${item.unit || 'pcs'}`,
+                    Category: item.category,
+                    Location: item.location || 'Main Storage',
+                  }
+                : mod === 'task'
+                  ? {
+                      Task: item.title,
+                      Deadline: item.date,
+                      Priority: item.priority || 'Medium',
+                      Status: 'Pending',
+                    }
+                  : mod === 'visitor'
+                    ? {
+                        Date: item.date,
+                        'Daily Footfall': item.dailyCount || 0,
+                        ...(personOrVendor ? { VIP: personOrVendor } : {}),
+                        ...(item.prasadDistributed ? { Prasad: item.prasadDistributed } : {}),
+                      }
+                    : mod === 'volunteer'
+                      ? {
+                          Volunteer: item.personOrVendor,
+                          Phone: item.phone,
+                          Skills: item.skills || 'General Seva',
+                          Duty: item.roleOrDesignation || 'To Be Assigned',
+                        }
+                      : {
+                          Document: item.title,
+                          Year: item.festivalYear,
+                          Date: item.date,
+                        };
 
   const label =
     mod === 'donation'
       ? `${item.personOrVendor} · ${formatINRSimple(item.amount)}`
       : mod === 'expense'
         ? `${item.title} · ${formatINRSimple(item.amount)}`
-        : item.title;
+        : mod === 'inventory'
+          ? `${item.title} (${item.quantity} ${item.unit || 'pcs'})`
+          : mod === 'visitor'
+            ? `${item.date} · ${item.dailyCount || 0} visitors`
+            : mod === 'volunteer'
+              ? `${item.personOrVendor} · ${item.phone}`
+              : item.title;
 
   const plan: AiActionPlan = {
     id: nextId('plan'),
@@ -771,12 +1090,6 @@ export function prepareUpdateActionPlan(
     return buildSignInRequiredResult('update/edit');
   }
 
-  if (args.module === 'event') {
-    return {
-      label: 'Unsupported Section',
-      data: { prepared: false, unsupportedModule: true, message: 'This section is not available on the website.' },
-    };
-  }
   const mod: AiRecordModule = VALID_MODULES.includes(args.module as AiRecordModule)
     ? (args.module as AiRecordModule)
     : 'donation';
@@ -785,7 +1098,9 @@ export function prepareUpdateActionPlan(
   const recordIds = Array.isArray(args.recordIds)
     ? args.recordIds.map((x) => String(x).trim()).filter(Boolean)
     : [];
-  const rawQuery = String(args.query || args.donorName || args.title || '').trim();
+  const rawQueryInput = String(args.query || args.donorName || args.title || '').trim();
+  const cleanedRawQuery = cleanSearchQuery(rawQueryInput);
+  const rawQuery = cleanedRawQuery ? rawQueryInput : '';
   const query = rawQuery.toLowerCase();
   const receiptNo = String(args.receiptNo || '').trim().toLowerCase();
   const year = typeof args.year === 'number' && Number.isFinite(args.year) ? Math.trunc(args.year) : undefined;
@@ -793,6 +1108,29 @@ export function prepareUpdateActionPlan(
   const allRecords = Boolean(args.allRecords);
   const statusFilter = String(args.statusFilter || '').trim().toLowerCase();
   const paymentFilter = normalizePaymentMethod(args.paymentFilter);
+
+  // Guard: If the user gave an incomplete update command with no target at all (e.g., "Update expense")
+  if (
+    recordIds.length === 0 &&
+    !rawQuery &&
+    !receiptNo &&
+    !year &&
+    !onlyPastYears &&
+    !allRecords &&
+    !statusFilter &&
+    !paymentFilter
+  ) {
+    return {
+      label: `Clarify which ${mod} to update`,
+      data: {
+        prepared: false,
+        needsFollowUp: true,
+        reason: 'missing_target',
+        module: mod,
+        instruction: `The user did not specify which ${mod} record to update. Ask ONE short, friendly question: "Which ${mod} would you like to update? Please provide its name${mod === 'donation' ? ' or receipt number' : ''}." Do NOT modify or list all records blindly.`,
+      },
+    };
+  }
 
   // Extract requested patch fields
   const rawUpdates = (args.updates && typeof args.updates === 'object'
@@ -813,6 +1151,9 @@ export function prepareUpdateActionPlan(
   if (typeof (rawUpdates.newDate ?? rawUpdates.date) === 'string') {
     const d = String(rawUpdates.newDate ?? rawUpdates.date).trim();
     if (/^\d{4}-\d{2}-\d{2}$/.test(d)) patch.date = d;
+  }
+  if (typeof rawUpdates.newDeadline === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawUpdates.newDeadline.trim())) {
+    patch.deadline = rawUpdates.newDeadline.trim();
   }
   if (rawUpdates.newFestivalYear !== undefined || rawUpdates.festivalYear !== undefined) {
     const y = Number(rawUpdates.newFestivalYear ?? rawUpdates.festivalYear);
@@ -838,6 +1179,36 @@ export function prepareUpdateActionPlan(
   }
   if (typeof rawUpdates.newNotes === 'string' && rawUpdates.newNotes.trim()) {
     patch.notes = rawUpdates.newNotes.trim();
+  }
+  if (rawUpdates.newQuantity !== undefined) {
+    const qVal = Number(rawUpdates.newQuantity);
+    if (Number.isFinite(qVal) && qVal >= 0) patch.quantity = Math.round(qVal);
+  }
+  if (typeof rawUpdates.newLocation === 'string' && rawUpdates.newLocation.trim()) {
+    patch.location = rawUpdates.newLocation.trim();
+  }
+  if (typeof rawUpdates.newPriority === 'string' && VALID_TASK_PRIORITIES.includes(rawUpdates.newPriority as TaskPriority)) {
+    patch.priority = rawUpdates.newPriority;
+  }
+  if (rawUpdates.newDailyCount !== undefined) {
+    const dc = Number(rawUpdates.newDailyCount);
+    if (Number.isFinite(dc) && dc >= 0) patch.dailyCount = Math.round(dc);
+  }
+  if (rawUpdates.newPrasadDistributed !== undefined) {
+    const pr = Number(rawUpdates.newPrasadDistributed);
+    if (Number.isFinite(pr) && pr >= 0) patch.prasadDistributed = Math.round(pr);
+  }
+  if (typeof rawUpdates.newAssignedDuty === 'string' && rawUpdates.newAssignedDuty.trim()) {
+    patch.assignedDuty = rawUpdates.newAssignedDuty.trim();
+  }
+  if (typeof rawUpdates.newVenue === 'string' && rawUpdates.newVenue.trim()) {
+    patch.venue = rawUpdates.newVenue.trim();
+  }
+  if (typeof rawUpdates.newEventType === 'string' && VALID_EVENT_TYPES.includes(rawUpdates.newEventType as EventType)) {
+    patch.eventType = rawUpdates.newEventType;
+  }
+  if (typeof rawUpdates.newUrl === 'string' && isSafeMediaUrl(rawUpdates.newUrl)) {
+    patch.url = rawUpdates.newUrl.trim();
   }
 
   const targets: AiActionTargetPreview[] = [];
@@ -1071,6 +1442,102 @@ export function prepareUpdateActionPlan(
         });
       }
     }
+  } else if (mod === 'gallery') {
+    const matched = db.gallery.filter((g) => {
+      if (recordIds.length > 0 && !recordIds.includes(g.id)) return false;
+      if (year && g.year !== year) return false;
+      if (onlyPastYears && g.year >= currentYear) return false;
+      if (rawQuery && !matchesSearchQuery([g.id, g.title, g.eventName, g.description], rawQuery)) return false;
+      return true;
+    });
+    for (const g of matched) {
+      targetIds.push(g.id);
+      if (targets.length < 30) {
+        const currentValues: Record<string, string | number> = {};
+        const proposedValues: Record<string, string | number> = {};
+        if (patch.title) { currentValues.Title = g.title; proposedValues.Title = String(patch.title); }
+        if (patch.festivalYear) { currentValues.Year = g.year; proposedValues.Year = Number(patch.festivalYear); }
+        if (patch.url) { currentValues.URL = g.url; proposedValues.URL = String(patch.url); }
+        if (patch.notes) { currentValues.Description = g.description; proposedValues.Description = String(patch.notes); }
+        targets.push({ id: g.id, module: 'gallery', label: g.title, sublabel: `${g.mediaType} · ${g.year}`, festivalYear: g.year, currentValues, proposedValues });
+      }
+    }
+  } else if (mod === 'inventory') {
+    const matched = db.inventory.filter((it) => {
+      if (recordIds.length > 0 && !recordIds.includes(it.id)) return false;
+      if (statusFilter && it.condition.toLowerCase() !== statusFilter) return false;
+      if (rawQuery && !matchesSearchQuery([it.id, it.name, it.category, it.location, it.vendorOrOwner], rawQuery)) return false;
+      return true;
+    });
+    for (const it of matched) {
+      targetIds.push(it.id);
+      if (targets.length < 30) {
+        const currentValues: Record<string, string | number> = {};
+        const proposedValues: Record<string, string | number> = {};
+        if (patch.title || patch.name) { currentValues.Item = it.name; proposedValues.Item = String(patch.title || patch.name); }
+        if (patch.quantity !== undefined) { currentValues.Quantity = it.quantity; proposedValues.Quantity = Number(patch.quantity); }
+        if (patch.location) { currentValues.Location = it.location; proposedValues.Location = String(patch.location); }
+        if (patch.amount !== undefined) { currentValues.Cost = formatINRSimple(it.cost); proposedValues.Cost = formatINRSimple(Number(patch.amount)); }
+        if (patch.status) { currentValues.Condition = it.condition; proposedValues.Condition = String(patch.status); }
+        targets.push({ id: it.id, module: 'inventory', label: `${it.name} (${it.quantity} ${it.unit})`, sublabel: `${it.category} · ${it.location}`, currentValues, proposedValues });
+      }
+    }
+  } else if (mod === 'task') {
+    const matched = db.tasks.filter((t) => {
+      if (recordIds.length > 0 && !recordIds.includes(t.id)) return false;
+      if (statusFilter && t.status.toLowerCase() !== statusFilter) return false;
+      if (rawQuery && !matchesSearchQuery([t.id, t.title, t.category, t.description], rawQuery)) return false;
+      return true;
+    });
+    for (const t of matched) {
+      targetIds.push(t.id);
+      if (targets.length < 30) {
+        const currentValues: Record<string, string | number> = {};
+        const proposedValues: Record<string, string | number> = {};
+        if (patch.title) { currentValues.Title = t.title; proposedValues.Title = String(patch.title); }
+        if (patch.status) { currentValues.Status = t.status; proposedValues.Status = String(patch.status); }
+        if (patch.priority) { currentValues.Priority = t.priority; proposedValues.Priority = String(patch.priority); }
+        if (patch.deadline || patch.date) { currentValues.Deadline = t.deadline; proposedValues.Deadline = String(patch.deadline || patch.date); }
+        targets.push({ id: t.id, module: 'task', label: t.title, sublabel: `${t.priority} · ${t.status} · Due ${t.deadline}`, currentValues, proposedValues });
+      }
+    }
+  } else if (mod === 'visitor') {
+    const matched = db.visitors.filter((v) => {
+      if (recordIds.length > 0 && !recordIds.includes(v.id)) return false;
+      if (year && Number(v.date.slice(0, 4)) !== year) return false;
+      if (rawQuery && !matchesSearchQuery([v.id, v.date, v.vipName, v.vipDesignation, v.notes], rawQuery)) return false;
+      return true;
+    });
+    for (const v of matched) {
+      targetIds.push(v.id);
+      if (targets.length < 30) {
+        const currentValues: Record<string, string | number> = {};
+        const proposedValues: Record<string, string | number> = {};
+        if (patch.dailyCount !== undefined) { currentValues['Daily Count'] = v.dailyCount; proposedValues['Daily Count'] = Number(patch.dailyCount); }
+        if (patch.prasadDistributed !== undefined) { currentValues.Prasad = v.prasadDistributed; proposedValues.Prasad = Number(patch.prasadDistributed); }
+        if (patch.notes) { currentValues.Notes = v.notes || '—'; proposedValues.Notes = String(patch.notes); }
+        targets.push({ id: v.id, module: 'visitor', label: `${v.date} · ${v.dailyCount} visitors`, sublabel: v.vipName || 'Regular Darshan', currentValues, proposedValues });
+      }
+    }
+  } else if (mod === 'volunteer') {
+    const matched = db.volunteers.filter((vol) => {
+      if (recordIds.length > 0 && !recordIds.includes(vol.id)) return false;
+      if (statusFilter && vol.status.toLowerCase() !== statusFilter) return false;
+      if (rawQuery && !matchesSearchQuery([vol.id, vol.name, vol.skills, vol.assignedDuty, vol.phone], rawQuery)) return false;
+      return true;
+    });
+    for (const vol of matched) {
+      targetIds.push(vol.id);
+      if (targets.length < 30) {
+        const currentValues: Record<string, string | number> = {};
+        const proposedValues: Record<string, string | number> = {};
+        if (patch.name) { currentValues.Name = vol.name; proposedValues.Name = String(patch.name); }
+        if (patch.phone) { currentValues.Phone = vol.phone; proposedValues.Phone = String(patch.phone); }
+        if (patch.assignedDuty || patch.designation) { currentValues.Duty = vol.assignedDuty; proposedValues.Duty = String(patch.assignedDuty || patch.designation); }
+        if (patch.status) { currentValues.Status = vol.status; proposedValues.Status = String(patch.status); }
+        targets.push({ id: vol.id, module: 'volunteer', label: vol.name, sublabel: `${vol.assignedDuty} · ${vol.status}`, currentValues, proposedValues });
+      }
+    }
   } else if (mod === 'document') {
     const matched = db.documents.filter((doc) => {
       if (recordIds.length > 0 && !recordIds.includes(doc.id)) return false;
@@ -1238,12 +1705,6 @@ export function prepareDeleteActionPlan(
     return buildSignInRequiredResult('delete/remove');
   }
 
-  if (args.module === 'event') {
-    return {
-      label: 'Unsupported Section',
-      data: { prepared: false, unsupportedModule: true, message: 'This section is not available on the website.' },
-    };
-  }
   const isAllModulesDelete = args.module === 'all' || args.module === 'mixed';
   const mod: AiRecordModule = VALID_MODULES.includes(args.module as AiRecordModule)
     ? (args.module as AiRecordModule)
@@ -1251,79 +1712,140 @@ export function prepareDeleteActionPlan(
   const currentYear = Number(todayYmd.slice(0, 4)) || new Date().getFullYear();
 
   if (isAllModulesDelete) {
-    const allTargetIds: string[] = [];
-    const allTargets: AiActionTargetPreview[] = [];
-    for (const d of db.donations) {
-      allTargetIds.push(d.id);
-      if (allTargets.length < 30) {
-        allTargets.push({
-          id: d.id,
-          module: 'donation',
-          label: `${d.donorName} · ${formatINRSimple(d.amount)}`,
-          sublabel: `Donation · ${d.receiptNo} · ${d.festivalYear}`,
-          festivalYear: d.festivalYear,
-          amount: d.amount,
-        });
-      }
-    }
-    for (const e of db.expenses) {
-      allTargetIds.push(e.id);
-      if (allTargets.length < 30) {
-        allTargets.push({
-          id: e.id,
-          module: 'expense',
-          label: `${e.title} · ${formatINRSimple(e.amount)}`,
-          sublabel: `Expense · ${e.date} · ${e.festivalYear}`,
-          festivalYear: e.festivalYear,
-          amount: e.amount,
-        });
-      }
-    }
-    for (const m of db.members) {
-      allTargetIds.push(m.id);
-      if (allTargets.length < 30) {
-        allTargets.push({
-          id: m.id,
-          module: 'member',
-          label: `${m.name} (${m.memberCode})`,
-          sublabel: `Member · ${m.role}`,
-        });
-      }
-    }
-    for (const g of db.gallery) {
-      allTargetIds.push(g.id);
-      if (allTargets.length < 30) {
-        allTargets.push({
-          id: g.id,
-          module: 'gallery',
-          label: g.title,
-          sublabel: `Gallery · ${g.mediaType} · ${g.year}`,
-          festivalYear: g.year,
-        });
-      }
-    }
-    for (const doc of db.documents) {
-      allTargetIds.push(doc.id);
-      if (allTargets.length < 30) {
-        allTargets.push({
-          id: doc.id,
-          module: 'document',
-          label: doc.title,
-          sublabel: `Document · ${doc.documentNo} · ${doc.year}`,
-          festivalYear: doc.year,
-        });
-      }
-    }
+    const countsByMod: Record<AiRecordModule, number> = {
+      donation: db.donations.length,
+      expense: db.expenses.length,
+      member: db.members.length,
+      event: db.events.length,
+      gallery: db.gallery.length,
+      document: db.documents.length,
+      inventory: db.inventory.length,
+      task: db.tasks.length,
+      visitor: db.visitors.length,
+      volunteer: db.volunteers.length,
+    };
+    const totalAll = Object.values(countsByMod).reduce((s, n) => s + n, 0);
 
-    if (allTargetIds.length === 0) {
+    if (totalAll === 0) {
       return {
         label: 'Database is already empty',
         data: {
           prepared: false,
           matchedCount: 0,
-          message: 'There are currently no donations, expenses, members, gallery items, or documents in the database.',
+          message: 'There are currently no records in the database to delete.',
         },
       };
+    }
+
+    // When the user says only "delete everything" or "sab delete karo", ask WHICH module they mean first!
+    if (args.confirmAllModules !== true) {
+      const options: AiDisambiguationPrompt['options'] = [];
+      const modDefs: Array<{ mod: AiRecordModule; label: string; count: number; cmd: string }> = [
+        { mod: 'donation', label: 'Donations', count: countsByMod.donation, cmd: 'Delete all donations' },
+        { mod: 'expense', label: 'Expenses', count: countsByMod.expense, cmd: 'Delete all expenses' },
+        { mod: 'member', label: 'Members', count: countsByMod.member, cmd: 'Delete all members' },
+        { mod: 'event', label: 'Events', count: countsByMod.event, cmd: 'Delete all events' },
+        { mod: 'gallery', label: 'Gallery', count: countsByMod.gallery, cmd: 'Delete all gallery items' },
+        { mod: 'document', label: 'Documents', count: countsByMod.document, cmd: 'Delete all documents' },
+        { mod: 'inventory', label: 'Inventory', count: countsByMod.inventory, cmd: 'Delete all inventory items' },
+        { mod: 'task', label: 'Tasks', count: countsByMod.task, cmd: 'Delete all tasks' },
+        { mod: 'visitor', label: 'Visitors', count: countsByMod.visitor, cmd: 'Delete all visitor logs' },
+        { mod: 'volunteer', label: 'Volunteers', count: countsByMod.volunteer, cmd: 'Delete all volunteers' },
+      ];
+      for (const m of modDefs) {
+        if (m.count > 0) {
+          options.push({
+            id: `mod-${m.mod}`,
+            module: m.mod,
+            label: `${m.label} (${m.count})`,
+            sublabel: `Permanently delete all ${m.count} ${m.label.toLowerCase()} record(s)`,
+            selectPrompt: m.cmd,
+          });
+        }
+      }
+      const selectionPrompt: AiDisambiguationPrompt = {
+        operation: 'delete',
+        module: 'mixed',
+        query: 'all',
+        totalMatched: totalAll,
+        options,
+      };
+      return {
+        label: 'Clarify which module to delete',
+        selectionPrompt,
+        data: {
+          prepared: false,
+          needsClarification: true,
+          reason: 'missing_module',
+          countsByModule: countsByMod,
+          totalRecords: totalAll,
+          instruction:
+            'The user asked to delete everything without specifying a module. DO NOT prepare a full database wipe and DO NOT call open_section. Ask the user warmly which specific module they want to permanently delete, showing the exact record count for each non-empty module.',
+        },
+      };
+    }
+
+    const allTargetIds: string[] = [];
+    const allTargets: AiActionTargetPreview[] = [];
+    for (const d of db.donations) {
+      allTargetIds.push(d.id);
+      if (allTargets.length < 30) {
+        allTargets.push({ id: d.id, module: 'donation', label: `${d.donorName} · ${formatINRSimple(d.amount)}`, sublabel: `Donation · ${d.receiptNo} · ${d.festivalYear}`, festivalYear: d.festivalYear, amount: d.amount });
+      }
+    }
+    for (const e of db.expenses) {
+      allTargetIds.push(e.id);
+      if (allTargets.length < 30) {
+        allTargets.push({ id: e.id, module: 'expense', label: `${e.title} · ${formatINRSimple(e.amount)}`, sublabel: `Expense · ${e.date} · ${e.festivalYear}`, festivalYear: e.festivalYear, amount: e.amount });
+      }
+    }
+    for (const m of db.members) {
+      allTargetIds.push(m.id);
+      if (allTargets.length < 30) {
+        allTargets.push({ id: m.id, module: 'member', label: `${m.name} (${m.memberCode})`, sublabel: `Member · ${m.role}` });
+      }
+    }
+    for (const ev of db.events) {
+      allTargetIds.push(ev.id);
+      if (allTargets.length < 30) {
+        allTargets.push({ id: ev.id, module: 'event', label: ev.name, sublabel: `Event · ${ev.date}` });
+      }
+    }
+    for (const g of db.gallery) {
+      allTargetIds.push(g.id);
+      if (allTargets.length < 30) {
+        allTargets.push({ id: g.id, module: 'gallery', label: g.title, sublabel: `Gallery · ${g.mediaType} · ${g.year}`, festivalYear: g.year });
+      }
+    }
+    for (const doc of db.documents) {
+      allTargetIds.push(doc.id);
+      if (allTargets.length < 30) {
+        allTargets.push({ id: doc.id, module: 'document', label: doc.title, sublabel: `Document · ${doc.documentNo} · ${doc.year}`, festivalYear: doc.year });
+      }
+    }
+    for (const it of db.inventory) {
+      allTargetIds.push(it.id);
+      if (allTargets.length < 30) {
+        allTargets.push({ id: it.id, module: 'inventory', label: `${it.name} (${it.quantity} ${it.unit})`, sublabel: `Inventory · ${it.category}` });
+      }
+    }
+    for (const t of db.tasks) {
+      allTargetIds.push(t.id);
+      if (allTargets.length < 30) {
+        allTargets.push({ id: t.id, module: 'task', label: t.title, sublabel: `Task · ${t.deadline}` });
+      }
+    }
+    for (const v of db.visitors) {
+      allTargetIds.push(v.id);
+      if (allTargets.length < 30) {
+        allTargets.push({ id: v.id, module: 'visitor', label: `${v.date} · ${v.dailyCount} visitors`, sublabel: 'Visitor Log' });
+      }
+    }
+    for (const vol of db.volunteers) {
+      allTargetIds.push(vol.id);
+      if (allTargets.length < 30) {
+        allTargets.push({ id: vol.id, module: 'volunteer', label: vol.name, sublabel: `Volunteer · ${vol.assignedDuty}` });
+      }
     }
 
     const hasPerm = isAuthenticated && Boolean(perms.canManageSettings);
@@ -1334,7 +1856,7 @@ export function prepareDeleteActionPlan(
       isDestructive: true,
       isBulk: true,
       title: `Permanently Delete All ${allTargetIds.length} Records`,
-      warningMessage: `⚠️ Permanently delete ALL ${allTargetIds.length} records (Donations, Expenses, Members, Gallery, Documents, and Historical Years)? User accounts & settings will be preserved. This action cannot be undone.`,
+      warningMessage: `⚠️ Permanently delete ALL ${allTargetIds.length} records across all Mandal modules? User accounts & settings will be preserved. This action cannot be undone.`,
       criteriaSummary: `ALL Mandal Records · ${allTargetIds.length} total`,
       affectedCount: allTargetIds.length,
       targets: allTargets,
@@ -1367,15 +1889,59 @@ export function prepareDeleteActionPlan(
   const recordIds = Array.isArray(args.recordIds)
     ? args.recordIds.map((x) => String(x).trim()).filter(Boolean)
     : [];
-  const rawQuery = String(args.query || args.donorName || args.title || '').trim();
+  const deleteAll = Boolean(args.deleteAll);
+  const rawQueryInput = String(args.query || args.donorName || args.title || '').trim();
+  const cleanedRaw = cleanSearchQuery(rawQueryInput);
+  const noiseOnlyPattern = /^(all|saare|sare|saari|sari|sabhi|sab|sagle|sagale|sarva|permanently|permanent|everything|delete|remove|hatao|mitao|nikalo|donations?|expenses?|members?|events?|gallery|documents?|inventory|tasks?|visitors?|volunteers?)$/i;
+  const rawQuery = !cleanedRaw || (deleteAll && noiseOnlyPattern.test(cleanedRaw)) || (cleanedRaw === rawQueryInput.toLowerCase() && noiseOnlyPattern.test(cleanedRaw))
+    ? ''
+    : rawQueryInput;
   const query = rawQuery.toLowerCase();
   const receiptNo = String(args.receiptNo || '').trim().toLowerCase();
   const year = typeof args.year === 'number' && Number.isFinite(args.year) ? Math.trunc(args.year) : undefined;
   const onlyPastYears = Boolean(args.onlyPastYears);
   const onlyDuplicates = Boolean(args.onlyDuplicates);
-  const deleteAll = Boolean(args.deleteAll);
   const statusFilter = String(args.statusFilter || '').trim().toLowerCase();
   const paymentFilter = normalizePaymentMethod(args.paymentFilter);
+
+  // CRITICAL: Incomplete delete command guard — e.g. "Delete donation", "Donation delete karo", "Delete expense"
+  // NEVER search for a donor named "Delete donation" or prepare a bulk wipe!
+  if (
+    recordIds.length === 0 &&
+    !rawQuery &&
+    !receiptNo &&
+    !year &&
+    !onlyPastYears &&
+    !onlyDuplicates &&
+    !deleteAll &&
+    !statusFilter &&
+    !paymentFilter
+  ) {
+    const clarifyPrompt =
+      mod === 'donation'
+        ? 'Which donation would you like to delete? Please provide the donor name or receipt number.'
+        : mod === 'expense'
+          ? 'Which expense would you like to delete? Please provide the expense title or vendor name.'
+          : mod === 'member'
+            ? 'Which member would you like to delete? Please provide the member name or code.'
+            : mod === 'event'
+              ? 'Which event would you like to delete? Please provide the event name or date.'
+              : mod === 'visitor'
+                ? 'Which visitor log would you like to delete? Please provide the date or VIP name.'
+                : `Which ${mod} record would you like to delete? Please provide its name or title.`;
+    return {
+      label: `Clarify which ${mod} to delete`,
+      data: {
+        prepared: false,
+        needsFollowUp: true,
+        needsClarification: true,
+        reason: 'missing_target',
+        module: mod,
+        message: clarifyPrompt,
+        instruction: `The user did not specify which ${mod} record to delete. Ask ONE short, friendly question matching their language (English equivalent: "${clarifyPrompt}"). Do NOT search or delete anything yet, and do NOT call open_section.`,
+      },
+    };
+  }
 
   const targets: AiActionTargetPreview[] = [];
   const targetIds: string[] = [];
@@ -1563,6 +2129,66 @@ export function prepareDeleteActionPlan(
           sublabel: `${g.mediaType.toUpperCase()} · ${g.eventName} · ${g.year}`,
           festivalYear: g.year,
         });
+      }
+    }
+  } else if (mod === 'inventory') {
+    const matched = db.inventory.filter((it) => {
+      if (recordIds.length > 0 && !recordIds.includes(it.id)) return false;
+      if (statusFilter && it.condition.toLowerCase() !== statusFilter) return false;
+      if (rawQuery && !matchesSearchQuery([it.id, it.name, it.category, it.location, it.vendorOrOwner, it.notes], rawQuery)) {
+        return false;
+      }
+      return true;
+    });
+    for (const it of matched) {
+      targetIds.push(it.id);
+      if (targets.length < 30) {
+        targets.push({ id: it.id, module: 'inventory', label: `${it.name} (${it.quantity} ${it.unit})`, sublabel: `${it.category} · ${it.ownership} · ${it.location}` });
+      }
+    }
+  } else if (mod === 'task') {
+    const matched = db.tasks.filter((t) => {
+      if (recordIds.length > 0 && !recordIds.includes(t.id)) return false;
+      if (statusFilter && t.status.toLowerCase() !== statusFilter) return false;
+      if (rawQuery && !matchesSearchQuery([t.id, t.title, t.category, t.description, t.notes], rawQuery)) {
+        return false;
+      }
+      return true;
+    });
+    for (const t of matched) {
+      targetIds.push(t.id);
+      if (targets.length < 30) {
+        targets.push({ id: t.id, module: 'task', label: t.title, sublabel: `${t.priority} · ${t.status} · Due ${t.deadline}` });
+      }
+    }
+  } else if (mod === 'visitor') {
+    const matched = db.visitors.filter((v) => {
+      if (recordIds.length > 0 && !recordIds.includes(v.id)) return false;
+      if (year && Number(v.date.slice(0, 4)) !== year) return false;
+      if (rawQuery && !matchesSearchQuery([v.id, v.date, v.vipName, v.vipDesignation, v.escortMember, v.notes], rawQuery)) {
+        return false;
+      }
+      return true;
+    });
+    for (const v of matched) {
+      targetIds.push(v.id);
+      if (targets.length < 30) {
+        targets.push({ id: v.id, module: 'visitor', label: `${v.date} · ${v.dailyCount} visitors`, sublabel: v.vipName || 'Regular Darshan' });
+      }
+    }
+  } else if (mod === 'volunteer') {
+    const matched = db.volunteers.filter((vol) => {
+      if (recordIds.length > 0 && !recordIds.includes(vol.id)) return false;
+      if (statusFilter && vol.status.toLowerCase() !== statusFilter) return false;
+      if (rawQuery && !matchesSearchQuery([vol.id, vol.name, vol.skills, vol.assignedDuty, vol.phone], rawQuery)) {
+        return false;
+      }
+      return true;
+    });
+    for (const vol of matched) {
+      targetIds.push(vol.id);
+      if (targets.length < 30) {
+        targets.push({ id: vol.id, module: 'volunteer', label: vol.name, sublabel: `${vol.assignedDuty} · ${vol.phone}` });
       }
     }
   } else if (mod === 'document') {
@@ -2237,6 +2863,7 @@ export interface ExecuteActionResult {
   affectedCount: number;
   skippedDuplicates: number;
   skippedUnauthorized: number;
+  deletedChecks?: Partial<Record<RecordCollectionKey, string[]>>;
 }
 
 export function executeAiActionPlan(
@@ -2277,7 +2904,18 @@ export function executeAiActionPlan(
       return { ok: false, statusCode: 400, summary: plan.executionSummary, affectedCount: 0, skippedDuplicates: 0, skippedUnauthorized: 0 };
     }
 
-    const counts = { donation: 0, expense: 0, member: 0, event: 0, document: 0 };
+    const counts: Record<AiRecordModule, number> = {
+      donation: 0,
+      expense: 0,
+      member: 0,
+      event: 0,
+      gallery: 0,
+      document: 0,
+      inventory: 0,
+      task: 0,
+      visitor: 0,
+      volunteer: 0,
+    };
     let skippedDuplicates = 0;
     let skippedUnauthorized = 0;
 
@@ -2383,6 +3021,95 @@ export function executeAiActionPlan(
           createdAt: new Date().toISOString(),
         });
         counts.event++;
+      } else if (item.module === 'gallery') {
+        if (!item.url || !isSafeMediaUrl(item.url)) continue;
+        db.gallery.unshift({
+          id: nextId('gal'),
+          title: item.title || 'Gallery Media',
+          mediaType: item.mediaType === 'video' ? 'video' : 'photo',
+          url: item.url.trim(),
+          year: item.festivalYear,
+          eventName: item.category || `Ganeshotsav ${item.festivalYear}`,
+          description: item.purposeOrDescription || '',
+          uploadedBy: authUser.name,
+          uploadedAt: new Date().toISOString(),
+        });
+        counts.gallery++;
+      } else if (item.module === 'inventory') {
+        const qty = Math.max(1, Math.round(item.quantity || 1));
+        db.inventory.unshift({
+          id: nextId('inv'),
+          name: item.title || 'Inventory Item',
+          category: item.category || 'General',
+          quantity: qty,
+          unit: item.unit || 'pcs',
+          minStock: 1,
+          ownership: VALID_INV_OWNERSHIP.includes(item.roleOrDesignation as OwnershipType)
+            ? (item.roleOrDesignation as OwnershipType)
+            : 'Owned',
+          vendorOrOwner: item.personOrVendor || undefined,
+          purchaseDate: item.date,
+          cost: Math.round(item.amount || 0),
+          condition: 'Good',
+          location: item.location || 'Main Storage',
+          notes: item.purposeOrDescription || "Added via Bappa's Assistant",
+          history: [
+            {
+              id: nextId('ih'),
+              date: item.date,
+              action: 'Created',
+              quantityDelta: qty,
+              note: `Added ${qty} ${item.unit || 'pcs'} via Bappa's Assistant`,
+              by: authUser.name,
+            },
+          ],
+          createdAt: new Date().toISOString(),
+        });
+        counts.inventory++;
+      } else if (item.module === 'task') {
+        db.tasks.unshift({
+          id: nextId('tsk'),
+          title: item.title || 'Committee Task',
+          description: item.purposeOrDescription || '',
+          deadline: item.date,
+          priority: VALID_TASK_PRIORITIES.includes(item.priority as TaskPriority) ? (item.priority as TaskPriority) : 'Medium',
+          status: 'Pending',
+          assigneeIds: [],
+          category: item.category || 'General',
+          notes: "Added via Bappa's Assistant",
+          updates: [],
+          createdBy: authUser.name,
+          createdAt: new Date().toISOString(),
+        });
+        counts.task++;
+      } else if (item.module === 'visitor') {
+        db.visitors.unshift({
+          id: nextId('vis'),
+          date: item.date,
+          dailyCount: Math.max(0, Math.round(item.dailyCount || 0)),
+          vipName: item.personOrVendor && item.personOrVendor !== item.title ? item.personOrVendor : undefined,
+          vipDesignation: item.roleOrDesignation || undefined,
+          prasadDistributed: Math.max(0, Math.round(item.prasadDistributed || 0)),
+          notes: item.purposeOrDescription || undefined,
+          createdAt: new Date().toISOString(),
+        });
+        counts.visitor++;
+      } else if (item.module === 'volunteer') {
+        if (!item.phone) continue;
+        db.volunteers.unshift({
+          id: nextId('vol'),
+          name: sanitizePersonName(item.personOrVendor || item.title) || 'Volunteer',
+          phone: sanitizePhone(item.phone),
+          email: '',
+          ageGroup: '18-35',
+          skills: item.skills || 'General Seva',
+          availability: item.availability || 'Flexible',
+          assignedDuty: item.roleOrDesignation || 'General Support',
+          status: 'Active',
+          joinedDate: item.date,
+          createdAt: new Date().toISOString(),
+        });
+        counts.volunteer++;
       } else if (item.module === 'document') {
         db.documents.unshift({
           id: nextId('doc'),
@@ -2424,12 +3151,12 @@ export function executeAiActionPlan(
       }
     }
 
-    const total = counts.donation + counts.expense + counts.member + counts.event + counts.document;
+    const total = Object.values(counts).reduce((s, n) => s + n, 0);
     if (total === 0) {
       const msg =
         skippedUnauthorized > 0
           ? `Permission denied: your role (${authUser.role}) cannot add these records.`
-          : 'No new records were added (all records were already present).';
+          : 'No new records were added (all records were already present or invalid).';
       plan.status = 'failed';
       plan.executionSummary = msg;
       return {
@@ -2447,7 +3174,12 @@ export function executeAiActionPlan(
     if (counts.expense) parts.push(`${counts.expense} expense(s)`);
     if (counts.member) parts.push(`${counts.member} member(s)`);
     if (counts.event) parts.push(`${counts.event} event(s)`);
+    if (counts.gallery) parts.push(`${counts.gallery} gallery item(s)`);
     if (counts.document) parts.push(`${counts.document} document(s)`);
+    if (counts.inventory) parts.push(`${counts.inventory} inventory item(s)`);
+    if (counts.task) parts.push(`${counts.task} task(s)`);
+    if (counts.visitor) parts.push(`${counts.visitor} visitor log(s)`);
+    if (counts.volunteer) parts.push(`${counts.volunteer} volunteer(s)`);
     const summary = `Successfully saved ${parts.join(', ')}${skippedDuplicates ? ` (${skippedDuplicates} duplicate(s) skipped)` : ''}.`;
 
     appendAuditLog(db, {
@@ -2549,9 +3281,61 @@ export function executeAiActionPlan(
         if (!rec) continue;
         if (typeof p.title === 'string' && p.title.trim()) rec.name = p.title.trim();
         if (typeof p.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.date)) rec.date = p.date;
+        if (typeof p.venue === 'string' && p.venue.trim()) rec.venue = p.venue.trim();
+        if (typeof p.eventType === 'string' && VALID_EVENT_TYPES.includes(p.eventType as EventType)) {
+          rec.type = p.eventType as EventType;
+        }
         if (typeof p.amount === 'number' && p.amount >= 0) rec.budget = Math.round(p.amount);
         if (p.status === 'Upcoming' || p.status === 'Ongoing' || p.status === 'Completed' || p.status === 'Cancelled') {
           rec.status = p.status;
+        }
+        updatedCount++;
+      } else if (entry.module === 'gallery') {
+        const rec = db.gallery.find((g) => g.id === entry.id);
+        if (!rec) continue;
+        if (typeof p.title === 'string' && p.title.trim()) rec.title = p.title.trim();
+        if (typeof p.festivalYear === 'number' && p.festivalYear >= 1980 && p.festivalYear <= 2100) rec.year = p.festivalYear;
+        if (typeof p.url === 'string' && isSafeMediaUrl(p.url)) rec.url = p.url.trim();
+        if (typeof p.notes === 'string') rec.description = p.notes;
+        updatedCount++;
+      } else if (entry.module === 'inventory') {
+        const rec = db.inventory.find((it) => it.id === entry.id);
+        if (!rec) continue;
+        if (typeof (p.title ?? p.name) === 'string' && String(p.title ?? p.name).trim()) rec.name = String(p.title ?? p.name).trim();
+        if (typeof p.quantity === 'number' && p.quantity >= 0) rec.quantity = Math.round(p.quantity);
+        if (typeof p.location === 'string' && p.location.trim()) rec.location = p.location.trim();
+        if (typeof p.amount === 'number' && p.amount >= 0) rec.cost = Math.round(p.amount);
+        if (typeof p.status === 'string' && VALID_INV_CONDITIONS.includes(p.status as AssetCondition)) {
+          rec.condition = p.status as AssetCondition;
+        }
+        updatedCount++;
+      } else if (entry.module === 'task') {
+        const rec = db.tasks.find((t) => t.id === entry.id);
+        if (!rec) continue;
+        if (typeof p.title === 'string' && p.title.trim()) rec.title = p.title.trim();
+        if (typeof p.status === 'string' && VALID_TASK_STATUSES.includes(p.status as TaskStatus)) rec.status = p.status as TaskStatus;
+        if (typeof p.priority === 'string' && VALID_TASK_PRIORITIES.includes(p.priority as TaskPriority)) rec.priority = p.priority as TaskPriority;
+        if (typeof (p.deadline ?? p.date) === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(String(p.deadline ?? p.date))) {
+          rec.deadline = String(p.deadline ?? p.date);
+        }
+        updatedCount++;
+      } else if (entry.module === 'visitor') {
+        const rec = db.visitors.find((v) => v.id === entry.id);
+        if (!rec) continue;
+        if (typeof p.dailyCount === 'number' && p.dailyCount >= 0) rec.dailyCount = Math.round(p.dailyCount);
+        if (typeof p.prasadDistributed === 'number' && p.prasadDistributed >= 0) rec.prasadDistributed = Math.round(p.prasadDistributed);
+        if (typeof p.notes === 'string') rec.notes = p.notes;
+        updatedCount++;
+      } else if (entry.module === 'volunteer') {
+        const rec = db.volunteers.find((vol) => vol.id === entry.id);
+        if (!rec) continue;
+        if (typeof p.name === 'string' && p.name.trim()) rec.name = sanitizePersonName(p.name) || rec.name;
+        if (typeof p.phone === 'string') rec.phone = sanitizePhone(p.phone) || rec.phone;
+        if (typeof (p.assignedDuty ?? p.designation) === 'string' && String(p.assignedDuty ?? p.designation).trim()) {
+          rec.assignedDuty = String(p.assignedDuty ?? p.designation).trim();
+        }
+        if (typeof p.status === 'string' && VALID_VOLUNTEER_STATUSES.includes(p.status as VolunteerStatus)) {
+          rec.status = p.status as VolunteerStatus;
         }
         updatedCount++;
       } else if (entry.module === 'document') {
@@ -2601,67 +3385,137 @@ export function executeAiActionPlan(
   const idSet = new Set(plan.targetIds);
   const modulesToCheck: AiRecordModule[] =
     plan.module === 'mixed'
-      ? ['donation', 'expense', 'member', 'event', 'gallery', 'document']
+      ? VALID_MODULES
       : [plan.module];
 
   let deletedCount = 0;
   let skippedUnauthorized = 0;
+  const allDeletedIds: string[] = [];
+  const deletedMemberIds: string[] = [];
+  const deletedChecks: Partial<Record<RecordCollectionKey, string[]>> = {};
 
   for (const mod of modulesToCheck) {
     if (mod === 'donation') {
-      const matching = db.donations.filter((d) => idSet.has(d.id)).length;
-      if (matching === 0) continue;
+      const matched = db.donations.filter((d) => idSet.has(d.id));
+      if (matched.length === 0) continue;
       if (!canExecuteForModule(perms, mod, 'delete')) {
-        skippedUnauthorized += matching;
+        skippedUnauthorized += matched.length;
         continue;
       }
+      const ids = matched.map((d) => d.id);
       db.donations = db.donations.filter((d) => !idSet.has(d.id));
-      deletedCount += matching;
+      deletedChecks.donations = ids;
+      allDeletedIds.push(...ids);
+      deletedCount += matched.length;
     } else if (mod === 'expense') {
-      const matching = db.expenses.filter((e) => idSet.has(e.id)).length;
-      if (matching === 0) continue;
+      const matched = db.expenses.filter((e) => idSet.has(e.id));
+      if (matched.length === 0) continue;
       if (!canExecuteForModule(perms, mod, 'delete')) {
-        skippedUnauthorized += matching;
+        skippedUnauthorized += matched.length;
         continue;
       }
+      const ids = matched.map((e) => e.id);
       db.expenses = db.expenses.filter((e) => !idSet.has(e.id));
-      deletedCount += matching;
+      deletedChecks.expenses = ids;
+      allDeletedIds.push(...ids);
+      deletedCount += matched.length;
     } else if (mod === 'member') {
-      const matching = db.members.filter((m) => idSet.has(m.id)).length;
-      if (matching === 0) continue;
+      const matched = db.members.filter((m) => idSet.has(m.id));
+      if (matched.length === 0) continue;
       if (!canExecuteForModule(perms, mod, 'delete')) {
-        skippedUnauthorized += matching;
+        skippedUnauthorized += matched.length;
         continue;
       }
+      const ids = matched.map((m) => m.id);
       db.members = db.members.filter((m) => !idSet.has(m.id));
-      deletedCount += matching;
+      deletedChecks.members = ids;
+      deletedMemberIds.push(...ids);
+      allDeletedIds.push(...ids);
+      deletedCount += matched.length;
     } else if (mod === 'event') {
-      const matching = db.events.filter((ev) => idSet.has(ev.id)).length;
-      if (matching === 0) continue;
+      const matched = db.events.filter((ev) => idSet.has(ev.id));
+      if (matched.length === 0) continue;
       if (!canExecuteForModule(perms, mod, 'delete')) {
-        skippedUnauthorized += matching;
+        skippedUnauthorized += matched.length;
         continue;
       }
+      const ids = matched.map((ev) => ev.id);
       db.events = db.events.filter((ev) => !idSet.has(ev.id));
-      deletedCount += matching;
+      deletedChecks.events = ids;
+      allDeletedIds.push(...ids);
+      deletedCount += matched.length;
     } else if (mod === 'gallery') {
-      const matching = db.gallery.filter((g) => idSet.has(g.id)).length;
-      if (matching === 0) continue;
+      const matched = db.gallery.filter((g) => idSet.has(g.id));
+      if (matched.length === 0) continue;
       if (!canExecuteForModule(perms, mod, 'delete')) {
-        skippedUnauthorized += matching;
+        skippedUnauthorized += matched.length;
         continue;
       }
+      const ids = matched.map((g) => g.id);
       db.gallery = db.gallery.filter((g) => !idSet.has(g.id));
-      deletedCount += matching;
-    } else if (mod === 'document') {
-      const matching = db.documents.filter((doc) => idSet.has(doc.id)).length;
-      if (matching === 0) continue;
+      deletedChecks.gallery = ids;
+      allDeletedIds.push(...ids);
+      deletedCount += matched.length;
+    } else if (mod === 'inventory') {
+      const matched = db.inventory.filter((it) => idSet.has(it.id));
+      if (matched.length === 0) continue;
       if (!canExecuteForModule(perms, mod, 'delete')) {
-        skippedUnauthorized += matching;
+        skippedUnauthorized += matched.length;
         continue;
       }
+      const ids = matched.map((it) => it.id);
+      db.inventory = db.inventory.filter((it) => !idSet.has(it.id));
+      deletedChecks.inventory = ids;
+      allDeletedIds.push(...ids);
+      deletedCount += matched.length;
+    } else if (mod === 'task') {
+      const matched = db.tasks.filter((t) => idSet.has(t.id));
+      if (matched.length === 0) continue;
+      if (!canExecuteForModule(perms, mod, 'delete')) {
+        skippedUnauthorized += matched.length;
+        continue;
+      }
+      const ids = matched.map((t) => t.id);
+      db.tasks = db.tasks.filter((t) => !idSet.has(t.id));
+      deletedChecks.tasks = ids;
+      allDeletedIds.push(...ids);
+      deletedCount += matched.length;
+    } else if (mod === 'visitor') {
+      const matched = db.visitors.filter((v) => idSet.has(v.id));
+      if (matched.length === 0) continue;
+      if (!canExecuteForModule(perms, mod, 'delete')) {
+        skippedUnauthorized += matched.length;
+        continue;
+      }
+      const ids = matched.map((v) => v.id);
+      db.visitors = db.visitors.filter((v) => !idSet.has(v.id));
+      deletedChecks.visitors = ids;
+      allDeletedIds.push(...ids);
+      deletedCount += matched.length;
+    } else if (mod === 'volunteer') {
+      const matched = db.volunteers.filter((vol) => idSet.has(vol.id));
+      if (matched.length === 0) continue;
+      if (!canExecuteForModule(perms, mod, 'delete')) {
+        skippedUnauthorized += matched.length;
+        continue;
+      }
+      const ids = matched.map((vol) => vol.id);
+      db.volunteers = db.volunteers.filter((vol) => !idSet.has(vol.id));
+      deletedChecks.volunteers = ids;
+      allDeletedIds.push(...ids);
+      deletedCount += matched.length;
+    } else if (mod === 'document') {
+      const matched = db.documents.filter((doc) => idSet.has(doc.id));
+      if (matched.length === 0) continue;
+      if (!canExecuteForModule(perms, mod, 'delete')) {
+        skippedUnauthorized += matched.length;
+        continue;
+      }
+      const ids = matched.map((doc) => doc.id);
       db.documents = db.documents.filter((doc) => !idSet.has(doc.id));
-      deletedCount += matching;
+      deletedChecks.documents = ids;
+      allDeletedIds.push(...ids);
+      deletedCount += matched.length;
     }
   }
 
@@ -2681,6 +3535,9 @@ export function executeAiActionPlan(
       skippedUnauthorized,
     };
   }
+
+  // Clean up dangling references (donations.memberId, tasks.assigneeIds, stale AI pending plans)
+  cleanupDeletedRecordReferences(db, allDeletedIds, deletedMemberIds);
 
   // If a bulk delete emptied all donations & expenses, also clear empty historical years so no phantom opening balance remains
   if (
@@ -2718,5 +3575,13 @@ export function executeAiActionPlan(
   plan.status = 'executed';
   plan.executionSummary = summary;
   plan.executedAt = new Date().toISOString();
-  return { ok: true, statusCode: 200, summary, affectedCount: deletedCount, skippedDuplicates: 0, skippedUnauthorized };
+  return {
+    ok: true,
+    statusCode: 200,
+    summary,
+    affectedCount: deletedCount,
+    skippedDuplicates: 0,
+    skippedUnauthorized,
+    deletedChecks,
+  };
 }

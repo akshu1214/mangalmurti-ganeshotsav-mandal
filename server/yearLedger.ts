@@ -216,6 +216,49 @@ export function checkRecordDuplicate(
         duplicateReason: `Document ${byDoc.documentNo} already exists`,
       };
     }
+  } else if (item.module === 'gallery') {
+    const titleKey = normKey(item.title);
+    const byGal = db.gallery.find((g) => normKey(g.title) === titleKey && g.year === item.festivalYear);
+    if (byGal) {
+      return {
+        isDuplicate: true,
+        duplicateReason: `Gallery item "${byGal.title}" (${byGal.year}) already exists`,
+      };
+    }
+  } else if (item.module === 'inventory') {
+    const titleKey = normKey(item.title);
+    const byInv = db.inventory.find((inv) => normKey(inv.name) === titleKey);
+    if (byInv) {
+      return {
+        isDuplicate: true,
+        duplicateReason: `Inventory item "${byInv.name}" already exists`,
+      };
+    }
+  } else if (item.module === 'task') {
+    const titleKey = normKey(item.title);
+    const byTask = db.tasks.find((t) => normKey(t.title) === titleKey && t.deadline === item.date);
+    if (byTask) {
+      return {
+        isDuplicate: true,
+        duplicateReason: `Task "${byTask.title}" (due ${byTask.deadline}) already exists`,
+      };
+    }
+  } else if (item.module === 'visitor') {
+    const byVis = db.visitors.find((v) => v.date === item.date && normKey(v.vipName) === normKey(item.personOrVendor));
+    if (byVis) {
+      return {
+        isDuplicate: true,
+        duplicateReason: `Visitor log on ${byVis.date} already exists`,
+      };
+    }
+  } else if (item.module === 'volunteer') {
+    const byVol = db.volunteers.find((v) => normKey(v.name) === name);
+    if (byVol) {
+      return {
+        isDuplicate: true,
+        duplicateReason: `Volunteer "${byVol.name}" already exists`,
+      };
+    }
   }
 
   if (seenKeys) {

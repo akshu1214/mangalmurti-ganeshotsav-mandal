@@ -294,7 +294,13 @@ export function DonationsView({
     inFlightRef.current = true;
     setSubmitting(true);
     try {
-      await api.deleteDonation(deleting.id);
+      const deletedId = deleting.id;
+      await api.deleteDonation(deletedId);
+      if (receiptDonation?.id === deletedId) setReceiptDonation(null);
+      if (editing?.id === deletedId) {
+        setEditing(null);
+        setModalOpen(false);
+      }
       toast.success(`Deleted donation ${deleting.receiptNo}`);
       setDeleting(null);
       await onRefresh();

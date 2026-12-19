@@ -18,7 +18,13 @@ import {
   prepareFileActionPlan,
   prepareUpdateActionPlan,
   searchDonationsInDb,
+  searchEventsTool,
   searchExpensesInDb,
+  searchInventoryInDb,
+  searchPendingApprovalsInDb,
+  searchTasksInDb,
+  searchVisitorsInDb,
+  searchVolunteersInDb,
 } from './aiCrudEngine.ts';
 import { getPermissionsForRole, maskEmail, maskPhone } from './auth.ts';
 import {
@@ -33,11 +39,16 @@ import {
 } from './gemini.ts';
 import {
   appendAuditLog,
+  cleanupDeletedRecordReferences,
+  flushDatabaseStorage,
   generateNextMemberCode,
   generateNextReceiptNo,
   loadDatabase,
   nextId,
+  reloadFreshDatabaseForMutation,
   saveDatabase,
+  verifyRecordsDeleted,
+  withDatabaseMutationLock,
   type MandalDatabase,
   type StoredUser,
 } from './store.ts';
@@ -393,6 +404,21 @@ function buildToolsForRequest(
       };
     },
 
+    searchEvents: (args) => searchEventsTool(db, args),
+
+    searchInventory: (args) => searchInventoryInDb(db, args),
+
+    searchTasks: (args) => searchTasksInDb(db, args),
+
+    searchVisitors: (args) => searchVisitorsInDb(db, args),
+
+    searchVolunteers: (args) =>
+      searchVolunteersInDb(db, args, {
+        maskPhoneFn: canViewSensitivePII ? undefined : maskPhone,
+      }),
+
+    searchPendingApprovals: () => searchPendingApprovalsInDb(db),
+
     prepareCreateAction: (args) =>
       prepareCreateActionPlan(db, perms, isAuthenticated, args, todayYmd),
 
@@ -528,7 +554,7 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
   router.delete(
     '/years/:year',
     deps.requirePermission('canManageSettings'),
-    (req: AiAuthedRequest, res: Response) => {
+    async (req: AiAuthedRequest, res: Response) => {
       const yearNum = Number.parseInt(String(req.params.year), 10);
       if (!Number.isInteger(yearNum) || yearNum < 1980 || yearNum > 2100) {
         res.status(400).json({ error: 'Invalid festival year.' });
@@ -536,8 +562,13 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
       }
 
       const db = loadDatabase();
-      const deletedDonations = db.donations.filter((d) => d.festivalYear === yearNum).length;
-      const deletedExpenses = db.expenses.filter((e) => e.festivalYear === yearNum).length;
+      const matchesYear = (rec: { festivalYear?: number; date?: string }) =>
+        (rec.festivalYear || Number(rec.date?.slice(0, 4))) === yearNum;
+
+      const removedDonations = db.donations.filter(matchesYear);
+      const removedExpenses = db.expenses.filter(matchesYear);
+      const deletedDonations = removedDonations.length;
+      const deletedExpenses = removedExpenses.length;
       const hadYearConfig = db.festivalYears.some((y) => y.year === yearNum);
 
       if (!hadYearConfig && deletedDonations === 0 && deletedExpenses === 0) {
@@ -545,9 +576,14 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
         return;
       }
 
-      db.donations = db.donations.filter((d) => d.festivalYear !== yearNum);
-      db.expenses = db.expenses.filter((e) => e.festivalYear !== yearNum);
+      const removedDonationIds = removedDonations.map((d) => d.id);
+      const removedExpenseIds = removedExpenses.map((e) => e.id);
+
+      db.donations = db.donations.filter((d) => !matchesYear(d));
+      db.expenses = db.expenses.filter((e) => !matchesYear(e));
       db.festivalYears = db.festivalYears.filter((y) => y.year !== yearNum);
+
+      cleanupDeletedRecordReferences(db, [...removedDonationIds, ...removedExpenseIds]);
 
       const currentYear = new Date().getFullYear();
       if (db.festivalYears.length === 0 || (yearNum === currentYear && !db.festivalYears.some((y) => y.year === currentYear))) {
@@ -570,8 +606,29 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
       });
       saveDatabase(db);
 
+      try {
+        await flushDatabaseStorage();
+        const check = await verifyRecordsDeleted({
+          donations: removedDonationIds,
+          expenses: removedExpenseIds,
+        });
+        if (!check.ok) {
+          res.status(500).json({
+            error: `Permanent deletion verification failed for year ${yearNum}. Some records remained in the database.`,
+            remaining: check.remaining,
+          });
+          return;
+        }
+      } catch (err) {
+        res.status(503).json({
+          error: err instanceof Error ? err.message : 'Failed to verify permanent year deletion.',
+        });
+        return;
+      }
+
       res.json({
         ok: true,
+        verified: true,
         year: yearNum,
         deletedDonations,
         deletedExpenses,
@@ -728,73 +785,89 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
         return;
       }
 
-      ensureFestivalYearExists(db, targetYear);
-      const perms = getPermissionsForRole(req.authUser!.role);
-      const currentYear = new Date().getFullYear();
-      let importedDonations = 0;
-      let importedExpenses = 0;
+      // Re-sync fresh DB state after async file/AI parsing so concurrent deletes are NEVER overwritten
+      const commitCounts = await withDatabaseMutationLock(async () => {
+        const freshDb = await reloadFreshDatabaseForMutation();
+        ensureFestivalYearExists(freshDb, targetYear);
+        const perms = getPermissionsForRole(req.authUser!.role);
+        const currentYear = new Date().getFullYear();
+        let importedDonations = 0;
+        let importedExpenses = 0;
+        let skippedDuplicatesOnCommit = 0;
 
-      for (const item of validNonDuplicates) {
-        if (item.module === 'donation') {
-          const donorName = sanitizePersonName(item.personOrVendor || item.title);
-          const receiptNo =
-            item.referenceNo.trim() || generateNextReceiptNo(db.donations, targetYear);
-          db.donations.unshift({
-            id: nextId('don'),
-            receiptNo,
-            festivalYear: targetYear,
-            donorName,
-            donorPhone: sanitizePhone(item.phone),
-            amount: Math.round(item.amount),
-            date: item.date,
-            paymentMethod: item.paymentMethod,
-            category: item.category || 'Vargani',
-            purpose: item.purposeOrDescription || `Historical Import (${fileName})`,
-            status: 'Completed',
-            notes: `Imported from ${fileName}`,
-            recordedBy: req.authUser!.name,
-            createdAt: new Date().toISOString(),
-          });
-          importedDonations++;
-        } else if (item.module === 'expense' && perms.canSubmitExpense) {
-          const autoApprove = perms.canApproveExpense || targetYear < currentYear;
-          db.expenses.unshift({
-            id: nextId('exp'),
-            title: item.title || 'Historical Expense',
-            festivalYear: targetYear,
-            amount: Math.round(item.amount),
-            date: item.date,
-            category: item.category || 'General',
-            description: item.purposeOrDescription || `Imported from ${fileName}`,
-            vendorName: sanitizePersonName(item.personOrVendor || 'Vendor'),
-            vendorPhone: sanitizePhone(item.phone) || undefined,
-            paymentMethod: item.paymentMethod,
-            status: autoApprove ? 'Approved' : 'Pending',
-            submittedBy: req.authUser!.name,
-            approvedBy: autoApprove ? req.authUser!.name : undefined,
-            approvedAt: autoApprove ? new Date().toISOString() : undefined,
-            createdAt: new Date().toISOString(),
-          });
-          importedExpenses++;
+        for (const item of validNonDuplicates) {
+          const dupCheck = checkRecordDuplicate(freshDb, { ...item, festivalYear: targetYear });
+          if (dupCheck.isDuplicate) {
+            skippedDuplicatesOnCommit++;
+            continue;
+          }
+          if (item.module === 'donation') {
+            const donorName = sanitizePersonName(item.personOrVendor || item.title);
+            const receiptNo =
+              item.referenceNo.trim() || generateNextReceiptNo(freshDb.donations, targetYear);
+            freshDb.donations.unshift({
+              id: nextId('don'),
+              receiptNo,
+              festivalYear: targetYear,
+              donorName,
+              donorPhone: sanitizePhone(item.phone),
+              amount: Math.round(item.amount),
+              date: item.date,
+              paymentMethod: item.paymentMethod,
+              category: item.category || 'Vargani',
+              purpose: item.purposeOrDescription || `Historical Import (${fileName})`,
+              status: 'Completed',
+              notes: `Imported from ${fileName}`,
+              recordedBy: req.authUser!.name,
+              createdAt: new Date().toISOString(),
+            });
+            importedDonations++;
+          } else if (item.module === 'expense' && perms.canSubmitExpense) {
+            const autoApprove = perms.canApproveExpense || targetYear < currentYear;
+            freshDb.expenses.unshift({
+              id: nextId('exp'),
+              title: item.title || 'Historical Expense',
+              festivalYear: targetYear,
+              amount: Math.round(item.amount),
+              date: item.date,
+              category: item.category || 'General',
+              description: item.purposeOrDescription || `Imported from ${fileName}`,
+              vendorName: sanitizePersonName(item.personOrVendor || 'Vendor'),
+              vendorPhone: sanitizePhone(item.phone) || undefined,
+              paymentMethod: item.paymentMethod,
+              status: autoApprove ? 'Approved' : 'Pending',
+              submittedBy: req.authUser!.name,
+              approvedBy: autoApprove ? req.authUser!.name : undefined,
+              approvedAt: autoApprove ? new Date().toISOString() : undefined,
+              createdAt: new Date().toISOString(),
+            });
+            importedExpenses++;
+          }
         }
-      }
 
-      appendAuditLog(db, {
-        actorName: req.authUser!.name,
-        actorRole: req.authUser!.role,
-        action: 'CREATE',
-        module: 'Year-Wise Import',
-        summary: `Imported ${importedDonations} donations & ${importedExpenses} expenses for ${targetYear} from "${fileName}" (${duplicateCount} duplicates skipped)`,
+        appendAuditLog(freshDb, {
+          actorName: req.authUser!.name,
+          actorRole: req.authUser!.role,
+          action: 'CREATE',
+          module: 'Year-Wise Import',
+          summary: `Imported ${importedDonations} donations & ${importedExpenses} expenses for ${targetYear} from "${fileName}" (${duplicateCount + skippedDuplicatesOnCommit} duplicates skipped)`,
+        });
+        saveDatabase(freshDb);
+        await flushDatabaseStorage();
+        return {
+          importedDonations,
+          importedExpenses,
+          duplicateCount: duplicateCount + skippedDuplicatesOnCommit,
+        };
       });
-      saveDatabase(db);
 
       res.status(201).json({
         dryRun: false,
         targetYear,
-        importedCount: importedDonations + importedExpenses,
-        importedDonations,
-        importedExpenses,
-        duplicateCount,
+        importedCount: commitCounts.importedDonations + commitCounts.importedExpenses,
+        importedDonations: commitCounts.importedDonations,
+        importedExpenses: commitCounts.importedExpenses,
+        duplicateCount: commitCounts.duplicateCount,
       });
     },
   );
@@ -1118,14 +1191,36 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
         status: 'complete',
         createdAt: new Date().toISOString(),
       };
-      db.aiMessages.push(savedUserMsg);
-      conv.updatedAt = savedUserMsg.createdAt;
 
-      // Auto-title on first user message
+      // Auto-title on first user message BEFORE taking the write lock
+      let generatedTitle: string | undefined;
       if (existingMessages.length === 0 && (conv.title === 'New Chat' || !conv.title)) {
-        conv.title = await generateConversationTitle(savedUserMsg.content);
+        generatedTitle = await generateConversationTitle(savedUserMsg.content);
       }
-      saveDatabase(db);
+
+      const convSnapshot = conv;
+      const userMsgToSave = savedUserMsg;
+      const persistedConv = await withDatabaseMutationLock(async () => {
+        const freshDb = await reloadFreshDatabaseForMutation();
+        let targetConv = freshDb.aiConversations.find(
+          (c) => c.id === convSnapshot.id && c.userId === ownerId,
+        );
+        if (!targetConv) {
+          targetConv = {
+            ...convSnapshot,
+            title: generatedTitle || convSnapshot.title,
+          };
+          freshDb.aiConversations.unshift(targetConv);
+        } else if (generatedTitle && (targetConv.title === 'New Chat' || !targetConv.title)) {
+          targetConv.title = generatedTitle;
+        }
+        freshDb.aiMessages.push(userMsgToSave);
+        targetConv.updatedAt = userMsgToSave.createdAt;
+        saveDatabase(freshDb);
+        await flushDatabaseStorage();
+        return targetConv;
+      });
+      conv = persistedConv;
     }
 
     sendSse('meta', {
@@ -1229,10 +1324,35 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
         existingMessages
           .filter((m) => m.status !== 'error' && typeof m.content === 'string' && m.content.trim().length > 0)
           .slice(-14)
-          .map((m) => ({
-            role: m.role,
-            text: m.content,
-          })),
+          .map((m) => {
+            let text = m.content;
+            if (m.role === 'assistant') {
+              const ctxParts: string[] = [];
+              if (m.selectionPrompt && m.selectionPrompt.options.length > 0) {
+                const opts = m.selectionPrompt.options
+                  .slice(0, 6)
+                  .map((o) => `${o.id}:${o.label}`)
+                  .join('; ');
+                ctxParts.push(
+                  `pending_selection(op=${m.selectionPrompt.operation}, module=${m.selectionPrompt.module}, options=[${opts}])`,
+                );
+              }
+              const pendingPlans = (m.actionPlans || []).filter((p) => p.status === 'pending');
+              if (pendingPlans.length > 0) {
+                const pDesc = pendingPlans
+                  .map((p) => `${p.operation}:${p.module}(${p.affectedCount})`)
+                  .join(', ');
+                ctxParts.push(`pending_confirmation=[${pDesc}]`);
+              }
+              if (ctxParts.length > 0) {
+                text = `${text}\n[Context: ${ctxParts.join(' | ')}]`;
+              }
+            }
+            return {
+              role: m.role,
+              text,
+            };
+          }),
         14,
       );
 
@@ -1291,23 +1411,31 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
         createdAt: new Date().toISOString(),
       };
 
-      const freshDb = loadDatabase();
-      freshDb.aiMessages.push(assistantMsg);
-      const freshConv = freshDb.aiConversations.find((c) => c.id === conv!.id);
-      if (freshConv) {
-        freshConv.updatedAt = assistantMsg.createdAt;
-      }
-      saveDatabase(freshDb);
+      // Re-sync fresh DB state after Gemini finishes so NO record deleted during streaming is EVER overwritten!
+      // Only persist the assistant message if the parent conversation still exists.
+      const savedConv = await withDatabaseMutationLock(async () => {
+        const freshDb = await reloadFreshDatabaseForMutation();
+        const freshConv = freshDb.aiConversations.find(
+          (c) => c.id === conv!.id && c.userId === ownerId,
+        );
+        if (freshConv) {
+          freshDb.aiMessages.push(assistantMsg);
+          freshConv.updatedAt = assistantMsg.createdAt;
+          saveDatabase(freshDb);
+          await flushDatabaseStorage();
+        }
+        return freshConv;
+      });
 
       if (wantsStream) {
         sendSse('done', {
-          conversation: freshConv || conv,
+          conversation: savedConv || conv,
           assistantMessage: assistantMsg,
         });
         res.end();
       } else {
         res.json({
-          conversation: freshConv || conv,
+          conversation: savedConv || conv,
           userMessage: savedUserMsg,
           assistantMessage: assistantMsg,
         });
@@ -1330,9 +1458,22 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
         createdAt: new Date().toISOString(),
       };
       if (!isUserStop) {
-        const freshDb = loadDatabase();
-        freshDb.aiMessages.push(fallbackAssistantMsg);
-        saveDatabase(freshDb);
+        try {
+          await withDatabaseMutationLock(async () => {
+            const freshDb = await reloadFreshDatabaseForMutation();
+            const freshConv = freshDb.aiConversations.find(
+              (c) => c.id === conv!.id && c.userId === ownerId,
+            );
+            if (freshConv) {
+              freshDb.aiMessages.push(fallbackAssistantMsg);
+              freshConv.updatedAt = fallbackAssistantMsg.createdAt;
+              saveDatabase(freshDb);
+              await flushDatabaseStorage();
+            }
+          });
+        } catch (saveErr) {
+          console.error('Failed to save fallback AI message:', saveErr);
+        }
       }
       if (wantsStream) {
         if (isUserStop) {
@@ -1603,7 +1744,7 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
   router.post(
     '/ai/execute-action',
     deps.attachOptionalAuth,
-    (req: AiAuthedRequest, res: Response) => {
+    async (req: AiAuthedRequest, res: Response) => {
       const parsed = executeActionSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid action execution request.' });
@@ -1647,8 +1788,49 @@ export function createAiAndYearRouter(deps: MountDeps): Router {
       const result = executeAiActionPlan(db, req.authUser, plan);
       saveDatabase(db);
 
+      // Flush and verify ALL successful mutations (create / update / delete) before reporting success
+      let verified = false;
+      if (result.ok) {
+        try {
+          await flushDatabaseStorage();
+          if (result.deletedChecks && Object.keys(result.deletedChecks).length > 0) {
+            const verification = await verifyRecordsDeleted(result.deletedChecks);
+            if (!verification.ok) {
+              plan.status = 'failed';
+              plan.executionSummary =
+                'Permanent deletion verification failed. Some records remained in the database.';
+              saveDatabase(db);
+              res.status(500).json({
+                ok: false,
+                verified: false,
+                error: plan.executionSummary,
+                remaining: verification.remaining,
+                plan,
+              });
+              return;
+            }
+          }
+          verified = true;
+        } catch (err) {
+          plan.status = 'failed';
+          plan.executionSummary =
+            err instanceof Error
+              ? err.message
+              : 'Failed to persist and verify database changes.';
+          saveDatabase(db);
+          res.status(503).json({
+            ok: false,
+            verified: false,
+            error: plan.executionSummary,
+            plan,
+          });
+          return;
+        }
+      }
+
       res.status(result.statusCode).json({
         ok: result.ok,
+        verified,
         error: result.ok ? undefined : result.summary,
         plan,
         summary: result.summary,

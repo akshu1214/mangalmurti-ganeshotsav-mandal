@@ -9,6 +9,7 @@ import {
 import { exportToCSV, exportToExcel, exportToPDF, type ExportFormat } from '../../lib/exports';
 import { useI18n } from '../../lib/i18n';
 import {
+  DONATION_TYPE_OPTIONS,
   formatINR,
   getAllPastAndCurrentYears,
   PAYMENT_METHOD_OPTIONS,
@@ -55,9 +56,9 @@ export function MonthlyDonationsView({ snapshot }: MonthlyDonationsViewProps) {
     availableYears.includes(currentYear) ? currentYear : availableYears[0] || currentYear,
   );
   const [paymentFilter, setPaymentFilter] = useState<'All' | PaymentMethod>('All');
+  const [categoryFilter, setCategoryFilter] = useState<string>('All');
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search, 200);
-  const [includeNonMembers, setIncludeNonMembers] = useState(false);
   const [exporting, setExporting] = useState<ExportFormat | null>(null);
   const [page, setPage] = useState(1);
   const exportInFlightRef = useRef(false);
@@ -71,25 +72,27 @@ export function MonthlyDonationsView({ snapshot }: MonthlyDonationsViewProps) {
 
   useEffect(() => {
     setPage(1);
-  }, [selectedYear, paymentFilter, debouncedSearch, includeNonMembers]);
-
-  const effectiveIncludeNonMembers = members.length === 0 ? true : includeNonMembers;
+  }, [selectedYear, paymentFilter, categoryFilter, debouncedSearch]);
 
   const filteredDonations = useMemo(
     () =>
       donations.filter((d) => {
         if (paymentFilter !== 'All' && d.paymentMethod !== paymentFilter) return false;
+        if (categoryFilter !== 'All' && (d.category || 'Mandal General Fund') !== categoryFilter) {
+          return false;
+        }
         return true;
       }),
-    [donations, paymentFilter],
+    [donations, paymentFilter, categoryFilter],
   );
 
+  // Strictly registered members only
   const fullMatrix = useMemo(
     () =>
       buildMonthlyMemberMatrix(members, filteredDonations, selectedYear, {
-        includeNonMembers: effectiveIncludeNonMembers,
+        includeNonMembers: false,
       }),
-    [members, filteredDonations, selectedYear, effectiveIncludeNonMembers],
+    [members, filteredDonations, selectedYear],
   );
 
   const visibleRows = useMemo(() => {
@@ -175,9 +178,7 @@ export function MonthlyDonationsView({ snapshot }: MonthlyDonationsViewProps) {
       const filename = `Member_Monthly_Donations_${tag}`;
       const title = `${settings.mandalName} — Member Monthly Donations (${selectedYear})`;
       const summary = [
-        `Year: ${selectedYear}  |  Payment: ${paymentFilter === 'All' ? 'All Payments' : paymentFilter}  |  Rows: ${visibleRows.length}${
-          effectiveIncludeNonMembers ? ' (Members + Other Donors)' : ' (Registered Members)'
-        }`,
+        `Year: ${selectedYear}  |  Type: ${categoryFilter === 'All' ? 'All Types' : categoryFilter}  |  Payment: ${paymentFilter === 'All' ? 'All Payments' : paymentFilter}  |  Members: ${visibleRows.length}`,
         `Grand Total (Completed Donations): Rs. ${visibleGrandTotal.toLocaleString('en-IN')}${
           fullMatrix.pendingCount > 0
             ? `  |  Excluded Pending: Rs. ${fullMatrix.pendingAmount.toLocaleString('en-IN')} (${fullMatrix.pendingCount})`
@@ -275,7 +276,7 @@ export function MonthlyDonationsView({ snapshot }: MonthlyDonationsViewProps) {
         <CardContent className="p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-end gap-3 sm:gap-4">
           <div className="flex-1 min-w-0">
             <Label htmlFor="mm-search">
-              {lang === 'mr' ? 'सदस्य शोधा' : 'Search Member / Donor'}
+              {lang === 'mr' ? 'सभासद शोधा' : 'Search Member'}
             </Label>
             <div className="relative">
               <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -284,15 +285,15 @@ export function MonthlyDonationsView({ snapshot }: MonthlyDonationsViewProps) {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={
-                  lang === 'mr' ? 'नाव किंवा सदस्य क्र. शोधा...' : 'Search name or member ID...'
+                  lang === 'mr' ? 'सभासदाचे नाव किंवा क्र. शोधा...' : 'Search member name or ID...'
                 }
                 className="pl-10 rounded-xl"
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:flex items-end gap-3">
-            <div className="w-full sm:w-32">
+          <div className="grid grid-cols-1 sm:grid-cols-3 lg:flex items-end gap-3">
+            <div className="w-full sm:w-auto lg:w-28">
               <Label htmlFor="mm-year">{lang === 'mr' ? 'वर्ष' : 'Year'}</Label>
               <Select
                 id="mm-year"
@@ -307,7 +308,23 @@ export function MonthlyDonationsView({ snapshot }: MonthlyDonationsViewProps) {
                 ))}
               </Select>
             </div>
-            <div className="w-full sm:w-44">
+            <div className="w-full sm:w-auto lg:w-52">
+              <Label htmlFor="mm-type">{lang === 'mr' ? 'देणगी प्रकार' : 'Donation Type'}</Label>
+              <Select
+                id="mm-type"
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                className="rounded-xl"
+              >
+                <option value="All">{lang === 'mr' ? 'सर्व प्रकार' : 'All Types'}</option>
+                {DONATION_TYPE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {lang === 'mr' ? opt.labelMr : opt.labelEn}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div className="w-full sm:w-auto lg:w-40">
               <Label htmlFor="mm-pay">{lang === 'mr' ? 'पेमेंट प्रकार' : 'Payment Mode'}</Label>
               <Select
                 id="mm-pay"
@@ -324,22 +341,6 @@ export function MonthlyDonationsView({ snapshot }: MonthlyDonationsViewProps) {
               </Select>
             </div>
           </div>
-
-          {members.length > 0 && (
-            <label className="inline-flex items-center gap-2.5 min-h-[44px] sm:min-h-[38px] px-3.5 py-2 rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50/80 dark:bg-stone-900/60 text-[15px] sm:text-xs font-medium text-stone-700 dark:text-stone-300 cursor-pointer select-none whitespace-nowrap shrink-0">
-              <input
-                type="checkbox"
-                checked={includeNonMembers}
-                onChange={(e) => setIncludeNonMembers(e.target.checked)}
-                className="accent-saffron-600 w-4 h-4 sm:w-3.5 sm:h-3.5 rounded cursor-pointer"
-              />
-              <span>
-                {lang === 'mr'
-                  ? `इतर देणगीदार (${fullMatrix.nonMemberRowCount})`
-                  : `Include other donors (${fullMatrix.nonMemberRowCount})`}
-              </span>
-            </label>
-          )}
         </CardContent>
       </Card>
 
@@ -423,9 +424,13 @@ export function MonthlyDonationsView({ snapshot }: MonthlyDonationsViewProps) {
           <div className="overflow-x-auto">
             {visibleRows.length === 0 ? (
               <p className="p-8 text-center text-base sm:text-sm text-stone-500">
-                {lang === 'mr'
-                  ? `${selectedYear} साठी कोणतेही सदस्य किंवा देणगी नोंदी आढळल्या नाहीत.`
-                  : `No members or donations found for ${selectedYear}.`}
+                {members.length === 0
+                  ? lang === 'mr'
+                    ? 'अद्याप कोणतेही नोंदणीकृत सभासद नाहीत. मासिक सदस्य देणगी पाहण्यासाठी प्रथम सभासद जोडा.'
+                    : 'No registered members yet. Add members first to track monthly member donations.'
+                  : lang === 'mr'
+                    ? `${selectedYear} साठी जुळणारे सभासद आढळले नाहीत.`
+                    : `No matching members found for ${selectedYear}.`}
               </p>
             ) : (
               <table className="w-full min-w-[980px] text-left border-collapse">

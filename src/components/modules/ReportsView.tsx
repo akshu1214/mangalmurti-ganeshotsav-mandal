@@ -54,7 +54,6 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
   const [paymentFilter, setPaymentFilter] = useState<'All' | PaymentMethod>('All');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
-  const [includeNonMembers, setIncludeNonMembers] = useState(false);
   const [exportFormat, setExportFormat] = useState<ExportFormat>('excel');
   const [exportingKind, setExportingKind] = useState<'donations' | 'expenses' | 'quick' | null>(null);
   const [page, setPage] = useState(1);
@@ -63,7 +62,7 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
 
   useEffect(() => {
     setPage(1);
-  }, [tab, yearFilter, paymentFilter, startDate, endDate, includeNonMembers]);
+  }, [tab, yearFilter, paymentFilter, startDate, endDate]);
 
   const availableYears = useMemo(
     () =>
@@ -156,8 +155,6 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
     return availableYears.includes(currentYear) ? currentYear : availableYears[0] || currentYear;
   }, [yearFilter, availableYears, currentYear]);
 
-  const effectiveIncludeNonMembers = members.length === 0 ? true : includeNonMembers;
-
   const matrixDonationsSource = useMemo(() => {
     return donations.filter((d) => {
       if (paymentFilter !== 'All' && d.paymentMethod !== paymentFilter) return false;
@@ -170,9 +167,9 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
   const monthlyMatrix = useMemo(
     () =>
       buildMonthlyMemberMatrix(members, matrixDonationsSource, matrixYear, {
-        includeNonMembers: effectiveIncludeNonMembers,
+        includeNonMembers: false,
       }),
-    [members, matrixDonationsSource, matrixYear, effectiveIncludeNonMembers],
+    [members, matrixDonationsSource, matrixYear],
   );
 
   const monthLabels = lang === 'mr' ? MONTH_SHORT_LABELS_MR : MONTH_SHORT_LABELS_EN;
@@ -256,9 +253,7 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
         rightAlignColumns: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
         columnWidths: [8, 26, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 14],
         summary: [
-          `Year: ${matrixYear}  |  Payment: ${paymentFilter === 'All' ? 'All Payments' : paymentFilter}  |  Rows: ${monthlyMatrix.rows.length}${
-            effectiveIncludeNonMembers ? ' (Members + Other Donors)' : ' (Registered Members)'
-          }`,
+          `Year: ${matrixYear}  |  Payment: ${paymentFilter === 'All' ? 'All Payments' : paymentFilter}  |  Members: ${monthlyMatrix.rows.length} (Registered Members)`,
           `Grand Total (Completed Donations): Rs. ${monthlyMatrix.grandTotal.toLocaleString('en-IN')}${
             monthlyMatrix.pendingCount > 0
               ? `  |  Excluded Pending: Rs. ${monthlyMatrix.pendingAmount.toLocaleString('en-IN')} (${monthlyMatrix.pendingCount})`
@@ -706,9 +701,7 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
                     <p className="text-[15px] sm:text-xs text-stone-500 dark:text-stone-400 tabular-nums leading-relaxed break-words">
                       {lang === 'mr'
                         ? `एकूण (${matrixYear}): ${formatINR(monthlyMatrix.grandTotal)} · ${monthlyMatrix.rows.length} नोंदी (जानेवारी – डिसेंबर)`
-                        : `Year ${matrixYear} Grand Total: ${formatINR(monthlyMatrix.grandTotal)} · ${monthlyMatrix.rows.length} ${
-                            effectiveIncludeNonMembers ? 'members & donors' : 'members'
-                          } (Jan – Dec)`}
+                        : `Year ${matrixYear} Grand Total: ${formatINR(monthlyMatrix.grandTotal)} · ${monthlyMatrix.rows.length} registered members (Jan – Dec)`}
                     </p>
                     {monthlyMatrix.pendingCount > 0 && (
                       <p className="text-[13px] sm:text-[11px] font-medium text-amber-700 dark:text-amber-400">
@@ -741,21 +734,6 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
                       </option>
                     ))}
                   </Select>
-                  {members.length > 0 && (
-                    <label className="inline-flex items-center gap-2 px-3 py-2 sm:py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/80 dark:bg-stone-900/60 text-[14px] sm:text-xs font-medium text-stone-700 dark:text-stone-300 cursor-pointer select-none whitespace-nowrap">
-                      <input
-                        type="checkbox"
-                        checked={includeNonMembers}
-                        onChange={(e) => setIncludeNonMembers(e.target.checked)}
-                        className="accent-saffron-600 w-4 h-4 sm:w-3.5 sm:h-3.5 rounded cursor-pointer"
-                      />
-                      <span>
-                        {lang === 'mr'
-                          ? `इतर देणगीदार (${monthlyMatrix.nonMemberRowCount})`
-                          : `Include other donors (${monthlyMatrix.nonMemberRowCount})`}
-                      </span>
-                    </label>
-                  )}
                 </div>
               )}
             </div>
@@ -767,8 +745,8 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
             {monthlyMatrix.rows.length === 0 ? (
               <p className="p-8 text-center text-base sm:text-sm text-stone-500">
                 {lang === 'mr'
-                  ? `${matrixYear} साठी कोणतेही सदस्य किंवा देणगी नोंदी आढळल्या नाहीत.`
-                  : `No members or donations found for ${matrixYear}.`}
+                  ? 'अद्याप कोणतेही नोंदणीकृत सदस्य नाहीत. मासिक सदस्य देणग्या पाहण्यासाठी आधी सदस्य जोडा.'
+                  : 'No registered members yet. Add members first to track monthly member donations.'}
               </p>
             ) : (
               <table className="w-full min-w-[980px] text-left border-collapse">
@@ -803,11 +781,6 @@ export function ReportsView({ snapshot }: ReportsViewProps) {
                         <span className="font-medium text-stone-900 dark:text-stone-100 block truncate max-w-[200px]">
                           {row.name}
                         </span>
-                        {!row.isRegisteredMember && (
-                          <span className="text-[10px] font-medium text-stone-500 dark:text-stone-400">
-                            {lang === 'mr' ? 'देणगीदार' : 'Donor'}
-                          </span>
-                        )}
                       </td>
                       {row.months.map((amt, mIdx) => (
                         <td

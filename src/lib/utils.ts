@@ -252,6 +252,16 @@ export const EARLIEST_MANDAL_YEAR = 2000;
 
 export const PAYMENT_METHOD_OPTIONS: PaymentMethod[] = ['Cash', 'UPI', 'Bank Transfer', 'Cheque'];
 
+export const DONATION_TYPE_OPTIONS: { value: string; labelEn: string; labelMr: string }[] = [
+  { value: 'Monthly Member Donation', labelEn: 'Monthly Member Donation', labelMr: 'मासिक सभासद देणगी' },
+  { value: 'Mandal General Fund', labelEn: 'General / Public Donation', labelMr: 'सामान्य निधी / देणगी' },
+  { value: 'Sponsorship', labelEn: 'Sponsorship', labelMr: 'प्रायोजकत्व' },
+  { value: 'Prasad & Annadan', labelEn: 'Prasad & Annadan', labelMr: 'प्रसाद व अन्नदान' },
+  { value: 'Decoration & Pooja', labelEn: 'Decoration & Pooja', labelMr: 'सजावट व पूजा' },
+  { value: 'Festival Seva', labelEn: 'Festival Seva', labelMr: 'उत्सव सेवा' },
+  { value: 'Other', labelEn: 'Other', labelMr: 'इतर' },
+];
+
 export function getAllPastAndCurrentYears(
   extraYears: Array<number | string | undefined | null> = [],
   currentYear: number = new Date().getFullYear(),

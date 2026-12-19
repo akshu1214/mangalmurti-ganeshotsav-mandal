@@ -10,6 +10,7 @@ import {
   Printer,
   Search,
   Trash2,
+  UserCheck,
   Users,
 } from 'lucide-react';
 import { motion } from 'motion/react';
@@ -39,7 +40,7 @@ import {
   validateReceiptNo,
 } from '../../lib/validation';
 import { triggerConfetti } from '../../lib/motion';
-import type { Donation, DonationStatus, MandalSnapshot, PaymentMethod } from '../../types/mandal';
+import type { Donation, DonationStatus, MandalSnapshot, Member, PaymentMethod } from '../../types/mandal';
 import { ExportReportModal } from '../ExportReportModal';
 import { Reveal } from '../ui/Reveal';
 import {
@@ -65,9 +66,16 @@ interface DonationsViewProps {
 
 const PAYMENT_METHODS: PaymentMethod[] = ['Cash', 'UPI', 'Bank Transfer', 'Cheque', 'Other'];
 
+type DonorType = 'member' | 'other';
+
 interface DonationFormState {
+  donorType: DonorType;
+  memberId: string;
   donorName: string;
   donorPhone: string;
+  donorEmail: string;
+  donorAddress: string;
+  category: string;
   amount: string;
   paymentMethod: PaymentMethod;
   date: string;
@@ -78,8 +86,13 @@ interface DonationFormState {
 }
 
 const EMPTY_FORM: DonationFormState = {
+  donorType: 'other',
+  memberId: '',
   donorName: '',
   donorPhone: '',
+  donorEmail: '',
+  donorAddress: '',
+  category: 'Mandal General Fund',
   amount: '',
   paymentMethod: 'Cash',
   date: todayYmd(),
@@ -97,7 +110,15 @@ export function DonationsView({
   onConsumeCreateSignal,
 }: DonationsViewProps) {
   const { lang } = useI18n();
-  const { donations, settings, permissions, festivalYears = [] } = snapshot;
+  const { donations, members = [], settings, permissions, festivalYears = [] } = snapshot;
+
+  const sortedMembers = useMemo(
+    () =>
+      [...members].sort((a, b) =>
+        (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }),
+      ),
+    [members],
+  );
 
   const currentYear = useAutoCurrentYear();
   const [search, setSearch] = useState('');
@@ -115,6 +136,8 @@ export function DonationsView({
   const [deleting, setDeleting] = useState<Donation | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [nameSuggestionsOpen, setNameSuggestionsOpen] = useState(false);
+  const [highlightedIdx, setHighlightedIdx] = useState(-1);
   const inFlightRef = useRef(false);
   const PAGE_SIZE = 18;
 
@@ -133,6 +156,39 @@ export function DonationsView({
       ),
     [festivalYears, donations, currentYear],
   );
+
+  const selectedMember = useMemo(
+    () => (form.memberId ? sortedMembers.find((m) => m.id === form.memberId) || null : null),
+    [sortedMembers, form.memberId],
+  );
+
+  const duplicateNameCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const m of sortedMembers) {
+      const key = (m.name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+      if (key) counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    return counts;
+  }, [sortedMembers]);
+
+  const memberSuggestions = useMemo(() => {
+    if (form.donorType !== 'member') return [];
+    const q = form.donorName.trim().toLowerCase().replace(/\s+/g, ' ');
+    if (!q) return sortedMembers.slice(0, 8);
+    const qDigits = q.replace(/\D/g, '');
+    const startsWithMatches: Member[] = [];
+    const containsMatches: Member[] = [];
+    for (const m of sortedMembers) {
+      const mName = (m.name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      const mPhoneDigits = (m.phone || '').replace(/\D/g, '');
+      const isPrefix = mName.startsWith(q);
+      const isSub = !isPrefix && mName.includes(q);
+      const isPhoneMatch = !isPrefix && !isSub && qDigits.length >= 3 && mPhoneDigits.includes(qDigits);
+      if (isPrefix) startsWithMatches.push(m);
+      else if (isSub || isPhoneMatch) containsMatches.push(m);
+    }
+    return [...startsWithMatches, ...containsMatches].slice(0, 12);
+  }, [sortedMembers, form.donorType, form.donorName]);
 
   const liveValidation = useMemo(() => {
     const fy = Number(form.festivalYear) || Number(form.date.slice(0, 4)) || new Date().getFullYear();
@@ -179,11 +235,19 @@ export function DonationsView({
       latestRef.current.onRequireAuth();
     } else {
       setEditing(null);
-      setForm({ ...EMPTY_FORM, date: todayYmd() });
+      const hasMembers = sortedMembers.length > 0;
+      setForm({
+        ...EMPTY_FORM,
+        donorType: hasMembers ? 'member' : 'other',
+        category: hasMembers ? 'Monthly Member Donation' : 'Mandal General Fund',
+        date: todayYmd(),
+      });
       setErrors({});
+      setNameSuggestionsOpen(false);
+      setHighlightedIdx(-1);
       setModalOpen(true);
     }
-  }, [openCreateSignal]);
+  }, [openCreateSignal, sortedMembers.length]);
 
   const filtered = useMemo(() => {
     const q = debouncedSearch.trim().toLowerCase();
@@ -233,18 +297,103 @@ export function DonationsView({
     };
   }, [filtered]);
 
+  const findMemberForGroup = (group: GroupedDonor): Member | null => {
+    if (group.memberId) {
+      const byId = sortedMembers.find((m) => m.id === group.memberId);
+      if (byId) return byId;
+    }
+    const normName = (group.donorName || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    if (!normName) return null;
+    const groupDigits = (group.donorPhone || '').replace(/\D/g, '').slice(-10);
+    const candidates = sortedMembers.filter(
+      (m) => (m.name || '').trim().replace(/\s+/g, ' ').toLowerCase() === normName,
+    );
+    if (candidates.length === 1) {
+      const mDigits = (candidates[0].phone || '').replace(/\D/g, '').slice(-10);
+      if (groupDigits && mDigits && groupDigits !== mDigits) return null;
+      return candidates[0];
+    }
+    if (groupDigits) {
+      return (
+        candidates.find((c) => (c.phone || '').replace(/\D/g, '').slice(-10) === groupDigits) || null
+      );
+    }
+    return null;
+  };
+
+  const handleSelectMember = (memberId: string) => {
+    const member = sortedMembers.find((m) => m.id === memberId);
+    if (!member) {
+      setForm((prev) => ({
+        ...prev,
+        memberId: '',
+        donorName: '',
+        donorPhone: '',
+        donorEmail: '',
+        donorAddress: '',
+      }));
+      return;
+    }
+    setForm((prev) => ({
+      ...prev,
+      donorType: 'member',
+      memberId: member.id,
+      donorName: member.name || '',
+      donorPhone: sanitizePhoneInput(member.phone || ''),
+      donorEmail: member.email || '',
+      donorAddress: member.address || '',
+    }));
+    setErrors((prev) => ({
+      ...prev,
+      donorName: '',
+      donorPhone: '',
+    }));
+    setNameSuggestionsOpen(false);
+    setHighlightedIdx(-1);
+  };
+
+  const handleDonorTypeChange = (nextType: DonorType) => {
+    if (nextType === form.donorType) return;
+    if (nextType === 'member') {
+      setForm((prev) => ({
+        ...prev,
+        donorType: 'member',
+        category:
+          prev.category === 'Mandal General Fund' ? 'Monthly Member Donation' : prev.category,
+      }));
+    } else {
+      setForm((prev) => ({
+        ...prev,
+        donorType: 'other',
+        category:
+          prev.category === 'Monthly Member Donation' ? 'Mandal General Fund' : prev.category,
+        memberId: '',
+        donorEmail: '',
+        donorAddress: '',
+      }));
+    }
+    setErrors((prev) => ({ ...prev, donorName: '', donorPhone: '' }));
+    setNameSuggestionsOpen(false);
+    setHighlightedIdx(-1);
+  };
+
   const openAdd = () => {
     if (!permissions.canRecordDonation) {
       onRequireAuth();
       return;
     }
+    const hasMembers = sortedMembers.length > 0;
     setEditing(null);
     setForm({
       ...EMPTY_FORM,
+      donorType: hasMembers ? 'member' : 'other',
+      category: hasMembers ? 'Monthly Member Donation' : 'Mandal General Fund',
       date: todayYmd(),
       festivalYear: yearFilter !== 'All' ? yearFilter : String(currentYear),
     });
     setErrors({});
+    setNameSuggestionsOpen(false);
+    setHighlightedIdx(-1);
     setModalOpen(true);
   };
 
@@ -253,15 +402,23 @@ export function DonationsView({
       onRequireAuth();
       return;
     }
+    const matchedMember = findMemberForGroup(group);
     setEditing(null);
     setForm({
       ...EMPTY_FORM,
-      donorName: group.donorName,
-      donorPhone: group.donorPhone || '',
+      donorType: matchedMember ? 'member' : 'other',
+      memberId: matchedMember?.id || '',
+      donorName: matchedMember ? matchedMember.name : group.donorName,
+      donorPhone: sanitizePhoneInput(matchedMember?.phone || group.donorPhone || ''),
+      donorEmail: matchedMember?.email || '',
+      donorAddress: matchedMember?.address || '',
+      category: matchedMember ? 'Monthly Member Donation' : 'Mandal General Fund',
       date: todayYmd(),
       festivalYear: yearFilter !== 'All' ? yearFilter : String(currentYear),
     });
     setErrors({});
+    setNameSuggestionsOpen(false);
+    setHighlightedIdx(-1);
     setModalOpen(true);
   };
 
@@ -270,10 +427,16 @@ export function DonationsView({
       onRequireAuth();
       return;
     }
+    const matchedMember = d.memberId ? sortedMembers.find((m) => m.id === d.memberId) : undefined;
     setEditing(d);
     setForm({
+      donorType: matchedMember ? 'member' : 'other',
+      memberId: matchedMember?.id || '',
       donorName: d.donorName,
       donorPhone: d.donorPhone || '',
+      donorEmail: d.donorEmail || matchedMember?.email || '',
+      donorAddress: d.donorAddress || matchedMember?.address || '',
+      category: d.category || (matchedMember ? 'Monthly Member Donation' : 'Mandal General Fund'),
       amount: String(d.amount),
       paymentMethod: d.paymentMethod,
       date: d.date,
@@ -283,6 +446,8 @@ export function DonationsView({
       status: d.status || 'Completed',
     });
     setErrors({});
+    setNameSuggestionsOpen(false);
+    setHighlightedIdx(-1);
     setModalOpen(true);
   };
 
@@ -307,15 +472,20 @@ export function DonationsView({
     setSubmitting(true);
     try {
       const payload = {
+        memberId: form.donorType === 'member' && form.memberId ? form.memberId : undefined,
         donorName: form.donorName.trim(),
         donorPhone: form.donorPhone.trim(),
+        donorEmail: form.donorEmail.trim() || undefined,
+        donorAddress: form.donorAddress.trim() || undefined,
         amount: Number(form.amount),
         paymentMethod: form.paymentMethod,
         date: form.date,
         festivalYear: Number(form.festivalYear) || Number(form.date.slice(0, 4)) || new Date().getFullYear(),
         receiptNo: form.receiptNo.trim() || undefined,
         notes: form.notes.trim() || undefined,
-        category: editing?.category || 'Mandal General Fund',
+        category:
+          form.category ||
+          (form.donorType === 'member' ? 'Monthly Member Donation' : 'Mandal General Fund'),
         purpose: editing?.purpose || 'Ganeshotsav Seva',
         status: form.status,
       };
@@ -807,22 +977,141 @@ export function DonationsView({
         }
       >
         <form id="donation-form" onSubmit={handleSubmit} noValidate className="space-y-4">
-          <div>
+          {/* Donor Type Toggle: Member vs Other Donor */}
+          <div className="space-y-2">
+            <Label>
+              {lang === 'mr' ? 'देणगीदार प्रकार · Donor type' : 'Donor type · देणगीदार प्रकार'}
+            </Label>
+            <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-stone-100/90 dark:bg-stone-900/80 border border-stone-200/80 dark:border-stone-800">
+              {(
+                [
+                  { id: 'member', label: lang === 'mr' ? 'सभासद (Member)' : 'Member · सभासद', Icon: UserCheck },
+                  { id: 'other', label: lang === 'mr' ? 'इतर देणगीदार' : 'Other Donor · इतर', Icon: HeartHandshake },
+                ] as const
+              ).map(({ id, label, Icon }) => {
+                const active = form.donorType === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => handleDonorTypeChange(id)}
+                    className={`relative inline-flex items-center justify-center gap-1.5 min-h-[42px] sm:min-h-[36px] px-3 py-1.5 rounded-lg text-[14px] sm:text-xs font-semibold transition-all cursor-pointer ${
+                      active
+                        ? 'bg-white dark:bg-[#231C17] text-[#5A1818] dark:text-amber-200 shadow-xs border border-amber-200/80 dark:border-amber-800/50'
+                        : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200 border border-transparent'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+                    <span className="truncate">{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Optional Member Name Dropdown (no Member ID, not mandatory) */}
+          {form.donorType === 'member' && sortedMembers.length > 0 && (
+            <div className="space-y-2">
+              <Label htmlFor="d-member">
+                {lang === 'mr' ? 'सभासद निवडा (ऐच्छिक)' : 'Select member (optional) · सभासद निवडा'}
+              </Label>
+              <Select
+                id="d-member"
+                value={form.memberId}
+                onChange={(e) => handleSelectMember(e.target.value)}
+                className={`rounded-xl ${selectedMember ? 'border-emerald-500/80' : ''}`}
+              >
+                <option value="">
+                  {lang === 'mr'
+                    ? '— सभासदाचे नाव निवडा किंवा खाली टाइप करा —'
+                    : '— Select member or type name below —'}
+                </option>
+                {sortedMembers.map((m) => {
+                  const normKey = (m.name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+                  const hasDup = (duplicateNameCounts.get(normKey) || 0) > 1;
+                  return (
+                    <option key={m.id} value={m.id}>
+                      {hasDup && m.phone ? `${m.name} (${m.phone})` : m.name}
+                    </option>
+                  );
+                })}
+              </Select>
+            </div>
+          )}
+
+          {/* Donor Name with Live Member Autocomplete Suggestions */}
+          <div className="relative">
             <Label htmlFor="d-name">Donor name · देणगीदाराचे नाव *</Label>
             <Input
               id="d-name"
               required
+              autoComplete="off"
               autoFocus={isDesktopPointer()}
+              role={form.donorType === 'member' ? 'combobox' : undefined}
+              aria-expanded={
+                form.donorType === 'member' && nameSuggestionsOpen && memberSuggestions.length > 0
+              }
+              aria-autocomplete={form.donorType === 'member' ? 'list' : undefined}
+              aria-controls={form.donorType === 'member' ? 'donor-member-suggestions' : undefined}
               value={form.donorName}
+              onFocus={() => {
+                if (form.donorType === 'member' && sortedMembers.length > 0) {
+                  setNameSuggestionsOpen(true);
+                  setHighlightedIdx(-1);
+                }
+              }}
+              onBlur={() => {
+                setNameSuggestionsOpen(false);
+                setHighlightedIdx(-1);
+              }}
+              onKeyDown={(e) => {
+                if (form.donorType !== 'member' || !nameSuggestionsOpen || memberSuggestions.length === 0) {
+                  return;
+                }
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  setHighlightedIdx((prev) => (prev + 1) % memberSuggestions.length);
+                } else if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  setHighlightedIdx((prev) => (prev <= 0 ? memberSuggestions.length - 1 : prev - 1));
+                } else if (e.key === 'Enter' && highlightedIdx >= 0) {
+                  e.preventDefault();
+                  const chosen = memberSuggestions[highlightedIdx];
+                  if (chosen) handleSelectMember(chosen.id);
+                } else if (e.key === 'Escape') {
+                  setNameSuggestionsOpen(false);
+                  setHighlightedIdx(-1);
+                }
+              }}
               onChange={(e) => {
                 const v = sanitizeNameInput(e.target.value, true);
-                setForm({ ...form, donorName: v });
+                setForm((prev) => {
+                  const stillSameMember =
+                    prev.memberId &&
+                    selectedMember &&
+                    v.trim().toLowerCase() === selectedMember.name.trim().toLowerCase();
+                  return {
+                    ...prev,
+                    donorName: v,
+                    memberId: stillSameMember ? prev.memberId : '',
+                  };
+                });
                 setErrors((p) => ({
                   ...p,
                   donorName: validateName(v, 'Donor name', { required: true, allowAmpersand: true, lang }) || '',
                 }));
+                if (form.donorType === 'member' && sortedMembers.length > 0) {
+                  setNameSuggestionsOpen(true);
+                  setHighlightedIdx(-1);
+                }
               }}
-              placeholder="e.g. A. B. Patil / सुरेश पाटील"
+              placeholder={
+                form.donorType === 'member'
+                  ? lang === 'mr'
+                    ? 'सभासदाचे नाव टाइप करा (सूचना दिसतील)...'
+                    : 'Type member name for suggestions...'
+                  : 'e.g. A. B. Patil / सुरेश पाटील'
+              }
               className={`rounded-xl ${
                 errors.donorName
                   ? 'border-red-500 focus:border-red-500'
@@ -831,8 +1120,73 @@ export function DonationsView({
                     : ''
               }`}
             />
+
+            {form.donorType === 'member' &&
+              nameSuggestionsOpen &&
+              memberSuggestions.length > 0 && (
+                <div
+                  id="donor-member-suggestions"
+                  role="listbox"
+                  className="absolute left-0 right-0 top-full mt-1.5 z-50 max-h-56 overflow-y-auto rounded-xl border border-amber-200/90 dark:border-amber-800/60 bg-white dark:bg-[#1E1915] shadow-[0_14px_34px_-10px_rgba(43,22,8,0.28)] dark:shadow-[0_14px_34px_-10px_rgba(0,0,0,0.65)] py-1"
+                >
+                  {memberSuggestions.map((m, idx) => {
+                    const isHighlighted = idx === highlightedIdx;
+                    const isSelected = m.id === form.memberId;
+                    const subParts = [m.phone, m.designation, m.address].filter(Boolean);
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected || isHighlighted}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          handleSelectMember(m.id);
+                        }}
+                        onMouseEnter={() => setHighlightedIdx(idx)}
+                        className={`w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-2.5 transition-colors cursor-pointer ${
+                          isHighlighted
+                            ? 'bg-saffron-50 dark:bg-amber-950/45'
+                            : 'hover:bg-saffron-50/70 dark:hover:bg-amber-950/30'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[15px] sm:text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
+                            {m.name}
+                          </p>
+                          {subParts.length > 0 && (
+                            <p className="text-[13px] sm:text-xs text-stone-500 dark:text-stone-400 truncate mt-0.5">
+                              {subParts.join(' · ')}
+                            </p>
+                          )}
+                        </div>
+                        {isSelected && (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
             {errors.donorName && (
               <p className="text-[15px] sm:text-xs text-red-600 dark:text-red-400 mt-1.5 animate-shake-x">{errors.donorName}</p>
+            )}
+
+            {form.donorType === 'member' && selectedMember && (
+              <div className="mt-2 rounded-xl border border-emerald-200/80 dark:border-emerald-900/50 bg-emerald-50/55 dark:bg-emerald-950/20 px-3.5 py-2 text-[13px] sm:text-xs text-stone-700 dark:text-stone-300 space-y-0.5">
+                <div className="flex items-center gap-1.5 font-semibold text-emerald-800 dark:text-emerald-300">
+                  <UserCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {lang === 'mr' ? 'सभासद माहिती आपोआप भरली आहे' : 'Auto-filled from member profile'}
+                  </span>
+                </div>
+                {(selectedMember.email || selectedMember.address) && (
+                  <p className="text-stone-600 dark:text-stone-400 break-words">
+                    {[selectedMember.email, selectedMember.address].filter(Boolean).join(' · ')}
+                  </p>
+                )}
+              </div>
             )}
           </div>
 
